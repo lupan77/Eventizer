@@ -405,6 +405,9 @@ article>.roster-links{margin-bottom:.8rem}
 .label-brand{overflow-wrap:anywhere;line-height:1.15;display:flex;align-items:center;min-height:8mm;padding-block:0 1mm}
 .label-card{display:grid;grid-template-rows:auto minmax(0,1fr)}
 .label-content{height:auto}
+.label-code{display:grid;justify-items:center;gap:1.5mm}
+.label-category{font-size:11pt;font-weight:800;line-height:1.1}
+.label-code .qr svg{display:block}
 @media(min-width:761px){.participant-event-row{grid-template-columns:9rem minmax(0,1fr) auto auto}}
 @media(max-width:760px){.participant-event-row>.button{grid-column:2;justify-self:start}}
 

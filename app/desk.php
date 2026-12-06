@@ -212,8 +212,14 @@ function printBadges(array $e,array $people,int $id,int $block): void {
  $title=$block?'Badge · blocco '.$block:'Etichette badge';
  $html=heading($title,$e['title']).'<div class="toolbar no-print"><button type=button id=print-page>Stampa o salva PDF</button>'.
   a('desk','Torna al desk',['e'=>$id]).'<p>100 × 62 mm, orizzontale, scala 100%, senza margini o intestazioni.</p></div><div class=labels>';
- foreach($people as $x)$html.='<article class=label-card><span class=label-brand>'.h($e['title']).'</span><div class=label-content><div><strong>'.
-  h($x['first_name'].' '.$x['last_name']).'</strong><p>'.h($x['job']).'</p><p>'.h($x['company']).'</p></div><span class=qr data-qr="'.h($x['badge']).'"></span></div></article>';
+ foreach($people as $x){
+  $kind=$x['registration_kind'];
+  $category=$kind==='participant'?'Attendee':EVENT_REGISTRATION_KINDS[$kind];
+  $html.='<article class=label-card><span class=label-brand>'.h($e['title']).'</span><div class=label-content><div><strong>'.
+   h($x['first_name'].' '.$x['last_name']).'</strong><p>'.h($x['job']).'</p><p>'.h($x['company']).'</p></div>'.
+   '<div class=label-code><span class=label-category>'.h($category).'</span>'.
+   '<span class=qr data-qr="'.h($x['badge']).'"></span></div></div></article>';
+ }
  page($title,$html.'</div><script defer src="'.h(asset('qrcode.js')).'"></script><script defer src="'.h(asset('badges.js')).'"></script>');
 }
 
