@@ -87,10 +87,10 @@ function reception(string $r,bool $p): void {
   $first=field('first',100);$last=field('last',100);$email=email();$key=field('request',40);
   if(!$first||!$last||!preg_match('/\A[a-f0-9]{32}\z/',$key))throw new DomainException('Controlla nome, cognome e richiesta.');
   if(!isset($_POST['privacy']))throw new DomainException('Conferma di aver mostrato l’informativa.');
-  $choice=field('sponsor_choice',8);
-  if(isset($_POST['sharing'])&&!in_array($choice,['yes','no'],true))
+  $choice=field('arrival_sharing',8);
+  if(!in_array($choice,['yes','no'],true))
    throw new DomainException('Indica se il partecipante ha autorizzato o rifiutato la condivisione.');
-  $sharing=isset($_POST['sharing'])&&$choice==='yes';
+  $sharing=$choice==='yes';
   $person=atomic(function()use($id,$first,$last,$email,$key,$sharing){
    $locked=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$id]);
    if($already=one('SELECT id FROM people WHERE event_id=? AND walkin_request=?',[$id,$key]))return $already;
@@ -174,11 +174,11 @@ function deskView(array $e,int $id): void {
   '<div class="layout desk-arrival-layout"><section class=surface><h2>Nuovo arrivo</h2>'.post('desk-arrival',['e'=>$id]).
   '<input type=hidden name=request value="'.bin2hex(random_bytes(16)).'"><div class=split>'.in('Nome','first').in('Cognome','last').'</div>'.
   in('Email','email','','email').in('Azienda','company','','text',false).in('Ruolo','job','','text',false).
-  '<p class=muted>Mostra l’informativa e registra la scelta del partecipante prima di salvare.</p>'.
-  check('Informativa mostrata','privacy',true).check('Scelta di condivisione sponsor registrata','sharing',true).
-  '<label>Scelta espressa dal partecipante<select name=sponsor_choice><option value="">Seleziona la risposta</option>'.
-  '<option value=no>Non autorizza</option><option value=yes>Autorizza</option></select></label>'.
-  check('Accetta l’arrivo anche a soglia raggiunta','overcapacity',true).button('Salva e registra ingresso').'</form></section>'.$results.'</div>';
+  check('Informativa mostrata','privacy',true).
+  check('Accetta l’arrivo anche a soglia raggiunta','overcapacity',true).
+  '<p class=muted>Mostra l’informativa. Usa «Registra con condivisione» solo dopo un sì esplicito del partecipante alla condivisione con gli sponsor.</p>'.
+  '<div class=row><button type=submit name=arrival_sharing value=no>Registra senza condivisione</button>'.
+  '<button type=submit class=secondary name=arrival_sharing value=yes>Registra con condivisione</button></div></form></section>'.$results.'</div>';
  page('Accoglienza',$html);
 }
 function badgeBatches(int $id,array $event,bool $p): void {
