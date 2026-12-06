@@ -11,7 +11,7 @@ function primaryNavSection(): string {
  if(in_array($area,['desk','sponsor','admin'],true))return $area;
  return match(true){
   in_array($route,['home','catalog','event','participant-enrol'],true)=>'events',
-  in_array($route,['participant-profile','participant-email-preference'],true)=>'profile',
+  in_array($route,['participant-profile','participant-email-preference','participant-sponsor-preferences','participant-sharing'],true)=>'profile',
   in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff'],true)=>'login',
   str_starts_with($route,'participant-')=>'my-events',
   default=>'',

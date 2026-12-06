@@ -19,7 +19,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 - Iscrizione con dati precompilati, nel rispetto di orari e capienza. Se l'evento è pieno e la lista d'attesa è attiva, il primo in coda riceve un'offerta quando si libera un posto, da confermare entro 24 ore o prima dell'inizio dell'evento.
 - **I miei eventi:** stato di iscrizioni e lista d'attesa, biglietto personale con QR visualizzabile a schermo intero e reinviabile via email. L'annullamento invalida il biglietto e libera il posto se non è già stato registrato il check-in.
 - **La mia agenda:** salvataggio delle sessioni preferite e segnalazione di sovrapposizioni. Dopo l'evento, chi ha fatto il check-in può lasciare voto e commento se il feedback è abilitato.
-- Consenso esplicito alla condivisione dei dati con gli sponsor, revocabile per ogni evento; preferenza separata per gli aggiornamenti generali via email, gestibile dal profilo o dal link di disiscrizione.
+- Dal profilo puoi gestire il consenso alla condivisione dei dati con gli sponsor per ogni evento. La preferenza per gli aggiornamenti generali via email è separata e si gestisce dal profilo o dal link di disiscrizione.
 
 ### Amministrazione
 

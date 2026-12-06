@@ -74,10 +74,14 @@ function participantCancel(int $eventId,array $account,bool $isPost): void {
   button('Conferma annullamento','danger').'</div></form></section>', ['noindex'=>true]);
 }
 
+function participantSponsorPreferenceAvailable(array $event): bool {
+ return flag($event['sponsors_open'])||flag($event['sharing_enabled']);
+}
+
 function participantSponsorPreference(array $event,array $account,bool $isPost): void {
  $id=(int)$event['id'];
  $test=flag($event['test_only']);
- if(!flag($event['sponsors_open'])&&!flag($event['sharing_enabled']))error(404,'Preferenza non disponibile per questo evento.');
+ if(!participantSponsorPreferenceAvailable($event))error(404,'Preferenza non disponibile per questo evento.');
  routeEvent($event);
  $params=['e'=>$id];
  $sponsors=rows('SELECT name FROM sponsors WHERE event_id=? AND active ORDER BY name,id',[$id]);
@@ -92,7 +96,8 @@ function participantSponsorPreference(array $event,array $account,bool $isPost):
    [$enabled,$id,(int)$test,...$args,$enabled])->rowCount();
   if(!$updated)error(404,'Preferenza non disponibile per questo evento.');
   flash($enabled?'Condivisione con gli sponsor attivata.':'Condivisione con gli sponsor revocata.');
-  amvRedirect($enabled||flag($event['sponsors_open'])?'participant-sharing':'participant-event',$params);
+  if($enabled||flag($event['sponsors_open']))amvRedirect('participant-sharing',$params);
+  amvRedirect('participant-sponsor-preferences');
  }
  $enabled=flag($event['sharing_enabled']);
  $body=heading('Dati per gli sponsor',$event['title']).'<section class="surface setup">'.
@@ -101,10 +106,10 @@ function participantSponsorPreference(array $event,array $account,bool $isPost):
   '<p>'.($enabled?'Condivisione attiva.':'Condivisione disattivata.').'</p>';
  if($enabled||($sponsors&&flag($event['sponsors_open']))){
   $body.=post('participant-sharing',$params).'<div class=booking-actions>'.
-   a('participant-event','Torna all’iscrizione',$params,'button secondary').
+   a('participant-sponsor-preferences','Torna alle preferenze',[],'button secondary').
    ($enabled?'<button name=sharing value=0>Revoca condivisione</button>':'<button name=sharing value=1>Autorizza condivisione</button>').
    '</div></form>';
- }else $body.=a('participant-event','Torna all’iscrizione',$params,'button secondary');
+ }else $body.=a('participant-sponsor-preferences','Torna alle preferenze',[],'button secondary');
  page('Dati per gli sponsor',$body.'</section>',['noindex'=>true]);
 }
 
@@ -124,7 +129,6 @@ function participantBookingPage(array $event,string $identity,bool $test): void 
   ($where===''?'':'<div><dt>Luogo</dt><dd>'.h($where).'</dd></div>').
   '<div><dt>Email</dt><dd>'.h($identity).'</dd></div></dl>'.
   '<div class=booking-actions>'.
-  ((flag($event['sponsors_open'])||flag($event['sharing_enabled']))?a('participant-sharing','Dati per gli sponsor',['e'=>$eventId]):'').
   ($event['agenda']?a('participant-agenda','La mia agenda',['e'=>$eventId],'button secondary'):'').
   (feedbackOpen($event)?a('participant-feedback','Lascia un feedback',['e'=>$eventId],'button secondary'):'').
   a('participant-cancel','Annulla iscrizione',['e'=>$eventId],'button secondary booking-cancel').

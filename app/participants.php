@@ -294,6 +294,11 @@ function participantPortal(string $route,bool $isPost): void {
   }
   amvRedirect('participant-login');
  }
+ if($route==='participant-sponsor-preferences'){
+  if($isPost)error(405,'Operazione non disponibile.');
+  participantSponsorPreferences($identity);
+  return;
+ }
  if(in_array($route,['participant-profile','participant-photo','participant-email-preference'],true)){
   $account=portalAccount($identity,false)??error(404,'Profilo non disponibile.');
   if($route==='participant-photo'){

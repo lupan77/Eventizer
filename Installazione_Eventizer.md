@@ -206,7 +206,7 @@ Alla conferma dell’iscrizione verifica i dati precompilati. Nome e cognome son
 
 In fondo a **Profilo** trovi **Disattiva aggiornamenti sugli eventi**. La pagina successiva mostra l’avviso e richiede conferma. Puoi riattivare gli aggiornamenti dallo stesso punto.
 
-Nel dettaglio di un’iscrizione puoi aprire **Dati per gli sponsor** per autorizzare la condivisione con gli sponsor dell’evento o revocarla. La condivisione richiede una scelta esplicita per l’evento.
+In fondo a **Profilo**, apri **Dati per gli Sponsor** e scegli un evento per autorizzare o revocare la condivisione. La scelta resta separata per ciascun evento.
 
 ## Comunicazioni agli iscritti
 

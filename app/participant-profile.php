@@ -107,7 +107,23 @@ function participantProfile(array $account,bool $isPost): void {
   button('Salva profilo').'</form></section><div class=profile-preference>'.
   (flag($account['announcements'])?a('participant-email-preference','Disattiva aggiornamenti sugli eventi'):
    post('participant-email-preference').'<button class=quiet-action name=action value=enable>Riattiva aggiornamenti sugli eventi</button></form>');
- page('Il mio profilo',$body.'</div></div>');
+ page('Il mio profilo',$body.' <span aria-hidden=true>|</span> '.
+  a('participant-sponsor-preferences','Dati per gli Sponsor').'</div></div>');
+}
+
+function participantSponsorPreferences(string $identity): void {
+ $items='';
+ foreach(participantEvents($identity) as $event){
+  if(!participantSponsorPreferenceAvailable($event))continue;
+  routeEvent($event);
+  $items.='<li>'.a('participant-sharing',$event['title'],['e'=>$event['id']]).'<small class=muted>'.
+   h(formatEventTime($event['start_at'])).'</small></li>';
+ }
+ $title='Dati per gli Sponsor';
+ page($title,heading($title,'Profilo').'<section class="surface setup">'.
+  ($items===''?'<p>Non ci sono eventi per cui gestire la condivisione con gli sponsor.</p>':
+   '<p>Scegli l’evento per gestire la condivisione dei tuoi dati.</p><ul class=list>'.$items.'</ul>').
+  '<p>'.a('participant-profile','Torna al profilo').'</p></section>',['noindex'=>true]);
 }
 
 function participantEventList(array $events): string {
