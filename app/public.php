@@ -89,14 +89,14 @@ function publicEventMatches(string $term,bool $suggestions=false,string $tag='')
  $where=$term!==''?" AND strpos(
   translate(lower(concat_ws(' ',title,venue,locality,address)),'àáâäèéêëìíîïòóôöùúûüç','aaaaeeeeiiiioooouuuuc'),
   translate(lower(?),'àáâäèéêëìíîïòóôöùúûüç','aaaaeeeeiiiioooouuuuc'))>0":'';
- $args=[(int)testModeActive()];
+ $args=[];
  if($term!=='')$args[]=$term;
  if($tag!==''){
   $where.=' AND '.publicTagPredicate('?');
   $args[]=$tag;
   $args[]=$tag;
  }
- return rows("SELECT id,slug,title,venue,locality,online_url,cover_present,test_only,start_at,end_at FROM events WHERE published AND NOT archived AND (NOT test_only OR ?)".$where."
+ return rows("SELECT id,slug,title,venue,locality,online_url,cover_present,test_only,start_at,end_at FROM events WHERE published AND NOT archived AND NOT test_only".$where."
   ORDER BY (end_at>=clock_timestamp()) DESC,CASE WHEN end_at>=clock_timestamp() THEN start_at END,end_at DESC,id DESC".
   ($suggestions?' LIMIT 6':''),$args);
 }
@@ -129,10 +129,10 @@ function publicCatalog(string $route): void {
   return;
  }
  ensureFeaturedColumn();
- $featured=rows("SELECT id,slug,title,venue,locality,online_url,cover_present,test_only,start_at,end_at FROM events WHERE published AND NOT archived AND (NOT test_only OR ?)
+ $featured=rows("SELECT id,slug,title,venue,locality,online_url,cover_present,test_only,start_at,end_at FROM events WHERE published AND NOT archived AND NOT test_only
   ORDER BY CASE WHEN featured THEN 0 WHEN end_at<CURRENT_TIMESTAMP THEN 1 ELSE 2 END,
   (end_at>=CURRENT_TIMESTAMP) DESC,CASE WHEN end_at>=CURRENT_TIMESTAMP THEN start_at END,
-  end_at DESC,id DESC LIMIT 4",[(int)testModeActive()]);
+  end_at DESC,id DESC LIMIT 4");
  $banner='<section class=catalog-banner><img src="'.h(asset('global-azure.jpg')).'" srcset="'.h(asset('global-azure-mobile.jpg')).' 900w, '.
   h(asset('global-azure.jpg')).' 1800w" sizes="(max-width: 760px) 100vw, 1200px" alt="" fetchpriority=high width=1200 height=400>'.
   '<div class=banner-copy><p class=kicker>'.h(siteTitle()).'</p><h1>Gli eventi della<br>nostra community.</h1>'.

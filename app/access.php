@@ -13,22 +13,22 @@ function rateAttempt(string $scope,string $value,int $limit): bool {
 function desksFor(int $uid): array {
  return rows('SELECT e.id,e.slug,e.title,e.venue FROM events e JOIN desks d ON d.event_id=e.id
   JOIN users u ON u.id=d.user_id WHERE d.user_id=? AND e.desk_open AND NOT e.archived
-   AND (NOT e.test_only OR ?) AND (NOT u.test_only OR e.test_only) ORDER BY e.start_at',[$uid,(int)testModeActive()]);
+   AND NOT e.test_only AND NOT u.test_only ORDER BY e.start_at',[$uid]);
 }
 
 function assignedStands(int $uid,int $eventId=0): array {
  $where=$eventId?' AND e.id=?':'';
  return rows('SELECT s.id,s.name,s.event_id,s.logo IS NOT NULL AS has_logo,e.slug,e.title FROM sponsors s JOIN events e ON e.id=s.event_id
   JOIN sponsor_users m ON m.sponsor_id=s.id AND m.user_id=? JOIN users u ON u.id=m.user_id
-  WHERE s.active AND e.sponsors_open AND NOT e.archived AND (NOT e.test_only OR ?)
-   AND (NOT u.test_only OR e.test_only)'.$where.' ORDER BY e.start_at,s.name',$eventId?[$uid,(int)testModeActive(),$eventId]:[$uid,(int)testModeActive()]);
+  WHERE s.active AND e.sponsors_open AND NOT e.archived AND NOT e.test_only
+   AND NOT u.test_only'.$where.' ORDER BY e.start_at,s.name',$eventId?[$uid,$eventId]:[$uid]);
 }
 
 function staffPasswordMatches(string $mail,string $password): array {
  $key=($_SERVER['REMOTE_ADDR']??'').'|'.$mail;
  if(!rateAttempt('staff',$key,8))error(429,'Troppi tentativi. Riprova tra dieci minuti.');
  $users=rows('SELECT id,name,email,version,admin,password_hash,test_only FROM users WHERE identity_email=? AND active
-  AND (NOT test_only OR ?) ORDER BY test_only',[$mail,(int)testModeActive()]);
+  AND NOT test_only ORDER BY id',[$mail]);
  if(!$users)password_verify($password,'$2y$10$RWcN6U8xQ7uk5Qmu11lRuuf9RvetpV4/vpiZn3fGl/7mrrWrXzdFu');
  return array_filter($users,fn($user)=>password_verify($password,$user['password_hash']));
 }

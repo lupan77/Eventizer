@@ -59,7 +59,7 @@ Usa lo stesso nome univoco nelle tre aree dell’evento. Lo trovi nella scheda e
 
 ## Registrazione e passaggio a eventizer.it
 
-Il pulsante **Registrati** è visibile dalla pagina **Accedi**. Se da **Accedi** inserisci un indirizzo sconosciuto, Eventizer apre la registrazione e propone l’email già inserita. Se l’indirizzo è già associato a un account, **Registrati** indirizza all’accesso esistente. Nome, cognome ed email sono obbligatori. Azienda, associazione o community, ruolo e URL del profilo LinkedIn sono facoltativi. In produzione, il codice di verifica arriva via email. In modalità Test, compare nella pagina di verifica e nella **Casella di prova** dell’amministratore.
+Il pulsante **Registrati** è visibile dalla pagina **Accedi**. Nome, cognome ed email sono obbligatori. Azienda, associazione o community, ruolo e URL del profilo LinkedIn sono facoltativi. Con **Exchange Online**, chi non ha già una password riceve il codice di verifica all'indirizzo email indicato. Con **Disattivata** o **Test**, l'attivazione avviene dopo verifica manuale. La Casella di prova non contiene codici di accesso.
 
 L’accesso parte sempre da **Accedi**. Se l’indirizzo ha credenziali operative attive, la pagina successiva chiede la password. La barra principale segue l’utente nelle varie sezioni e mostra le voci **Desk**, **Sponsor** e **Admin** secondo i permessi. Ognuna delle tre aree ha anche un proprio menu. **Esci** chiude sia l’accesso al portale sia quello alle aree operative. Il PIN del desk continua ad aprire esclusivamente la postazione assegnata.
 
@@ -75,7 +75,7 @@ Quando pubblichi Eventizer alla radice di [eventizer.it](https://eventizer.it), 
 | Utente PostgreSQL | `amv_app` se è il ruolo già predisposto per il test, oppure un ruolo dedicato |
 | Password PostgreSQL | La password del ruolo applicativo |
 | Connessione TLS | Per produzione, **Verifica certificato e nome**, con la CA disponibile sulla VM applicativa e hostname corrispondente al certificato. Se PostgreSQL di test offre già TLS con una CA di prova, puoi scegliere **TLS richiesto, ambiente di prova** |
-| Chiave di installazione | Il valore contenuto in `CHIAVE_INSTALLAZIONE.txt` |
+| Chiave di installazione | La chiave per questa istanza, configurata con `EVENTIZER_INSTALLER_KEY` come descritto nel [README](README.md#2-completa-il-wizard) |
 
 Il ruolo PostgreSQL applicativo deve già poter aprire una sessione. Se il database manca, la procedura si collega al database di servizio `postgres` e lo crea assegnandolo al ruolo applicativo. Per farlo puoi inserire le credenziali temporanee di un secondo ruolo con `CREATEDB` e facoltà di assegnare la proprietà a `amv_app`. Se il database dedicato esiste già con i permessi di creazione dello schema, lascia vuote le credenziali temporanee. L’installatore usa lo schema `amv_web`.
 
@@ -100,13 +100,12 @@ L’accesso tramite email e password mostra le aree assegnate. L’accesso trami
 
 Puoi partire anche da **Amministrazione → Gestisci evento → Sponsor → Utenti associati**. Seleziona un utente e premi **Associa utente**. Per un profilo registrato senza credenziali operative si apre la scheda utente con lo sponsor già selezionato. Imposta la password operativa e salva. La stessa schermata dello sponsor permette di rimuovere un’associazione.
 
-## Prova più account senza un servizio email
+## Attiva gli account senza inviare email dal portale
 
-1. In **Amministrazione → Servizio email**, imposta **Test** e salva. L’indirizzo configurato per generare il messaggio di prova serve solo a quel pulsante.
-2. Dalla home apri **Registrati** e inserisci nome, cognome e un indirizzo email a tua scelta. Premi **Genera codice di prova** e inserisci le otto cifre mostrate nella pagina successiva. Puoi registrare più persone con indirizzi diversi e accedere di nuovo a ciascun account. In Test gli invii restano simulati, anche se usi un indirizzo con un dominio reale.
-3. In **Amministrazione → Utenti e ruoli**, apri **Gestisci** per l’account. Per iscriverlo, crea o contrassegna un **Evento di prova**, selezionalo e premi **Aggiungi come partecipante**. Comparirà nel desk dell’evento e in **I miei eventi** dell’utente. L’iscrizione da questa scheda è disponibile anche per gli account verificati e gli eventi reali.
-4. Nella stessa scheda, imposta la password operativa e assegna uno o più ruoli Admin, Desk e Sponsor. Per Desk seleziona l’evento ed eventualmente imposta il PIN. Per Sponsor seleziona lo stand. Per entrare nelle aree operative usa le credenziali impostate dall’amministratore.
-5. Gli account e gli eventi di prova sono identificati in amministrazione. Quando esci da Test si disattiva l’accesso di prova. I relativi dati restano disponibili per il prossimo collaudo e sono esclusi dagli invii reali.
+1. Con il servizio email su **Disattivata** o **Test**, il partecipante apre **Registrati** e chiede l'attivazione.
+2. In **Amministrazione → Utenti e ruoli → Richieste di attivazione**, verifica l'identità e il controllo dell'indirizzo tramite un canale fidato. Solo dopo la verifica approva la richiesta e consegna il codice in privato al titolare.
+3. Il partecipante usa **Attiva con un codice** entro 24 ore, imposta la password e accede. Il codice viene invalidato al primo uso. La password resta valida anche se la modalità email cambia.
+4. Per recuperare un vecchio profilo di prova si usa lo stesso flusso. Se l'indirizzo dispone già di un profilo ordinario, ha precedenza quello. I vecchi ruoli di prova non diventano operativi: assegna eventuali ruoli da un account amministratore dopo averli verificati. Per collaudare con dati fittizi usa un'istanza separata.
 
 ## Configura Microsoft 365 / Exchange Online
 
@@ -154,8 +153,8 @@ Il worker dà precedenza ai codici di accesso e applica il tempo di attesa resti
 
 1. Apri **Amministrazione → Nuovo evento**. Inserisci il nome, il nome univoco nell’URL, la località, l’indirizzo e gli orari di inizio e fine. L’editor propone un nome univoco mentre scrivi il nome dell’evento. Puoi modificarlo prima di salvare.
 2. Scrivi la descrizione con l’editor e carica l’immagine di intestazione. La stessa immagine compare nella scheda del catalogo. Per la sede, il portale mostra la mappa ricavata dall’indirizzo. Per scegliere un punto preciso incolla l’URL di incorporamento o il codice fornito da **Condividi → Incorpora una mappa**. [Guida di Google Maps](https://support.google.com/maps/answer/7101463?hl=it)
-3. Configura la capienza e scegli **Pubblica nel catalogo**, **Abilita Desk**, **Abilita Area Sponsor** e **Evento di prova**. Puoi anche mettere in evidenza l’evento nella home. Salva e usa **Apri pagina pubblica**. La pagina è disponibile in `/eventi/nome-univoco`.
-4. I visitatori scelgono **Iscriviti**, accedono o creano un account e tornano alla conferma dell’evento. L’iscrizione compare al desk e in **I miei eventi**, dopo il controllo della capienza. Durante il Test, chi accede con un account reale può vedere anche le proprie iscrizioni agli eventi di prova. I codici simulati consentono l’accesso alle sole iscrizioni di prova.
+3. Configura la capienza e scegli **Pubblica nel catalogo**, **Abilita Desk** e **Abilita Area Sponsor**. Puoi anche mettere in evidenza l’evento nella home. Salva e usa **Apri pagina pubblica**. La pagina è disponibile in `/eventi/nome-univoco`.
+4. I visitatori scelgono **Iscriviti**, accedono o creano un account e tornano alla conferma dell’evento. L’iscrizione compare al desk e in **I miei eventi**, dopo il controllo della capienza.
 
 ### Anteprima e orari delle iscrizioni
 
@@ -193,15 +192,15 @@ Nella scheda amministrativa apri **Report evento** per vedere iscritti, presenti
 
 ## I miei eventi e profilo
 
-**I miei eventi** mostra le iscrizioni in programma e quelle concluse. Se hai effettuato l’accesso in modalità Test e hai un account operativo reale, scegli **Accedi alle iscrizioni reali** e inserisci la password di quell’account. Le iscrizioni già salvate sono associate alla tua email verificata. Apri **Profilo** nella navigazione per modificare nome, cognome, azienda, associazione o community, ruolo, link LinkedIn e foto. La foto è visibile al titolare del profilo e viene inclusa nel backup del database.
+**I miei eventi** mostra le iscrizioni in programma e quelle concluse. Le iscrizioni già salvate sono associate alla tua email verificata. Apri **Profilo** nella navigazione per modificare nome, cognome, azienda, associazione o community, ruolo, link LinkedIn e foto. La foto è visibile al titolare del profilo e viene inclusa nel backup del database.
 
-Ogni nuova iscrizione genera un biglietto con QR personale. Il QR compare nel dettaglio dell’iscrizione e nell’email di conferma. La stessa stringa identificativa è stampata sull’etichetta del badge e resta valida nelle ristampe. Per elaborare l’email, usa il processo della coda già descritto nella configurazione di Exchange. In modalità Test trovi l’email e l’immagine del QR nella **Casella di prova**. Anche per le iscrizioni già presenti, **Mostra QR** in **I miei eventi** apre il QR in una vista ampia dedicata.
+Ogni nuova iscrizione genera un biglietto con QR personale. Il QR è sempre disponibile nel dettaglio dell’iscrizione; con Exchange Online viene incluso nell’email di conferma. La stessa stringa identificativa è stampata sull’etichetta del badge e resta valida nelle ristampe. **Mostra QR** in **I miei eventi** apre il QR in una vista ampia dedicata.
 
 In **Accoglienza** scegli **Apri fotocamera** oppure seleziona il campo **Codice biglietto** e usa il lettore 2D. I contatori di iscrizioni, presenze e badge si aggiornano ogni 15 secondi mentre la pagina è visibile. Il nome dell’evento compare sulle etichette singole, sui lotti e sulle ristampe. La scansione apre la scheda, poi **Registra check-in** conferma la presenza. Se la presenza è già registrata, la scheda lo segnala e consente di aprire l’etichetta.
 
 Nel dettaglio dell’iscrizione, scegli **Annulla iscrizione**, spunta la conferma e premi **Conferma annullamento**. L’iscrizione scompare da **I miei eventi** e il biglietto viene invalidato. Il posto torna disponibile se il partecipante non ha già fatto il check-in. Se le iscrizioni sono ancora aperte, il partecipante può iscriversi di nuovo e riceve un nuovo QR.
 
-Eventizer registra una notifica per il partecipante e per ciascun amministratore attivo. Gli invii reali passano dalla coda già usata dal processo email. Con il servizio disattivato, i messaggi reali restano in attesa. In modalità Test le notifiche compaiono per dieci minuti in **Amministrazione → Servizio email → Casella di prova**.
+Eventizer accoda una notifica per il partecipante e per ciascun amministratore operativo attivo. Con il servizio su **Disattivata** o **Test**, i messaggi operativi restano in attesa e non compaiono nella Casella di prova.
 
 Alla conferma dell’iscrizione verifica i dati precompilati. Nome e cognome sono obbligatori. Azienda, associazione o community e ruolo sono facoltativi. L’iscrizione conserva i dati confermati per quell’evento e li riusa nel profilo per i moduli successivi.
 
@@ -249,12 +248,12 @@ In **Amministrazione → Aspetto del portale → Icona dell’app** carica un PN
 
 Apri **Amministrazione → Evento → Sponsor** per aggiungere uno sponsor e un logo facoltativo. Con **Modifica sponsor** puoi cambiare nome, logo, stato dello stand e autorizzazioni agli export. Quando manca il logo, appare il nome. Le associazioni agli utenti si gestiscono da **Utenti associati**.
 
-L’operatore dello stand può scaricare durante l’evento **CSV dei contatti dello stand** per i contatti acquisiti e ancora condivisibili. L’amministratore abilita separatamente il **CSV degli iscritti** e il **CSV dei soli presenti** per ciascuno sponsor. Questi due file contengono solo i dati condivisibili e diventano disponibili a evento concluso, nel periodo di pubblicazione configurato. **Registro download CSV** mostra utente, stand, tipo di file, data e numero di righe.
+L’operatore dello stand può scaricare durante l’evento **CSV dei contatti dello stand** per i contatti acquisiti e ancora condivisibili. L’amministratore abilita separatamente il CSV degli iscritti presenti e quello di tutti i presenti per ciascuno sponsor. Entrambi contengono solo chi ha fatto check-in e ha autorizzato la condivisione; sono disponibili a evento concluso, nel periodo di pubblicazione configurato. **Registro download CSV** mostra utente, stand, tipo di file, data e numero di righe.
 
 ## Primo test
 
-1. Crea un evento con dati fittizi, abilita desk e sponsor e pubblicalo quando vuoi che compaia nel catalogo.
-2. Dalla pagina pubblica iscriviti con un account di prova. Cerca poi il nominativo al desk dell’evento.
+1. Su un'istanza di collaudo separata, crea un evento con dati fittizi, abilita desk e sponsor e pubblicalo nel catalogo.
+2. Registra e attiva un account come indicato sopra, iscriviti dalla pagina pubblica e cerca il nominativo al desk.
 3. Aggiungi un endpoint Sessionize **All data**. Usa **Agenda Sessionize → Aggiorna da Sessionize** e prova il filtro tra due o più sale.
 4. Registra un arrivo al desk, prepara la sua etichetta e salvala in PDF o stampala dal browser su formato orizzontale 100 × 62 mm. Controlla la coda da un secondo account. La conferma della stampa fisica è esplicita nella coda.
 5. Con un utente sponsor collegato allo stand, scansiona il QR, conferma il contatto, aggiungi una nota e verifica il CSV. Prova lo stesso account su un altro stand. Per il CSV di tutti i presenti occorrono abilitazione dello stand, pubblicazione dell’export da parte dell’admin, termine dell’evento e autorizzazione alla condivisione per ciascun record.

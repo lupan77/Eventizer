@@ -32,6 +32,8 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
  $u=$uid?one('SELECT * FROM users WHERE id=?',[$uid]):($account?
   one('SELECT * FROM users WHERE identity_email=? AND test_only=? ORDER BY id LIMIT 1',[$account['identity_email'],(int)flag($account['test_only'])]):null);
  if($uid&&!$u)error(404,'Utente non trovato.');
+ if($account&&$u&&($account['identity_email']!==$u['identity_email']||flag($account['test_only'])!==flag($u['test_only'])))
+  error(404,'Account non trovato.');
  if(!$account&&$u)$account=one('SELECT * FROM portal_accounts WHERE identity_email=? AND test_only=? ORDER BY id LIMIT 1',
   [$u['identity_email'],(int)flag($u['test_only'])]);
  $uid=(int)($u['id']??0);
@@ -53,6 +55,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   $assignedStand[]=$assignmentId;
  }
  if($saving){
+  if($test)error(403,'Le abilitazioni di prova non possono essere riattivate.');
   if($account&&field('action')==='enrol')enrolPortalAccount($account,$params);
   $email=$u['email']??$account['identity_email']??email();
   if(!$uid&&!$account){
@@ -110,6 +113,11 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   '<div class=toolbar>'.($assignment?
   a('admin-sponsors','Torna allo sponsor',['e'=>$assignment['event_id'],'s'=>$assignment['id']]):
   a('admin-users','Torna agli utenti')).'</div>'.$identityTabs;
+ if($test){
+  page('Profilo storico',$body.'<section class=surface><p>'.h($account['email']??$u['email']).
+   '</p><p>Le vecchie abilitazioni di prova non sono utilizzabili. Per riutilizzare l’indirizzo, verifica l’account tramite la normale procedura di registrazione.</p></section>');
+  return;
+ }
  if($account&&($account['company']!==''||$account['job']!==''||$account['linkedin']!=='')){
   $body.='<section class=surface><h2>Profilo</h2>'.
    ($account['company']!==''?'<p><strong>Azienda, associazione o community</strong><br>'.h($account['company']).'</p>':'').
@@ -198,7 +206,7 @@ function manageUsersList(): void {
   FROM portal_identities i LEFT JOIN staff u ON u.identity_email=i.email LEFT JOIN profiles p ON p.identity_email=i.email
   WHERE u.identity_email IS NOT NULL OR p.identity_email IS NOT NULL ORDER BY name,i.email",[$scope,$scope]);
  $body=heading('Utenti e ruoli','Amministrazione').'<div class=toolbar>'.a('admin-user','Aggiungi utente',[],'button').
-  a('admin','Torna agli eventi').'</div><section class=surface><h2>Account</h2><ul class=list>';
+  a('admin','Torna agli eventi').'</div>'.manageParticipantApplications(false).'<section class=surface><h2>Account</h2><ul class=list>';
  foreach($users as $user){
   $roles=implode(' · ',array_keys(array_filter(['Partecipante'=>flag($user['participant']),'Admin'=>flag($user['admin']),
    'Desk'=>flag($user['desk']),'Sponsor'=>flag($user['sponsor'])])));
@@ -231,7 +239,7 @@ function management(string $r,bool $p): void {
     (flag($item['test_only'])?' · Test':'').'</p><h2>'.h($item['title']).'</h2><p>'.h(formatEventTime($item['start_at']).' · '.$item['venue']).'</p>'.
     adminRosterLinks($item).a('admin-event','Gestisci evento',['e'=>$item['id']]).'</article>';
   page('Amministrazione',$body.'</div>');return;
- case 'admin-users':manageUsersList();return;
+ case 'admin-users':if($p)manageParticipantApplications(true);else manageUsersList();return;
  case 'admin-user':manageUser(id('u'),$p,id('a'),id('i'));return;
  case 'admin-mail':mailAdminForm($p);return;
  case 'admin-mail-inbox':if($p)break;mailAdminInbox();return;
@@ -243,7 +251,7 @@ function management(string $r,bool $p): void {
   if(!$p)break;
   $copy=atomic(function()use($e){
    $new=one("INSERT INTO events(title,slug,venue,locality,address,maps_embed,description,description_html,start_at,end_at,capacity,pin_limit,test_only,public_tags,online_url)
-    SELECT title || ' (copia)', ?, venue,locality,address,maps_embed,description,description_html,start_at,end_at,capacity,pin_limit,test_only,public_tags,online_url FROM events WHERE id=? RETURNING id",
+    SELECT title || ' (copia)', ?, venue,locality,address,maps_embed,description,description_html,start_at,end_at,capacity,pin_limit,false,public_tags,online_url FROM events WHERE id=? RETURNING id",
     ['evento-'.bin2hex(random_bytes(6)),$e])??error(404,'Evento non trovato.');
    audit('evento duplicato',(int)$new['id']);
    return (int)$new['id'];

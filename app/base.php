@@ -48,8 +48,8 @@ function atomic(callable $fn): mixed {
 function event(int $id): array {
  global $area;
  $event=one('SELECT * FROM events WHERE id=?',[$id])??error(404,'Evento non trovato.');
- if(in_array($area??null,['desk','sponsor'],true)&&flag($event['test_only'])&&!testModeActive())
-  error(404,'Evento di prova non disponibile.');
+ if(in_array($area??null,['desk','sponsor'],true)&&flag($event['test_only']))
+  error(404,'Evento storico non disponibile.');
  routeEvent($event);
  return $event;
 }
@@ -58,11 +58,8 @@ function me(): ?array {
  if($resolved)return $user;
  $resolved=true;
  if(!isset($_SESSION['uid']))return null;
- $user=one('SELECT id,name,email,admin,test_only FROM users WHERE id=? AND active AND version=? AND (NOT test_only OR ?)',
-  [$_SESSION['uid'],$_SESSION['version'],(int)testModeActive()]);
- if($user&&flag($user['test_only'])&&
-  (!isset($_SESSION['staff_test'])||$_SESSION['staff_test_revision']!==(participantMailSettings()['test_revision']??null)))
-  $user=null;
+ $user=one('SELECT id,name,email,admin,test_only FROM users WHERE id=? AND active AND version=? AND NOT test_only',
+  [$_SESSION['uid'],$_SESSION['version']]);
  return $user;
 }
 function standard(): bool {return !isset($_SESSION['pin_event']);}
@@ -92,8 +89,7 @@ function sponsor(int $id): array {
  if(!standard())error(403,'Entra con il tuo account per usare l’area sponsor.');
  $s=one('SELECT s.id,s.event_id,s.name,s.full_export,s.registrants_export,s.export_until,s.logo IS NOT NULL AS has_logo,e.title,e.end_at FROM sponsors s JOIN events e ON e.id=s.event_id
   JOIN sponsor_users m ON m.sponsor_id=s.id AND m.user_id=?
-  WHERE s.id=? AND s.active AND e.sponsors_open AND NOT e.archived AND (NOT e.test_only OR ?)
-   AND (NOT CAST(? AS boolean) OR e.test_only)',[$u['id'],$id,(int)testModeActive(),(int)flag($u['test_only'])]);
+  WHERE s.id=? AND s.active AND e.sponsors_open AND NOT e.archived AND NOT e.test_only',[$u['id'],$id]);
  return $s??error(403,'Accesso a questo stand non abilitato.');
 }
 function audit(string $action,?int $e=null,?int $s=null): void {
@@ -105,7 +101,6 @@ function clearStaffSession(): void {
   $_SESSION['pin_event'],$_SESSION['pin_epoch'],$_SESSION['pin_version'],$_SESSION['csrf']);
 }
 function signIn(array $u,array $extra=[]): void {
- if(flag($u['test_only']??false))$extra+=['staff_test'=>true,'staff_test_revision'=>participantMailSettings()['test_revision']??null];
  clearStaffSession();
  session_regenerate_id(true);
  $_SESSION=['uid'=>(int)$u['id'],'version'=>(int)$u['version']]+$extra+$_SESSION;
@@ -153,7 +148,7 @@ function page(string $title,string $body,array $meta=[]): void {
  $subnav=$portal?portalAreaNavigation($staff):'';
  $notice=$_SESSION['notice']??null;unset($_SESSION['notice']);
  $css=h(asset('portal-v2.css').'?v=15');$js=h(asset('portal-v2.js').'?v=5');
- $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-staff','participant-unsubscribe','participant-enrol',
+ $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-unsubscribe','participant-enrol',
   'participant-cancel','participant-email-preference','participant-sharing','participant-real-access'],true)?
   'wrap account-entry':'wrap';
  $extra=!empty($GLOBALS['campaign_assets'])?

@@ -155,7 +155,7 @@ function saveCampaign(int $id,int $adminId): never {
 
 function scheduleCampaign(int $id): never {
  $mode=mailMode(participantMailSettings());
- if(!in_array($mode,['graph','smtp','test'],true))throw new DomainException('Attiva prima il servizio email o la modalità Test.');
+ if(!in_array($mode,['graph','test'],true))throw new DomainException('Attiva Exchange Online o la simulazione del servizio email.');
  $when=null;
  $action=field('when');
  if($action==='later'){
@@ -186,7 +186,7 @@ function editCampaign(?array $campaign): void {
  $params=$campaign?['c'=>$campaign['id']]:[];
  $audience=$campaign['audience']??'event';
  $options='<option value="">Scegli un evento</option>';
- foreach(rows('SELECT id,title,start_at FROM events WHERE NOT archived ORDER BY start_at DESC') as $event)
+ foreach(rows('SELECT id,title,start_at FROM events WHERE NOT archived AND NOT test_only ORDER BY start_at DESC') as $event)
   $options.='<option value="'.h($event['id']).'"'.(($campaign['event_id']??null)==$event['id']?' selected':'').'>'.
    h($event['title'].' · '.formatEventTime($event['start_at'])).'</option>';
  [$content]=campaignContent($campaign['body']??'',false);

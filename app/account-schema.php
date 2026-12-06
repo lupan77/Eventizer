@@ -53,7 +53,32 @@ SQL);
   });
  }
  ensurePortalIdentities();
+ ensureParticipantCredentials();
  $ready=true;
+}
+
+function ensureParticipantCredentials(): void {
+ $check="SELECT to_regclass('amv_web.participant_applications') AS name";
+ if(one($check)['name'])return;
+ atomic(function()use($check){
+  query("SET LOCAL lock_timeout='4s'");
+  query('SELECT pg_advisory_xact_lock(68170432)');
+  if(one($check)['name'])return;
+  $GLOBALS['db']->exec(<<<'SQL'
+ALTER TABLE portal_accounts ADD COLUMN password_hash text;
+CREATE TABLE participant_applications (
+ email text PRIMARY KEY CHECK(email=lower(btrim(email))),
+ first_name text NOT NULL,
+ last_name text NOT NULL,
+ company text NOT NULL,
+ job text NOT NULL,
+ linkedin text NOT NULL,
+ requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ activation_hash text,
+ activation_until timestamptz
+);
+SQL);
+ });
 }
 
 function ensurePortalIdentities(): void {
@@ -92,10 +117,6 @@ SQL);
  });
 }
 
-function testModeActive(): bool {
- return mailMode(participantMailSettings())==='test';
-}
-
 function portalAccount(string $email,bool $test): ?array {
  ensureAccountSchema();
  $identity=strtolower(trim($email));
@@ -104,5 +125,5 @@ function portalAccount(string $email,bool $test): ?array {
 }
 
 function publicEventVisible(array $event): bool {
- return flag($event['published'])&&!flag($event['archived'])&&(!flag($event['test_only']??false)||testModeActive());
+ return flag($event['published'])&&!flag($event['archived'])&&!flag($event['test_only']??false);
 }

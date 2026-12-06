@@ -3,7 +3,7 @@ declare(strict_types=1);
 defined('AMV') || exit;
 
 const SPONSOR_EXPORTS=[
- 'contacts'=>'CSV dei contatti dello stand','registrants'=>'CSV degli iscritti','present'=>'CSV dei soli presenti',
+ 'contacts'=>'CSV dei contatti dello stand','registrants'=>'CSV degli iscritti presenti','present'=>'CSV di tutti i presenti',
 ];
 
 function manageSponsors(int $e,bool $saving): void {
@@ -229,7 +229,7 @@ function stand(string $r,bool $p): void {
  }
  if($r==='stand-note' && $p){
   $saved=query('UPDATE contacts c SET notes=?,revision=c.revision+1 FROM people x
-   WHERE c.sponsor_id=? AND c.event_id=? AND c.person_id=? AND c.revision=? AND x.id=c.person_id AND x.event_id=c.event_id AND x.sharing AND x.eligible',
+   WHERE c.sponsor_id=? AND c.event_id=? AND c.person_id=? AND c.revision=? AND x.id=c.person_id AND x.event_id=c.event_id AND x.sharing AND x.eligible AND x.checked_in IS NOT NULL',
    [field('notes',2000),$sid,$eid,id('person'),(int)field('revision',10)])->rowCount();
   if(!$saved){
    $draft=field('notes',2000);
@@ -246,8 +246,8 @@ function stand(string $r,bool $p): void {
   $select='SELECT p.first_name,p.last_name,p.company,p.job,p.email FROM people p ';
   $data=match($kind){
    'contacts'=>rows($select.'JOIN contacts c ON c.event_id=p.event_id AND c.person_id=p.id
-    WHERE c.sponsor_id=? AND p.event_id=? AND p.eligible AND p.sharing ORDER BY p.last_name,p.first_name,p.id',[$sid,$eid]),
-   'registrants'=>rows($select.'WHERE p.event_id=? AND p.registered AND p.eligible AND p.sharing ORDER BY p.last_name,p.first_name,p.id',[$eid]),
+    WHERE c.sponsor_id=? AND p.event_id=? AND p.checked_in IS NOT NULL AND p.eligible AND p.sharing ORDER BY p.last_name,p.first_name,p.id',[$sid,$eid]),
+   'registrants'=>rows($select.'WHERE p.event_id=? AND p.registered AND p.checked_in IS NOT NULL AND p.eligible AND p.sharing ORDER BY p.last_name,p.first_name,p.id',[$eid]),
    'present'=>rows($select.'WHERE p.event_id=? AND p.checked_in IS NOT NULL AND p.eligible AND p.sharing ORDER BY p.last_name,p.first_name,p.id',[$eid]),
   };
   $user=me();
@@ -261,7 +261,7 @@ function stand(string $r,bool $p): void {
  }
  if($r!=='stand'||$p)error(405,'Operazione non disponibile.');
  $contacts=rows('SELECT p.*,c.notes,c.revision FROM contacts c JOIN people p ON p.event_id=c.event_id AND p.id=c.person_id
-   WHERE c.sponsor_id=? AND c.event_id=? AND p.sharing AND p.eligible ORDER BY c.captured DESC',[$sid,$eid]);
+   WHERE c.sponsor_id=? AND c.event_id=? AND p.sharing AND p.eligible AND p.checked_in IS NOT NULL ORDER BY c.captured DESC',[$sid,$eid]);
  $downloads='';
  foreach($available as $kind=>$allowed){
   if($allowed)$downloads.='<p>'.a('stand-csv','Scarica '.SPONSOR_EXPORTS[$kind],['e'=>$eid,'s'=>$sid,'tipo'=>$kind],

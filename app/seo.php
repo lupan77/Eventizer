@@ -102,8 +102,8 @@ function portalFooter(string $area,array $meta): string {
  $matches=[];
  if($tags&&isset($GLOBALS['db'])&&http_response_code()<400){
   $matches=array_column(rows('SELECT topic FROM jsonb_array_elements_text(CAST(? AS jsonb)) tags(topic)
-   WHERE EXISTS(SELECT 1 FROM events WHERE published AND NOT archived AND (NOT test_only OR CAST(? AS boolean))
-   AND '.publicTagPredicate('topic').')',[json_encode($tags,JSON_THROW_ON_ERROR),(int)testModeActive()]),'topic');
+   WHERE EXISTS(SELECT 1 FROM events WHERE published AND NOT archived AND NOT test_only
+   AND '.publicTagPredicate('topic').')',[json_encode($tags,JSON_THROW_ON_ERROR)]),'topic');
  }
  $items='';
  foreach($tags as $tag){

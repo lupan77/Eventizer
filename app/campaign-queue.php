@@ -3,11 +3,10 @@ declare(strict_types=1);
 defined('AMV') || exit;
 
 function campaignAudience(array $campaign): array {
- $test=($campaign['transport']??mailMode(participantMailSettings()))==='test';
- if($campaign['audience']==='portal')return ['SELECT email AS recipient FROM portal_accounts WHERE announcements AND test_only=?',[(int)$test]];
+ if($campaign['audience']==='portal')return ['SELECT email AS recipient FROM portal_accounts WHERE announcements AND NOT test_only',[]];
  return ["SELECT DISTINCT lower(trim(p.email)) AS recipient FROM people p JOIN events e ON e.id=p.event_id
   WHERE p.event_id=? AND p.registered AND p.eligible
-  AND NOT e.archived AND (NOT e.test_only OR ?)",[$campaign['event_id'],(int)$test]];
+  AND NOT e.archived AND NOT e.test_only",[$campaign['event_id']]];
 }
 
 function campaignAddresses(array $campaign): array {
@@ -52,7 +51,7 @@ function finishCampaigns(): void {
 
 function processCampaignMail(array $settings,?callable $transport=null): ?string {
  $mode=mailMode($settings);
- if(!in_array($mode,['graph','smtp','test'],true))return null;
+ if(!in_array($mode,['graph','test'],true))return null;
  ensureCampaignSchema();
  finishCampaigns();
  startDueCampaign($mode);
@@ -80,7 +79,7 @@ function processCampaignMail(array $settings,?callable $transport=null): ?string
   completeCampaignRecipient($row,'queued','In attesa del limite di invio.',$wait);
   return null;
  }
- $state='accepted';$detail=$mode==='graph'?'Accettata da Microsoft Graph.':'Accettata dal server SMTP.';$delay=0;
+ $state='accepted';$detail='Accettata da Microsoft Graph.';$delay=0;
  try{
   [$html,$images]=campaignContent($campaign['body'],true);
   if($campaign['audience']==='portal'){
@@ -90,8 +89,7 @@ function processCampaignMail(array $settings,?callable $transport=null): ?string
    $html.='<hr><p><a href="'.h($link).'">Disattiva gli avvisi sui prossimi eventi</a></p>';
   }
   if($transport)$transport($row['recipient'],$campaign['subject'],$html,$images);
-  elseif($mode==='graph')sendGraphMail($settings['graph'],$row['recipient'],$campaign['subject'],$html,null,true,$images);
-  else sendLegacySmtp($settings,$row['recipient'],$campaign['subject'],$html,true,$images);
+  else sendGraphMail($settings['graph'],$row['recipient'],$campaign['subject'],$html,null,true,$images);
  }catch(MailSendFailure $failure){
   $delay=max(30*2**min(6,(int)$row['attempts']),$failure->delay);
   if($failure->throttled)pauseMailDispatch($delay);

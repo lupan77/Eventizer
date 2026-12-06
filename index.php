@@ -31,6 +31,7 @@ require __DIR__.'/app/campaign-content.php';
 require __DIR__.'/app/campaign-queue.php';
 require __DIR__.'/app/campaign-admin.php';
 require __DIR__.'/app/participants.php';
+require __DIR__.'/app/participant-activation.php';
 require __DIR__.'/app/participant-profile.php';
 require __DIR__.'/app/participant-booking.php';
 

@@ -7,7 +7,7 @@ function entraGuid(string $value): bool {
 }
 
 function mailModeLabel(string $mode): string {
- return match($mode){'graph'=>'Exchange Online','test'=>'Test','smtp'=>'SMTP esistente',default=>'Disattivata'};
+ return match($mode){'graph'=>'Exchange Online','test'=>'Test',default=>'Disattivata'};
 }
 
 function mailStateLabel(string $state): string {
@@ -50,7 +50,7 @@ function mailAdminForm(bool $isPost): void {
    flash('Impostazioni Exchange salvate.');
   }elseif($action==='save-mode'){
    $requested=field('mail_mode',12);
-   if(!in_array($requested,['off','test','graph','smtp'],true)||($requested==='smtp'&&empty($saved['host'])))
+   if(!in_array($requested,['off','test','graph'],true))
     throw new DomainException('Seleziona una modalità disponibile.');
    if($requested==='graph'&&(empty($saved['graph'])||(mailCertificate()['expires']??0)<=time()))
     throw new DomainException('Salva le impostazioni Exchange e genera un certificato valido prima di attivare l’invio.');
@@ -59,13 +59,13 @@ function mailAdminForm(bool $isPost): void {
     throw new DomainException('Usa un indirizzo di prova con dominio .test, ad esempio partecipante@example.test.');
    $testEmail=$testEmail?:AMV_TEST_ADDRESS;
    if($requested!==$mode||$testEmail!==($saved['test_email']??AMV_TEST_ADDRESS)){
-    $saved['test_revision']=bin2hex(random_bytes(16));
     ensureMailQueue();
     query("UPDATE mail_outbox SET state='expired',payload=NULL WHERE state='simulated'");
    }
    $saved['mode']=$requested;
    $saved['test_email']=$testEmail;
-   unset($saved['test_event']);
+   unset($saved['test_event'],$saved['test_revision'],$saved['host'],$saved['port'],$saved['user'],
+    $saved['password'],$saved['tls'],$saved['from'],$saved['name']);
    setupWrite($saved,PARTICIPANT_MAIL);
    flash('Modalità email salvata.');
   }else error(405,'Operazione non disponibile.');
@@ -75,7 +75,6 @@ function mailAdminForm(bool $isPost): void {
  $graph=$saved['graph']??[];
  $select='<label>Modalità email<select name=mail_mode>';
  $modes=['off','test','graph'];
- if(!empty($saved['host']))$modes[]='smtp';
  foreach($modes as $choice)$select.='<option value="'.$choice.'"'.($choice===$mode?' selected':'').'>'.h(mailModeLabel($choice)).'</option>';
  $select.='</select></label>';
  $body=heading('Servizio email','Amministrazione').'<div class=toolbar>'.a('admin','Amministrazione').a('admin-campaigns','Comunicazioni').
@@ -84,7 +83,7 @@ function mailAdminForm(bool $isPost): void {
   '<input type=hidden name=action value=save-mode>'.$select.
   '<fieldset><legend>Messaggio di prova</legend>'.
   in('Indirizzo per il messaggio di prova','test_email',$saved['test_email']??AMV_TEST_ADDRESS,'email',false).
-  '<p class=muted>In modalità Test si possono registrare più account. I codici compaiono nel browser. Questo indirizzo serve al pulsante Genera un messaggio di prova.</p></fieldset>'.
+  '<p class=muted>La modalità Test simula solo le prove email e le campagne. Non genera codici di accesso e non cambia i permessi o gli account.</p></fieldset>'.
   button('Salva modalità').'</form>'.
   ($mode!=='off'?'<hr>'.post('admin-mail').'<input type=hidden name=action value=send-test>'.
    button($mode==='test'?'Genera un messaggio di prova':'Invia una prova alla mia email','secondary').'</form>':'').'</section></div>'.
@@ -112,20 +111,16 @@ function mailAdminForm(bool $isPost): void {
 }
 
 function mailAdminInbox(): void {
- if(!testModeActive())error(404,'La modalità Test è disattivata.');
+ if(mailMode(participantMailSettings())!=='test')error(404,'La simulazione email è disattivata.');
  expireQueuedMail();
  $messages=rows("SELECT recipient,payload,created_at FROM mail_outbox
-  WHERE transport='test' AND state='simulated' AND expires_at>clock_timestamp() ORDER BY id DESC LIMIT 20");
+  WHERE transport='test' AND kind='probe' AND state='simulated' AND expires_at>clock_timestamp() ORDER BY id DESC LIMIT 20");
  $body=heading('Casella di prova','Amministrazione').'<div class=toolbar>'.a('admin-mail','Impostazioni email').a('admin-mail-inbox','Aggiorna casella').'</div>'.
   '<section class=surface><p>I messaggi simulati restano visibili per 10 minuti.</p>';
  if(!$messages)$body.='<p class=muted>Nessun messaggio di prova.</p>';
  foreach($messages as $row){
   $message=json_decode(openMailData($row['payload'],'message'),true,8,JSON_THROW_ON_ERROR);
-  if(!empty($message['offer'])&&!waitlistOfferValid($message['offer']))continue;
-  $body.='<details><summary>'.h($message['subject']).' · '.h($row['recipient']).' · '.h(formatEventTime($row['created_at'])).'</summary><pre>'.h($message['body']).'</pre>'.eventMailLinks($message['links']??[]);
-  if(!empty($message['ticket'])&&ticketStillValid($message['ticket']))
-   $body.='<img class=ticket-qr src="data:image/png;base64,'.base64_encode(ticketPng($message['ticket']['badge'])).'" width=264 height=264 alt="QR per il check-in">';
-  $body.='</details>';
+  $body.='<details><summary>'.h($message['subject']).' · '.h($row['recipient']).' · '.h(formatEventTime($row['created_at'])).'</summary><pre>'.h($message['body']).'</pre></details>';
  }
  page('Casella di prova',$body.'</section>');
 }

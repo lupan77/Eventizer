@@ -18,7 +18,8 @@ function participantMailSettings(): array {
 }
 
 function mailMode(array $settings): string {
- return $settings['mode']??(!empty($settings['host'])?'smtp':'off');
+ $mode=$settings['mode']??'off';
+ return in_array($mode,['off','test','graph'],true)?$mode:'off';
 }
 
 function mailKey(string $purpose): string {
@@ -169,30 +170,4 @@ function sendGraphMail(array $settings,string $to,string $subject,string $body,?
   throw new MailSendFailure('Microsoft Graph ha risposto HTTP '.$answer['status'].' durante l’invio. Verifica la traccia Exchange.',false,0,true);
  if($answer['status']===401)unset($tokens[$cacheKey]);
  if($answer['status']!==202)graphFailure('Microsoft Graph',$answer);
-}
-
-function sendLegacySmtp(array $settings,string $to,string $subject,string $body,bool $html=false,array $images=[]): void {
- require_once __DIR__.'/third-party/phpmailer/Exception.php';
- require_once __DIR__.'/third-party/phpmailer/SMTP.php';
- require_once __DIR__.'/third-party/phpmailer/PHPMailer.php';
- $mail=new PHPMailer\PHPMailer\PHPMailer(true);
- $mail->isSMTP();
- $mail->Host=$settings['host'];
- $mail->Port=$settings['port'];
- $mail->SMTPAuth=$settings['user']!=='';
- $mail->Username=$settings['user'];
- $mail->Password=$settings['password'];
- $mail->SMTPSecure=$settings['tls'];
- $mail->SMTPAutoTLS=false;
- $mail->Timeout=6;
- $mail->CharSet='UTF-8';
- $mail->setFrom($settings['from'],$settings['name']);
- $mail->addAddress($to);
- $mail->Subject=$subject;
- $mail->isHTML($html);
- if($html)$mail->AltBody=html_entity_decode(strip_tags(str_replace(['</p>','<br>'],["\n\n","\n"],$body)),ENT_QUOTES|ENT_HTML5,'UTF-8');
- foreach($images as $contentId=>$image)$mail->addStringEmbeddedImage($image['data'],$contentId,$image['name'],'base64',$image['type']);
- $mail->Body=$body;
- try{$mail->send();}
- catch(PHPMailer\PHPMailer\Exception $exception){throw new MailSendFailure('Invio SMTP non riuscito. Verifica la configurazione.',!$html,0,$html);}
 }

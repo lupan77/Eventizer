@@ -52,7 +52,7 @@ function ensureMailQueue(): void {
 
 function queuePortalMail(array $settings,string $kind,string $recipient,string $subject,string $body,int $expires): int {
  $mode=mailMode($settings);
- if(!in_array($mode,['graph','smtp','test'],true))throw new DomainException('Attiva prima una modalità email.');
+ if($mode!=='graph'&&($mode!=='test'||$kind!=='probe'))throw new DomainException('Attiva prima una modalità email compatibile.');
  return enqueuePortalMail($mode,$kind,$recipient,$subject,$body,$expires);
 }
 
@@ -78,7 +78,7 @@ function expireQueuedMail(): void {
 
 function processOneMail(array $settings,int $id=0,?callable $transport=null): ?array {
  $mode=mailMode($settings);
- if(!in_array($mode,['graph','smtp'],true))return null;
+ if($mode!=='graph')return null;
  expireQueuedMail();
  $lease=bin2hex(random_bytes(16));
  $row=one("UPDATE mail_outbox SET state='processing',attempts=attempts+1,lease=?,lease_until=clock_timestamp()+interval '2 minutes'
@@ -93,7 +93,7 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null): ?a
    ready_at=clock_timestamp()+CAST(? AS integer)*interval '1 second' WHERE id=? AND lease=?",[$wait,$row['id'],$lease]);
   return null;
  }
- $state='accepted';$detail=$mode==='graph'?'Accettata da Microsoft Graph.':'Accettata dal server SMTP.';$delay=0;
+ $state='accepted';$detail='Accettata da Microsoft Graph.';$delay=0;
  try{
   $message=json_decode(openMailData($row['payload'],'message'),true,8,JSON_THROW_ON_ERROR);
   $ticket=$message['ticket']??null;
@@ -115,8 +115,7 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null): ?a
     $images['eventizer-ticket']=['data'=>ticketPng($ticket['badge']),'name'=>'biglietto-eventizer.png','type'=>'image/png'];
    }
    if($transport)$transport($row['recipient'],$message['subject'],$body,$html,$images);
-   elseif($mode==='graph')sendGraphMail($settings['graph'],$row['recipient'],$message['subject'],$body,null,$html,$images);
-   else sendLegacySmtp($settings,$row['recipient'],$message['subject'],$body,$html,$images);
+   else sendGraphMail($settings['graph'],$row['recipient'],$message['subject'],$body,null,$html,$images);
   }
  }catch(MailSendFailure $failure){
   $delay=max(15*2**min(6,(int)$row['attempts']-1),$failure->delay);

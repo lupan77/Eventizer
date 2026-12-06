@@ -23,12 +23,11 @@ function reception(string $r,bool $p): void {
    if(!preg_match('/\A[0-9]{4}\z/',$pin))throw new DomainException('Inserisci quattro cifre.');
    $result=atomic(function()use($id,$pin,$cfg){
     $event=one("SELECT desk_open,archived,test_only,pin_epoch,pin_limit,CASE WHEN pin_window>clock_timestamp()-interval '2 minutes' THEN pin_fails ELSE 0 END AS fails FROM events WHERE id=? FOR UPDATE",[$id]);
-    $testEvent=$event&&flag($event['test_only']);
-    if(!$event||!flag($event['desk_open'])||flag($event['archived'])||($testEvent&&!testModeActive()))return ['error'=>'Desk disabilitato.','status'=>403];
+    if(!$event||!flag($event['desk_open'])||flag($event['archived'])||flag($event['test_only']))return ['error'=>'Desk disabilitato.','status'=>403];
     if($event['fails']>=$event['pin_limit'])return ['error'=>'Troppi tentativi. Riprova tra due minuti.','status'=>429];
     $user=one('SELECT u.id,u.version,u.test_only,d.version AS desk_version FROM users u JOIN desks d ON d.user_id=u.id
-     WHERE d.event_id=? AND d.pin_hash=? AND u.active AND (NOT u.test_only OR ?)',
-     [$id,hash_hmac('sha256',$id.':'.$pin,$cfg['secret']),(int)$testEvent]);
+     WHERE d.event_id=? AND d.pin_hash=? AND u.active AND NOT u.test_only',
+     [$id,hash_hmac('sha256',$id.':'.$pin,$cfg['secret'])]);
     if(!$user){
      query("UPDATE events SET pin_fails=CAST(? AS smallint)+1,
        pin_window=CASE WHEN CAST(? AS smallint)=0 THEN clock_timestamp() ELSE pin_window END WHERE id=?",
@@ -51,9 +50,9 @@ function reception(string $r,bool $p): void {
   }else{
    $html.='<div class=cards>';
    foreach(rows("SELECT e.id,e.slug,e.title,e.venue FROM events e WHERE e.desk_open AND e.published AND NOT e.archived
-    AND (NOT e.test_only OR ?)
+    AND NOT e.test_only
     AND EXISTS(SELECT 1 FROM desks d JOIN users u ON u.id=d.user_id WHERE d.event_id=e.id AND u.active
-     AND (NOT u.test_only OR e.test_only)) ORDER BY e.start_at",[(int)testModeActive()]) as $e){
+     AND NOT u.test_only) ORDER BY e.start_at") as $e){
     routeEvent($e);
     $html.='<section class=surface><h2>'.h($e['title']).'</h2><p>'.h($e['venue']).'</p>'.a('desk','Apri desk',['e'=>$e['id']],'button').'</section>';
    }

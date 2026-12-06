@@ -3,7 +3,7 @@ declare(strict_types=1);
 defined('AMV') || exit;
 
 function participantBookingRows(int $eventId,array $account,bool $lock=false,bool $present=false): array {
- [$owner,$args]=participantBookingOwner($account['identity_email'],participantSessionIsTest());
+ [$owner,$args]=participantBookingOwner($account['identity_email']);
  return rows('SELECT p.id,p.badge FROM people p WHERE p.event_id=? AND p.eligible AND p.registered AND '.$owner.
   ($present?' AND p.checked_in IS NOT NULL':'').' ORDER BY (p.portal_account_id=?) DESC NULLS LAST,p.id'.
   ($lock?' FOR UPDATE OF p':''),[$eventId,...$args,$account['id']]);
@@ -15,21 +15,17 @@ function participantCancellationToken(int $eventId,array $account,array $booking
 }
 
 function queueCancellationNotices(array $event,array $account): void {
- $testEvent=flag($event['test_only']);
- $simulate=$testEvent||mailMode(participantMailSettings())==='test';
- $mode=$simulate?'test':'live';
- $expires=$simulate?time()+600:null;
  $address=$account['email'];
  $eventDetails=$event['title']."\n".formatEventTime($event['start_at']);
- enqueuePortalMail($mode,'cancellation',$address,'Iscrizione annullata | Eventizer',
-  "La tua iscrizione è stata annullata.\n\n".$eventDetails,$expires);
+ enqueuePortalMail('live','cancellation',$address,'Iscrizione annullata | Eventizer',
+  "La tua iscrizione è stata annullata.\n\n".$eventDetails,null);
  $name=trim($account['first_name'].' '.$account['last_name']);
  $participant=$name===''?$address:$name.' <'.$address.'>';
  $admins=rows('SELECT DISTINCT lower(email) AS email FROM users WHERE admin AND active
-  AND (NOT test_only OR CAST(? AS boolean)) AND lower(email)<>?',[(int)$testEvent,$address]);
+  AND NOT test_only AND lower(email)<>?',[$address]);
  foreach($admins as $admin){
-  enqueuePortalMail($mode,'cancellation',$admin['email'],'Iscrizione annullata da un partecipante | Eventizer',
-   "Un partecipante ha annullato la propria iscrizione.\n\n".$eventDetails."\n\nPartecipante\n".$participant,$expires);
+  enqueuePortalMail('live','cancellation',$admin['email'],'Iscrizione annullata da un partecipante | Eventizer',
+   "Un partecipante ha annullato la propria iscrizione.\n\n".$eventDetails."\n\nPartecipante\n".$participant,null);
  }
 }
 
@@ -89,7 +85,7 @@ function participantSponsorPreference(array $event,array $account,bool $isPost):
   $choice=field('sharing');
   if(!in_array($choice,['0','1'],true))error(400,'Indica la preferenza di condivisione.');
   $enabled=(int)$choice;
-  [$owner,$args]=participantBookingOwner($account['identity_email'],participantSessionIsTest());
+  [$owner,$args]=participantBookingOwner($account['identity_email']);
   $updated=query('UPDATE people p SET sharing=? FROM events e WHERE e.id=? AND e.id=p.event_id
    AND e.test_only=? AND p.eligible AND p.registered AND '.$owner.'
    AND (NOT CAST(? AS boolean) OR (e.sponsors_open AND EXISTS(SELECT 1 FROM sponsors s WHERE s.event_id=e.id AND s.active)))',

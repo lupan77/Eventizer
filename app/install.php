@@ -16,11 +16,13 @@ function setupWrite(array $c,string $target=STATE): void {
 }
 function initialize(): never {
  global $cfg,$db;
- $step=is_array($cfg)?2:1;$message='';
+ $installerKey=getenv('EVENTIZER_INSTALLER_KEY',true);
+ if($installerKey===false||!preg_match('/\A[0-9a-f]{64}\z/',$installerKey))
+  error(503,'Installazione non disponibile: configura la chiave sul server.');
+ $message='';
  if($_SERVER['REQUEST_METHOD']==='POST'){
-  $hash=require __DIR__.'/installer-key.php';
-  $key=field('key',100);
-  if(!hash_equals($hash,hash('sha256',$key)))error(403,'Chiave di installazione non valida.');
+  $key=$_POST['key']??null;
+  if(!is_string($key)||!hash_equals($installerKey,$key))error(403,'Chiave di installazione non valida.');
   if(!extension_loaded('pdo_pgsql'))error(503,'Abilita PDO PostgreSQL sul server applicativo.');
   $lock=@fopen(STORAGE.'/install.lock.php','c+b');
   if(!$lock)error(503,'Rendi scrivibile la cartella storage per l’utente di PHP.');

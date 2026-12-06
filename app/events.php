@@ -123,7 +123,6 @@ function eventEditor(int $id,bool $saving): void {
    check('Metti in evidenza nella home','featured',flag($event['featured']??false)).
    check('Abilita Desk','desk_open',flag($event['desk_open']??false)).
    check('Abilita Area Sponsor','sponsors_open',flag($event['sponsors_open']??false)).
-   check('Evento di prova','test_only',flag($event['test_only']??false)).
    check('Abilita lista d’attesa alla capienza massima','waitlist_enabled',flag($event['waitlist_enabled']??false)).
    in('Promemoria automatico, giorni prima dell’evento (facoltativo)','reminder_days',(string)($event['reminder_days']??''),'number',false,'min=1 max=30').
    check('Chiedi un feedback ai presenti dopo l’evento','feedback_enabled',flag($event['feedback_enabled']??false)).
@@ -199,7 +198,7 @@ function saveEventEditor(int $id): never {
   'seo_title'=>field('seo_title',180),'seo_description'=>field('seo_description',450),
   'public_tags'=>implode("\n",publicTags(field('public_tags',1800))),'online_url'=>$online,
   'published'=>(int)isset($_POST['published']),'desk_open'=>(int)isset($_POST['desk_open']),
-  'sponsors_open'=>(int)isset($_POST['sponsors_open']),'featured'=>(int)isset($_POST['featured']),'test_only'=>(int)isset($_POST['test_only']),
+  'sponsors_open'=>(int)isset($_POST['sponsors_open']),'featured'=>(int)isset($_POST['featured']),'test_only'=>0,
  ];
  $contents=null;
  if(($_FILES['cover']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE)$contents=eventCoverUpload();
@@ -230,9 +229,7 @@ function saveEventEditor(int $id): never {
   $params+=$window;
   if($id){
    if(!$before||flag($before['archived'])||(flag(me()['test_only'])&&!flag($before['test_only'])))throw new DomainException('Ripristina l’evento prima di modificarlo.');
-   if((int)flag($before['test_only'])!==$params['test_only']&&one('SELECT 1 FROM people WHERE event_id=? UNION ALL
-    SELECT 1 FROM event_waitlist WHERE event_id=? LIMIT 1',[$id,$id]))
-    throw new DomainException('Per cambiare il tipo di un evento che ha già iscritti, crea una copia.');
+   if(flag($before['test_only']))throw new DomainException('Questo evento storico non è pubblico. Crea una copia per riutilizzarlo.');
    if($before['sessionize_id']!==$params['sessionize_id'])query('UPDATE events SET agenda=NULL, agenda_updated=NULL WHERE id=?',[$id]);
    if($before['slug']!==$params['slug']){
     query('DELETE FROM event_slugs_history WHERE slug=? AND event_id=?',[$params['slug'],$id]);
@@ -378,13 +375,6 @@ function eventEnrolment(int $id,?string $identity,bool $isPost): void {
  $account=$identity?participantEventAccount($identity,$test):null;
  if($identity&&participantHasEventBooking($event,$identity))amvRedirect('participant-event',['e'=>$id]);
  if(eventRegistrationStatus($event)!=='open')error(409,eventRegistrationMessage($event).'.');
- if(!$account&&$identity&&$test){
-  $realAccount=portalAccount($identity,false);
-  if($realAccount){
-   saveParticipantProfile($identity,true,$realAccount);
-   $account=participantEventAccount($identity,true);
-  }
- }
  if(!$account){
   if($isPost&&field('action')==='change-account'){
    clearParticipantSession();
@@ -396,7 +386,7 @@ function eventEnrolment(int $id,?string $identity,bool $isPost): void {
   $_SESSION['participant_return_route']='participant-enrol';
   if(!$identity)amvRedirect('participant-login');
   page('Cambia account',heading('Cambia account',$event['title']).'<section class="surface setup">'.
-   '<p>'.($test?'Per questo evento accedi con un account di prova.':'Per questo evento accedi con un account reale.').'</p>'.
+   '<p>Accedi con un account partecipante per iscriverti a questo evento.</p>'.
    post('participant-enrol',['e'=>$id]).'<input type=hidden name=action value=change-account>'.
    button('Accedi con un’altra email').'</form><p>'.a('event','Torna all’evento',['e'=>$id]).'</p></section>');
   return;

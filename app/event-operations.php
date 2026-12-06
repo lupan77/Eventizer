@@ -2,10 +2,6 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-function eventMailMode(array $event): string {
- return flag($event['test_only'])||testModeActive()?'test':'live';
-}
-
 function eventMailUrl(array $event,string $prefix,string $suffix): string {
  $origin=campaignSettings()['origin']?:PRODUCT_URL;
  return $origin.$prefix.rawurlencode($event['slug']).$suffix;
@@ -55,8 +51,8 @@ function queueWaitlistOffer(array $event,int $account,string $email,string $unti
  $expires=strtotime($until);
  $message="Si è liberato un posto per ".$event['title'].".\n\nConferma l’iscrizione entro il ".formatEventTime($until).
   " accedendo a Eventizer.";
- $mode=eventMailMode($event);
- enqueuePortalMail($mode,'waitlist',$email,'Posto disponibile | '.$event['title'],$message,$mode==='test'?min($expires,time()+600):$expires,
+ if(flag($event['test_only']))throw new DomainException('Le notifiche non sono disponibili per gli eventi storici.');
+ enqueuePortalMail('live','waitlist',$email,'Posto disponibile | '.$event['title'],$message,$expires,
   [],['event_id'=>$id,'account_id'=>$account,'until'=>$until],['Conferma l’iscrizione'=>eventMailUrl($event,'/eventi/','/iscriviti')]);
  query('UPDATE event_waitlist SET notified_at=clock_timestamp() WHERE event_id=? AND account_id=?',[$id,$account]);
 }
@@ -116,12 +112,12 @@ function waitlistPageSection(array $event,array $account,bool $canBook): string 
   post('participant-enrol',$params).'<button name=action value=join-waitlist>Entra in lista d’attesa</button></form>';
 }
 
-function eventWaitlistSummary(string $address,bool $test): string {
+function eventWaitlistSummary(string $address): string {
  $items=rows('SELECT e.id,e.slug,e.title,w.offer_until,w.expired,w.offer_until>clock_timestamp() AS offered
   FROM event_waitlist w JOIN portal_accounts a ON a.id=w.account_id JOIN events e ON e.id=w.event_id
-  WHERE a.identity_email=? AND (NOT e.test_only OR CAST(? AS boolean)) AND (e.test_only OR NOT CAST(? AS boolean))
+  WHERE a.identity_email=? AND NOT a.test_only AND NOT e.test_only
   AND e.waitlist_enabled AND e.published AND NOT e.archived AND e.start_at>clock_timestamp()
-  ORDER BY e.start_at,e.id',[$address,(int)testModeActive(),(int)$test]);
+  ORDER BY e.start_at,e.id',[$address]);
  if(!$items)return '';
  $html='<section class="surface event-waitlist"><h2>Lista d’attesa</h2><ul class=list>';
  foreach($items as $item){
@@ -136,14 +132,13 @@ function eventWaitlistSummary(string $address,bool $test): string {
 
 function queueEventOperations(): void {
  ensureMailQueue();
- $test=(int)testModeActive();
  $list=rows('SELECT id FROM events WHERE waitlist_enabled AND published AND NOT archived AND start_at>clock_timestamp()
-  AND (NOT test_only OR CAST(? AS boolean))
+  AND NOT test_only
   AND (registrations_open_at IS NULL OR registrations_open_at<=clock_timestamp())
   AND coalesce(registrations_close_at,end_at)>clock_timestamp()
   AND EXISTS(SELECT 1 FROM event_waitlist WHERE event_id=events.id AND NOT expired
    AND (offer_until IS NULL OR offer_until<=clock_timestamp()))
-  ORDER BY start_at,id',[$test]);
+  ORDER BY start_at,id');
  foreach($list as $item)atomic(function()use($item){
   $event=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$item['id']]);
   if($event)promoteWaitlist($event);
@@ -151,9 +146,9 @@ function queueEventOperations(): void {
  $reminders=rows("SELECT e.*,p.id AS person_id,p.badge,p.email FROM events e JOIN people p ON p.event_id=e.id
   WHERE e.reminder_days IS NOT NULL AND e.published AND NOT e.archived AND e.start_at>clock_timestamp()
   AND e.start_at-interval '1 day'*e.reminder_days<=clock_timestamp()
-  AND (NOT e.test_only OR CAST(? AS boolean)) AND p.eligible AND p.registered AND p.checked_in IS NULL AND p.email<>''
+  AND NOT e.test_only AND p.eligible AND p.registered AND p.checked_in IS NULL AND p.email<>''
   AND NOT EXISTS(SELECT 1 FROM event_reminders r WHERE r.person_id=p.id AND r.badge=p.badge AND r.starts_at=e.start_at)
-  ORDER BY e.start_at,p.id LIMIT 100",[$test]);
+  ORDER BY e.start_at,p.id LIMIT 100");
  foreach($reminders as $event)atomic(function()use($event){
   $inserted=query('INSERT INTO event_reminders(person_id,badge,starts_at)
    SELECT id,badge,CAST(? AS timestamptz) FROM people WHERE id=? AND badge=? AND eligible AND registered AND checked_in IS NULL
@@ -165,10 +160,8 @@ function queueEventOperations(): void {
   $links=[];
   if($address!==''&&$address!=='Online')$links['Apri la mappa']='https://www.google.com/maps/search/?api=1&query='.rawurlencode($address);
   $links['Annulla l’iscrizione']=eventMailUrl($event,'/i-miei-eventi/','/annulla');
-  $mode=eventMailMode($event);
   $expires=strtotime($event['start_at']);
-  enqueuePortalMail($mode,'reminder',$event['email'],'Promemoria | '.$event['title'],$body,
-   $mode==='test'?min($expires,time()+600):$expires,
+  enqueuePortalMail('live','reminder',$event['email'],'Promemoria | '.$event['title'],$body,$expires,
    ['badge'=>$event['badge'],'event_id'=>(int)$event['id'],'reminder_start'=>$event['start_at']],[],$links);
  });
 }

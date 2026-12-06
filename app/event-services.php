@@ -55,10 +55,9 @@ function resendEventTicket(array $event,int $personId,?string $identity=null): v
  $eventId=(int)$event['id'];
  $queued=atomic(function()use($eventId,$personId,$identity){
   $event=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$eventId]);
-  if(!$event||($identity===null?flag(me()['test_only'])&&!flag($event['test_only']):
-     !participantMayAccessEvent(flag($event['test_only']))))
+  if(!$event||flag($event['test_only']))
    throw new DomainException('Iscrizione non disponibile.');
-  [$filter,$args]=$identity===null?['true',[]]:participantBookingOwner($identity,participantSessionIsTest());
+  [$filter,$args]=$identity===null?['true',[]]:participantBookingOwner($identity);
   $person=one('SELECT p.id,p.badge,coalesce(a.identity_email,lower(btrim(p.email))) AS email
    FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
    WHERE p.id=? AND p.event_id=? AND p.registered AND p.eligible AND '.$filter.' FOR UPDATE OF p',
@@ -90,7 +89,7 @@ function adminWaitlist(int $eventId,bool $saving): void {
   if(!$account||!in_array($action,['release','resend'],true))error(405,'Operazione non disponibile.');
   $message=atomic(function()use($eventId,$account,$action){
    $current=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$eventId]);
-   if(!$current||flag($current['archived'])||(flag(me()['test_only'])&&!flag($current['test_only'])))
+   if(!$current||flag($current['archived'])||flag($current['test_only']))
     throw new DomainException('Evento non disponibile.');
    $entry=one("SELECT w.*,a.email,w.offer_until>clock_timestamp() AND NOT w.expired AS offered,
     w.notified_at>clock_timestamp()-interval '1 minute' AS recently_notified FROM event_waitlist w
