@@ -77,11 +77,12 @@ function participantEmailPreference(array $account,bool $isPost): void {
   flash($enabled?'Aggiornamenti sugli eventi riattivati.':'Aggiornamenti sugli eventi disattivati.');
   amvRedirect('participant-profile');
  }
- if(!flag($account['announcements']))amvRedirect('participant-profile');
- page('Disattiva aggiornamenti',heading('Disattiva aggiornamenti').'<section class="surface setup">'.
-  '<p>'.h(PARTICIPANT_EMAIL_DISABLE_WARNING).'</p>'.post('participant-email-preference').
-  '<div class=booking-actions>'.a('participant-profile','Mantieni gli aggiornamenti',[],'button secondary').
-  '<button class=danger name=action value=disable>Conferma disattivazione</button></div></form></section>',['noindex'=>true]);
+ $enabled=flag($account['announcements']);
+ page('Aggiornamento Eventi',heading('Aggiornamento Eventi').'<section class="surface setup">'.
+  '<p>'.h($enabled?PARTICIPANT_EMAIL_DISABLE_WARNING:'Gli aggiornamenti sugli eventi sono disattivati.').'</p>'.post('participant-email-preference').
+  '<div class=booking-actions>'.a('participant-profile',$enabled?'Mantieni gli aggiornamenti':'Torna al profilo',[],'button secondary').
+  ($enabled?'<button class=danger name=action value=disable>Conferma disattivazione</button>':
+   '<button name=action value=enable>Riattiva aggiornamenti</button>').'</div></form></section>',['noindex'=>true]);
 }
 
 function participantProfile(array $account,bool $isPost): void {
@@ -105,10 +106,9 @@ function participantProfile(array $account,bool $isPost): void {
   '<p class=muted>JPG, PNG o WebP fino a 2 MB.</p>'.
   ($photo?check('Rimuovi la foto attuale','remove_photo'):'').
   button('Salva profilo').'</form></section><div class=profile-preference>'.
-  (flag($account['announcements'])?a('participant-email-preference','Disattiva aggiornamenti sugli eventi'):
-   post('participant-email-preference').'<button class=quiet-action name=action value=enable>Riattiva aggiornamenti sugli eventi</button></form>');
+  a('participant-email-preference','Aggiornamento Eventi');
  page('Il mio profilo',$body.' <span aria-hidden=true>|</span> '.
-  a('participant-sponsor-preferences','Dati per gli Sponsor').'</div></div>');
+  a('participant-sponsor-preferences','Dati Sponsor').'</div></div>');
 }
 
 function participantSponsorPreferences(string $identity): void {

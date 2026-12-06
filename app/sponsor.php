@@ -243,12 +243,12 @@ function stand(string $r,bool $p): void {
   if($p)error(405,'Operazione non disponibile.');
   $kind=$_GET['tipo']??(id('full')===1?'present':'contacts');
   if(!is_string($kind)||!($available[$kind]??false))error(403,'CSV non disponibile per questo sponsor.');
-  $select='SELECT p.first_name,p.last_name,p.company,p.job,p.email FROM people p ';
+  $select='SELECT p.first_name,p.last_name,p.company,p.job,p.email';
   $data=match($kind){
-   'contacts'=>rows($select.'JOIN contacts c ON c.event_id=p.event_id AND c.person_id=p.id
+   'contacts'=>rows($select.',c.notes FROM people p JOIN contacts c ON c.event_id=p.event_id AND c.person_id=p.id
     WHERE c.sponsor_id=? AND p.event_id=? AND p.checked_in IS NOT NULL AND p.eligible AND p.sharing ORDER BY p.last_name,p.first_name,p.id',[$sid,$eid]),
-   'registrants'=>rows($select.'WHERE p.event_id=? AND p.registered AND p.checked_in IS NOT NULL AND p.eligible AND p.sharing ORDER BY p.last_name,p.first_name,p.id',[$eid]),
-   'present'=>rows($select.'WHERE p.event_id=? AND p.checked_in IS NOT NULL AND p.eligible AND p.sharing ORDER BY p.last_name,p.first_name,p.id',[$eid]),
+   'registrants'=>rows($select.' FROM people p WHERE p.event_id=? AND p.registered AND p.checked_in IS NOT NULL AND p.eligible AND p.sharing ORDER BY p.last_name,p.first_name,p.id',[$eid]),
+   'present'=>rows($select.' FROM people p WHERE p.event_id=? AND p.checked_in IS NOT NULL AND p.eligible AND p.sharing ORDER BY p.last_name,p.first_name,p.id',[$eid]),
   };
   $user=me();
   atomic(function()use($eid,$sid,$user,$kind,$data){
@@ -256,8 +256,9 @@ function stand(string $r,bool $p): void {
     [$eid,$sid,$user['id'],$user['email'],$kind,count($data)]);
    audit(match($kind){'contacts'=>'export rubrica sponsor','registrants'=>'export iscritti sponsor','present'=>'export completo sponsor'},$eid,$sid);
   });
-  csv(match($kind){'contacts'=>'contatti-sponsor.csv','registrants'=>'iscritti-sponsor.csv','present'=>'presenze-sponsor.csv'},
-   ['Nome','Cognome','Azienda','Ruolo','Email'],$data);
+  $columns=['Nome','Cognome','Azienda','Ruolo','Email'];
+  if($kind==='contacts')$columns[]='Note';
+  csv(match($kind){'contacts'=>'contatti-sponsor.csv','registrants'=>'iscritti-sponsor.csv','present'=>'presenze-sponsor.csv'},$columns,$data);
  }
  if($r!=='stand'||$p)error(405,'Operazione non disponibile.');
  $contacts=rows('SELECT p.*,c.notes,c.revision FROM contacts c JOIN people p ON p.event_id=c.event_id AND p.id=c.person_id

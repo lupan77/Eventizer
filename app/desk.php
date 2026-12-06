@@ -177,8 +177,9 @@ function deskView(array $e,int $id): void {
   check('Informativa mostrata','privacy',true).
   check('Accetta l’arrivo anche a soglia raggiunta','overcapacity',true).
   '<p class=muted>Mostra l’informativa. Usa «Registra con condivisione» solo dopo un sì esplicito del partecipante alla condivisione con gli sponsor.</p>'.
-  '<div class=row><button type=submit name=arrival_sharing value=no>Registra senza condivisione</button>'.
-  '<button type=submit class=secondary name=arrival_sharing value=yes>Registra con condivisione</button></div></form></section>'.$results.'</div>';
+  '<div class=row><button type=submit hidden disabled></button>'. // Enter in a field must not grant consent.
+  '<button type=submit name=arrival_sharing value=yes>Registra con condivisione</button>'.
+  '<button type=submit class=secondary name=arrival_sharing value=no>Registra senza condivisione</button></div></form></section>'.$results.'</div>';
  page('Accoglienza',$html);
 }
 function badgeBatches(int $id,array $event,bool $p): void {

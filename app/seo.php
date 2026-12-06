@@ -94,8 +94,7 @@ function seoHead(string $title,array $meta): string {
   JSON_HEX_TAG|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR).'</script>';
 }
 
-function portalFooter(string $area,array $meta): string {
- if($area!=='public')return '<footer class=wrap><span>'.h(siteTitle()).'</span></footer>';
+function portalFooter(array $meta): string {
  $settings=appearanceSettings();
  $tagText=implode("\n",$meta['tags']??[])."\n".($settings['tags']??"Azure\nMicrosoft\nCloud\nCommunity");
  $tags=publicTags($tagText);

@@ -204,9 +204,9 @@ Eventizer accoda una notifica per il partecipante e per ciascun amministratore o
 
 Alla conferma dell’iscrizione verifica i dati precompilati. Nome e cognome sono obbligatori. Azienda, associazione o community e ruolo sono facoltativi. L’iscrizione conserva i dati confermati per quell’evento e li riusa nel profilo per i moduli successivi.
 
-In fondo a **Profilo** trovi **Disattiva aggiornamenti sugli eventi**. La pagina successiva mostra l’avviso e richiede conferma. Puoi riattivare gli aggiornamenti dallo stesso punto.
+In fondo a **Profilo** trovi **Aggiornamento Eventi**. La pagina successiva mostra lo stato della preferenza e permette di disattivare o riattivare gli aggiornamenti.
 
-In fondo a **Profilo**, apri **Dati per gli Sponsor** e scegli un evento per autorizzare o revocare la condivisione. La scelta resta separata per ciascun evento.
+In fondo a **Profilo**, apri **Dati Sponsor** e scegli un evento per autorizzare o revocare la condivisione. La scelta resta separata per ciascun evento.
 
 ## Comunicazioni agli iscritti
 
@@ -248,7 +248,7 @@ In **Amministrazione → Aspetto del portale → Icona dell’app** carica un PN
 
 Apri **Amministrazione → Evento → Sponsor** per aggiungere uno sponsor e un logo facoltativo. Con **Modifica sponsor** puoi cambiare nome, logo, stato dello stand e autorizzazioni agli export. Quando manca il logo, appare il nome. Le associazioni agli utenti si gestiscono da **Utenti associati**.
 
-L’operatore dello stand può scaricare durante l’evento **CSV dei contatti dello stand** per i contatti acquisiti e ancora condivisibili. L’amministratore abilita separatamente il CSV degli iscritti presenti e quello di tutti i presenti per ciascuno sponsor. Entrambi contengono solo chi ha fatto check-in e ha autorizzato la condivisione; sono disponibili a evento concluso, nel periodo di pubblicazione configurato. **Registro download CSV** mostra utente, stand, tipo di file, data e numero di righe.
+L’operatore dello stand può scaricare durante l’evento **CSV dei contatti dello stand** per i contatti acquisiti e ancora condivisibili. Solo questo CSV include la colonna **Note**, con le note salvate dal proprio stand. L’amministratore abilita separatamente il CSV degli iscritti presenti e quello di tutti i presenti per ciascuno sponsor. Entrambi contengono solo chi ha fatto check-in e ha autorizzato la condivisione; sono disponibili a evento concluso, nel periodo di pubblicazione configurato. **Registro download CSV** mostra utente, stand, tipo di file, data e numero di righe.
 
 ## Primo test
 

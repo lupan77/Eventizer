@@ -19,7 +19,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 - Iscrizione con dati precompilati, nel rispetto di orari e capienza. Se l'evento è pieno e la lista d'attesa è attiva, il primo in coda riceve un'offerta quando si libera un posto, da confermare entro 24 ore o prima dell'inizio dell'evento.
 - **I miei eventi:** stato di iscrizioni e lista d'attesa, biglietto personale con QR visualizzabile a schermo intero e reinviabile via email. L'annullamento invalida il biglietto e libera il posto se non è già stato registrato il check-in.
 - **La mia agenda:** salvataggio delle sessioni preferite e segnalazione di sovrapposizioni. Dopo l'evento, chi ha fatto il check-in può lasciare voto e commento se il feedback è abilitato.
-- Dal profilo puoi gestire il consenso alla condivisione dei dati con gli sponsor per ogni evento. La preferenza per gli aggiornamenti generali via email è separata e si gestisce dal profilo o dal link di disiscrizione.
+- Dal profilo, **Dati Sponsor** gestisce il consenso alla condivisione per ogni evento. La preferenza per gli aggiornamenti generali via email è separata: si gestisce da **Aggiornamento Eventi** o dal link di disiscrizione.
 
 ### Amministrazione
 
@@ -33,7 +33,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 - **Desk:** accesso con account assegnato o PIN a quattro cifre configurato per l'evento; ricerca per nome, email, azienda o QR; scansione da fotocamera, lettore 2D in modalità tastiera o inserimento manuale. L'operatore conferma il check-in e può registrare arrivi senza iscrizione, gestire un'eccezione alla capienza e registrare la consegna del badge.
 - **Badge:** etichette singole, in lotti o ristampabili con lo stesso QR; stampa dal browser o salvataggio in PDF nel formato orizzontale 100 × 62 mm. La coda condivisa distingue la preparazione dalla conferma della stampa fisica; i contatori si aggiornano mentre il desk è aperto.
 - **Nuovo arrivo e partecipanti:** l'elenco parte vuoto e si aggiorna mentre scrivi nella ricerca. Per un nuovo arrivo, registra ingresso e scelta sponsor in un clic: usa **Registra con condivisione** solo dopo il sì esplicito del partecipante, altrimenti usa **Registra senza condivisione**.
-- **Sponsor:** gli operatori acquisiscono i contatti autorizzati scansionando il badge, possono aggiungere note private ed esportare la rubrica del proprio stand. I CSV includono solo persone che hanno fatto check-in e autorizzato la condivisione. Gli export di iscritti presenti e di tutti i presenti richiedono l'abilitazione e la pubblicazione per lo stand e sono disponibili dopo l'evento.
+- **Sponsor:** gli operatori acquisiscono i contatti autorizzati scansionando il badge e possono aggiungere note private, incluse come colonna **Note** solo nel CSV della rubrica del proprio stand. I CSV includono solo persone che hanno fatto check-in e autorizzato la condivisione. Gli export di iscritti presenti e di tutti i presenti richiedono l'abilitazione e la pubblicazione per lo stand e sono disponibili dopo l'evento.
 
 ### Email e comunicazioni
 
