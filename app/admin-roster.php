@@ -54,7 +54,14 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
  ) roster ORDER BY lower(last_name),lower(first_name),id";
  if($export){
   audit($present?'export presenze':'export iscritti',$id);
-  $data=query('SELECT first_name,last_name,email,company,job,linkedin,event_name,registration_kind FROM ('.$sql.') exported
+  $fields='first_name,last_name,email,company,job,linkedin,event_name,registration_kind';
+  $columns=['Nome','Cognome','Email','Azienda','Ruolo','URL LinkedIn','Nome evento','Categoria'];
+  if(!$present){
+   $fields.=',meal_request,registration_notes';
+   $columns[]='Preferenza pranzo';
+   $columns[]='Note e richieste particolari';
+  }
+  $data=query('SELECT '.$fields.' FROM ('.$sql.') exported
    ORDER BY lower(last_name),lower(first_name),id',[$id]);
   $exportRows=(function()use($data){
    foreach($data as $row){
@@ -62,7 +69,7 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
     yield $row;
    }
   })();
-  csv(($present?'presenti':'iscritti').'.csv',['Nome','Cognome','Email','Azienda','Ruolo','URL LinkedIn','Nome evento','Categoria'],$exportRows);
+  csv(($present?'presenti':'iscritti').'.csv',$columns,$exportRows);
  }
  $people=rows($sql.' LIMIT 50 OFFSET ?',[$id,($page-1)*50]);
  $delivery=[];

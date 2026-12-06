@@ -25,7 +25,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 
 - Creazione, modifica, anteprima, duplicazione, archiviazione ed eliminazione degli eventi; checklist di pubblicazione, finestre di iscrizione in ora italiana, capienza, lista d'attesa e attivazione separata di desk e sponsor.
 - Gestione di utenti e ruoli: amministratori del portale, operatori desk per eventi assegnati e operatori sponsor per stand assegnati. L'amministratore può anche aggiungere direttamente un partecipante a un evento.
-- Nella scheda evento, **Link di iscrizione** mostra il link pubblico e consente di generare o sostituire separatamente i tre inviti riservati. La categoria riguarda solo l'iscrizione a quell'evento e non assegna permessi. Le richieste facoltative sono visibili agli amministratori negli elenchi, non nei CSV.
+- Nella scheda evento, **Link di iscrizione** mostra il link pubblico e consente di generare o sostituire separatamente i tre inviti riservati. La categoria riguarda solo l'iscrizione a quell'evento e non assegna permessi. Le richieste facoltative sono visibili agli amministratori negli elenchi e nel CSV **Iscritti**, non nel CSV **Presenti** o negli export sponsor.
 - Elenchi di iscritti e presenti con esportazione CSV, reinvio del biglietto, gestione di offerte e scadenze in lista d'attesa e report su iscrizioni, presenze, annullamenti, assenze e feedback.
 - Gestione di sponsor, loghi, stand, assegnazioni, pubblicazione degli export e registro dei download; personalizzazione della testata, dell'icona dell'app e del contenuto pubblico.
 

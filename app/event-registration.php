@@ -22,7 +22,7 @@ function eventRegistrationExtras(): array {
 function eventRegistrationExtraFields(): string {
  return in('Preferenza pranzo (facoltativa)','meal_request','','text',false,'maxlength=200 placeholder="Es. pranzo vegano"').
   '<label>Note e richieste particolari (facoltative)<textarea name=registration_notes rows=3 maxlength=1000></textarea></label>'.
-  '<p class=muted>Le richieste sono visibili solo agli amministratori. Per le esigenze alimentari, indica solo le informazioni necessarie all’organizzazione.</p>';
+  '<p class=muted>Gli amministratori possono consultare ed esportare le richieste. Le informazioni necessarie per il pasto possono essere comunicate al servizio di ristorazione. Indica solo ciò che serve all’organizzazione, senza aggiungere dettagli medici non necessari.</p>';
 }
 
 function adminRegistrationLinks(array $event): string {

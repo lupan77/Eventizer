@@ -164,7 +164,7 @@ Salva l’evento e usa **Anteprima pubblica** anche quando è in bozza. **Contro
 
 In **Amministrazione → Gestisci evento → Link di iscrizione**, il link **Partecipante** apre la consueta pagina pubblica dell’evento. Genera separatamente i link **Sponsor**, **Speaker** e **Staff** e inviali in privato: chi li riceve può usarli per iscriversi direttamente dopo l’accesso, anche a capienza raggiunta. La finestra di iscrizione vale per tutti e ogni iscrizione conta nel totale. Rigenerare un link invalida quello precedente e non cambia le iscrizioni già confermate. Una categoria vale solo per quell’evento e non abilita alcuna area operativa.
 
-Nella conferma dell’iscrizione si possono indicare **Preferenza pranzo** e **Note e richieste particolari**. Queste informazioni restano legate all’evento e sono visibili agli amministratori nella voce **Richieste** dell’elenco, non nei CSV o nelle esportazioni sponsor.
+Nella conferma dell’iscrizione si possono indicare **Preferenza pranzo** e **Note e richieste particolari**. Queste informazioni restano legate all’evento e sono disponibili agli amministratori nella voce **Richieste** dell’elenco e nel CSV **Iscritti**. Non compaiono nel CSV **Presenti** né negli export sponsor. Prima di inviare dati al ristorante, estrai dal CSV solo le informazioni necessarie per preparare e distribuire i pasti.
 
 ### Immagine social e condivisione
 
