@@ -32,11 +32,9 @@ function eventAbsoluteUrl(string $route,array $params): string {
  return $scheme.'://'.$host.url($route,$params);
 }
 
-function eventShareControls(array $event,?array $social): string {
+function eventShareControls(array $event): string {
  $id=(int)$event['id'];
  $public=eventAbsoluteUrl('event',['e'=>$id]);
- $image=$social?url('social-image',['e'=>$id,'v'=>substr($social['hash'],0,12)]):
-  (eventHasCover($event)?url('cover',['e'=>$id]):asset('global-azure.jpg'));
  $url=rawurlencode($public);
  $title=rawurlencode($event['title']);
  $targets=[
@@ -48,8 +46,7 @@ function eventShareControls(array $event,?array $social): string {
   '<h2 id=share-title>Condividi l’evento</h2><div class=row>';
  foreach($targets as $name=>$target)
   $html.='<a class="button secondary" href="'.h($target).'" target=_blank rel="noopener noreferrer">'.h($name).'</a>';
- return $html.'<button type=button class=secondary data-copy-event hidden>Copia link</button>'.
-  '<a class="button secondary" href="'.h($image).'" download>Scarica immagine</a></div>'.
+ return $html.'<button type=button class="button secondary" data-copy-event hidden>Copia link</button></div>'.
   '<label data-share-link>Link dell’evento<input type=url readonly value="'.h($public).'"></label>'.
   '<p role=status data-share-status hidden></p></section>';
 }

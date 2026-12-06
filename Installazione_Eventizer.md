@@ -170,7 +170,7 @@ Nella conferma dell’iscrizione si possono indicare **Preferenza pranzo** e **N
 
 In **Amministrazione → Evento → SEO e tag** puoi caricare l’immagine social e impostarne il testo alternativo. Il formato consigliato è 1200 × 630 pixel. Per le anteprime dei link il portale usa in ordine l’immagine social, l’intestazione dell’evento o l’immagine del portale. Poi l’anteprima è gestita dal servizio che riceve il link.
 
-La pagina evento offre i collegamenti a LinkedIn, WhatsApp e Telegram. Puoi anche scaricare l’immagine e copiare il link.
+Nella pagina evento, **Condividi** apre i pulsanti per LinkedIn, WhatsApp e Telegram e l’opzione **Copia link**.
 
 ### Capienza, lista d’attesa e promemoria
 

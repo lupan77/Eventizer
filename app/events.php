@@ -288,14 +288,15 @@ function publicEventPage(array $event,bool $preview=false): void {
   '<h1>'.h($event['title']).'</h1><p class=event-intro-location>'.h($where).'</p>'.
   '<p class=event-dates><time datetime="'.h(date(DATE_ATOM,strtotime($event['start_at']))).'">'.h(formatEventTime($event['start_at'])).'</time>'.
   ' <span aria-hidden=true>–</span> <time datetime="'.h(date(DATE_ATOM,strtotime($event['end_at']))).'">'.h(formatEventTime($event['end_at'])).'</time></p>'.
-  '<div class=toolbar>'.$cta.'<a href=#agenda>Agenda</a>'.
-  ($preview?'':'<a href=#condividi>Condividi</a>'.a('calendar','Aggiungi al calendario',['e'=>$id])).'</div>'.
+  '<div class=toolbar>'.$cta.'<a class="button secondary" href=#agenda>Agenda</a>'.
+  ($preview?'':'<a class="button secondary" href=#condividi>Condividi</a>'.
+   a('calendar','Aggiungi al calendario',['e'=>$id],'button secondary')).'</div>'.
   (!$preview&&eventRegistrationStatus($event)==='open'&&eventRegistrationMessage($event)!==''?
    '<p>'.h(eventRegistrationMessage($event)).'</p>':'').'</header>'.
   ($description!==''?'<section class="surface event-description"><h2>Informazioni sull’evento</h2><div class=event-prose>'.$description.'</div></section>':'').
   ($event['online_url']!==''?'<section class=surface><h2>Partecipa online</h2><p><a href="'.h($event['online_url']).
    '" rel="noopener noreferrer">Apri il collegamento dell’evento</a></p></section>':'').
-  eventMap($event).renderAgenda($event).($preview?'':eventShareControls($event,$social)).'</article>';
+  eventMap($event).renderAgenda($event).($preview?'':eventShareControls($event)).'</article>';
  page(($preview?'Anteprima · ':'').$event['title'],$body,$meta);
 }
 
