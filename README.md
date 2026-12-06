@@ -26,7 +26,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 - Creazione, modifica, anteprima, duplicazione, archiviazione ed eliminazione degli eventi; checklist di pubblicazione, finestre di iscrizione in ora italiana, capienza, lista d'attesa e attivazione separata di desk e sponsor.
 - Gestione di utenti e ruoli: amministratori del portale, operatori desk per eventi assegnati e operatori sponsor per stand assegnati. L'amministratore può anche aggiungere direttamente un partecipante a un evento.
 - Nella scheda evento, **Link di iscrizione** mostra il link pubblico e consente di generare o sostituire separatamente i tre inviti riservati. La categoria riguarda solo l'iscrizione a quell'evento e non assegna permessi. In **Campi di iscrizione** puoi definire e attivare fino a sei domande facoltative di testo, senza campi predefiniti. Ogni iscrizione parte con risposte vuote. Le risposte sono visibili agli amministratori negli elenchi e nel CSV **Iscritti**, non nel CSV **Presenti** o negli export sponsor.
-- Elenchi di iscritti e presenti con esportazione CSV, reinvio del biglietto, gestione di offerte e scadenze in lista d'attesa e report su iscrizioni, presenze, annullamenti, assenze e feedback.
+- Elenchi di iscritti e presenti con esportazione CSV, reinvio del biglietto, gestione di offerte e scadenze in lista d'attesa e report su iscrizioni, presenze, annullamenti, assenze e feedback. Dalla scheda evento, **Scarica CSV completo iscritti** include anche le risposte alle domande personalizzate.
 - Gestione di sponsor, loghi, stand, assegnazioni, pubblicazione degli export e registro dei download; personalizzazione della testata, dell'icona dell'app e del contenuto pubblico.
 
 ### Desk e sponsor
@@ -39,7 +39,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 ### Email e comunicazioni
 
 - Invio di codici di accesso, biglietti con QR, notifiche di annullamento, offerte dalla lista d'attesa e promemoria configurabili da 1 a 30 giorni prima dell'evento.
-- Campagne verso gli iscritti a un evento o gli account verificati con avvisi attivi: editor con formattazione e immagini, bozze, invio in coda o programmato, annullamento prima dell'avvio, limiti di invio e report CSV per destinatario. L'accettazione da parte di Microsoft Graph non certifica il recapito.
+- Campagne verso gli iscritti a un evento o gli account verificati con avvisi attivi: editor con formattazione, dimensione del testo e immagini, bozze, invio in coda o programmato, annullamento prima dell'avvio, limiti di invio e report CSV per destinatario. **Scrivi agli iscritti** apre una bozza con l'evento preselezionato. Lo stesso editor di testo, senza immagini caricate, permette di personalizzare il promemoria automatico di ogni evento, che mantiene i dettagli e il biglietto QR. L'accettazione da parte di Microsoft Graph non certifica il recapito.
 - Modalità **Disattivata**, **Test** ed **Exchange Online**. Test simula solo le prove email e le campagne, senza accessi simulati né invii reali. Le notifiche operative restano in coda fino all'attivazione di Exchange Online, nei limiti della loro scadenza.
 
 ## Installazione

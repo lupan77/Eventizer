@@ -161,8 +161,11 @@ function queueEventOperations(): void {
   if($address!==''&&$address!=='Online')$links['Apri la mappa']='https://www.google.com/maps/search/?api=1&query='.rawurlencode($address);
   $links['Annulla l’iscrizione']=eventMailUrl($event,'/i-miei-eventi/','/annulla');
   $expires=strtotime($event['start_at']);
+  $custom=$event['reminder_body'];
+  $formatted=$custom===''?'':$custom.'<p>'.nl2br(h(formatEventTime($event['start_at'])."\n".$address),false).
+   '</p><p>Mostra il QR di questa email al desk.</p>';
   enqueuePortalMail('live','reminder',$event['email'],'Promemoria | '.$event['title'],$body,$expires,
-   ['badge'=>$event['badge'],'event_id'=>(int)$event['id'],'reminder_start'=>$event['start_at']],[],$links);
+   ['badge'=>$event['badge'],'event_id'=>(int)$event['id'],'reminder_start'=>$event['start_at']],[],$links,$formatted);
  });
 }
 

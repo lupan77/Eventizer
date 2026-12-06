@@ -56,12 +56,13 @@ function queuePortalMail(array $settings,string $kind,string $recipient,string $
  return enqueuePortalMail($mode,$kind,$recipient,$subject,$body,$expires);
 }
 
-function enqueuePortalMail(string $mode,string $kind,string $recipient,string $subject,string $body,?int $expires,array $ticket=[],array $offer=[],array $links=[]): int {
+function enqueuePortalMail(string $mode,string $kind,string $recipient,string $subject,string $body,?int $expires,array $ticket=[],array $offer=[],array $links=[],string $formatted=''): int {
  ensureMailQueue();
  $content=['subject'=>$subject,'body'=>$body];
  if($ticket)$content['ticket']=$ticket;
  if($offer)$content['offer']=$offer;
  if($links)$content['links']=$links;
+ if($formatted!=='')$content['formatted']=$formatted;
  $payload=sealMailData(json_encode($content,JSON_THROW_ON_ERROR),'message');
  $state=$mode==='test'?'simulated':'queued';
  $row=one('INSERT INTO mail_outbox(transport,kind,recipient,payload,state,expires_at)
@@ -107,8 +108,9 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null): ?a
   }else{
    $body=$message['body'];$images=[];
    $links=$message['links']??[];
-   $html=(bool)($ticket||$links);
-   if($html)$body='<p>'.nl2br(h($body),false).'</p>'.eventMailLinks($links);
+   $formatted=$message['formatted']??null;
+   $html=(bool)($ticket||$links||$formatted!==null);
+   if($html)$body=($formatted??'<p>'.nl2br(h($body),false).'</p>').eventMailLinks($links);
    if($ticket){
     $body.='<p><img src="cid:eventizer-ticket" width="264" alt="QR per il check-in"></p>'.
      '<p>Codice biglietto: '.h($ticket['badge']).'</p>';

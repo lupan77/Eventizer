@@ -74,7 +74,10 @@ function eventEditor(int $id,bool $saving): void {
   $body.=eventPublicationChecklist($event);
   if($overview)$body.='<section class="surface event-maintenance"><h2>Iscrizioni e presenze</h2>'.
    adminRosterLinks($overview).'<div class=row>'.a('admin-event-report','Report evento',['e'=>$id],'button secondary').
-   a('admin-event-waitlist','Gestisci lista d’attesa',['e'=>$id],'button secondary').'</div></section>';
+   a('admin-event-waitlist','Gestisci lista d’attesa',['e'=>$id],'button secondary').
+   a('admin-registrations-csv','Scarica CSV completo iscritti',['e'=>$id],'button secondary').
+   (!flag($event['archived'])&&!flag($event['test_only'])?a('admin-campaign','Scrivi agli iscritti',['e'=>$id],'button secondary'):'').
+   '</div></section>';
   $body.=adminRegistrationLinks($event);
  }
  if(!$id||!flag($event['archived'])){
@@ -126,6 +129,8 @@ function eventEditor(int $id,bool $saving): void {
    check('Abilita Area Sponsor','sponsors_open',flag($event['sponsors_open']??false)).
    check('Abilita lista d’attesa alla capienza massima','waitlist_enabled',flag($event['waitlist_enabled']??false)).
    in('Promemoria automatico, giorni prima dell’evento (facoltativo)','reminder_days',(string)($event['reminder_days']??''),'number',false,'min=1 max=30').
+   '<p class=muted>Se non scrivi un messaggio, viene usato il testo standard. Data, sede, link utili e biglietto QR restano automatici.</p>'.
+   emailEditor('reminder_body','Testo del promemoria automatico (facoltativo)',$event['reminder_body']??'').
    check('Chiedi un feedback ai presenti dopo l’evento','feedback_enabled',flag($event['feedback_enabled']??false)).
    '<input type=hidden name=event_operations value=1><div class=event-save>'.button('Salva evento').'</div></section></form>';
  }
@@ -181,6 +186,15 @@ function saveEventEditor(int $id): never {
  $daysValue=field('reminder_days',8);
  $days=$daysValue===''?null:filter_var($daysValue,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>30]]);
  if($days===false)throw new DomainException('Imposta il promemoria da 1 a 30 giorni prima.');
+ $reminderBody=null;
+ if(array_key_exists('reminder_body',$_POST)){
+  $rawReminder=field('reminder_body',80000);
+  if(!mb_check_encoding($rawReminder,'UTF-8')||!class_exists(DOMDocument::class))
+   throw new DomainException('Verifica che PHP DOM sia disponibile e il testo del promemoria sia UTF-8.');
+  $images=[];
+  $reminderBody=cleanRichText($rawReminder,$images,false,true);
+  if(!preg_match('/[^\s\p{Z}]/u',html_entity_decode(strip_tags($reminderBody),ENT_QUOTES|ENT_HTML5,'UTF-8')))$reminderBody='';
+ }
  $description=field('description',80000);
  $html=null;
  if(field('description_format')==='html'){
@@ -215,7 +229,7 @@ function saveEventEditor(int $id): never {
   if($removeSocial)throw new DomainException('Scegli se sostituire o rimuovere l’immagine social.');
  }
  if($remove&&$contents!==null)throw new DomainException('Scegli se sostituire o rimuovere l’immagine.');
- $id=atomic(function()use($id,$params,$contents,$remove,$socialImage,$removeSocial,$socialAlt,$days,$window){
+ $id=atomic(function()use($id,$params,$contents,$remove,$socialImage,$removeSocial,$socialAlt,$days,$window,$reminderBody){
   query('SELECT pg_advisory_xact_lock(68170434)');
   if(one('SELECT 1 FROM events WHERE slug=? AND id<>? UNION ALL
     SELECT 1 FROM event_slugs_history WHERE slug=? AND event_id<>? LIMIT 1',[$params['slug'],$id,$params['slug'],$id]))
@@ -255,8 +269,8 @@ function saveEventEditor(int $id): never {
    $reserved=waitlistHolds($id);
    if($enabled&&$params['published']&&$reserved&&$params['capacity']<eventFilled($id)+$reserved)
     throw new DomainException('La nuova capienza deve includere i posti già riservati in lista d’attesa.');
-   query('UPDATE events SET waitlist_enabled=?,reminder_days=?,feedback_enabled=? WHERE id=?',
-    [(int)$enabled,$days,(int)isset($_POST['feedback_enabled']),$id]);
+   query('UPDATE events SET waitlist_enabled=?,reminder_days=?,feedback_enabled=?,reminder_body=coalesce(?,reminder_body) WHERE id=?',
+    [(int)$enabled,$days,(int)isset($_POST['feedback_enabled']),$reminderBody,$id]);
    if(!$enabled||!$params['published'])query('UPDATE event_waitlist SET expired=true
     WHERE event_id=? AND offer_until IS NOT NULL AND NOT expired',[$id]);
   }

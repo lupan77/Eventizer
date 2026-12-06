@@ -121,7 +121,7 @@ function saveCampaign(int $id,int $adminId): never {
  $eventId=filter_var(field('event_id'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
  $eventTitle='';
  if($audience==='event'){
-  $event=one('SELECT id,title FROM events WHERE id=? AND NOT archived',[$eventId?:0]);
+  $event=one('SELECT id,title FROM events WHERE id=? AND NOT archived AND NOT test_only',[$eventId?:0]);
   if(!$event)throw new DomainException('Scegli un evento non archiviato.');
   $eventTitle=$event['title'];
  }elseif($audience==='portal')$eventId=null;
@@ -129,7 +129,7 @@ function saveCampaign(int $id,int $adminId): never {
  $raw=field('body',80000);
  if(!mb_check_encoding($raw,'UTF-8')||!class_exists(DOMDocument::class))throw new DomainException('Verifica che PHP DOM sia disponibile e il testo sia UTF-8.');
  $images=[];
- $html=cleanRichText($raw,$images);
+ $html=cleanRichText($raw,$images,true,true);
  if(!trim(html_entity_decode(strip_tags($html),ENT_QUOTES|ENT_HTML5,'UTF-8'))&&!str_contains($html,'<img '))
   throw new DomainException('Inserisci il contenuto della comunicazione.');
  if(count($images)>3)throw new DomainException('Inserisci fino a tre immagini caricate per messaggio.');
@@ -185,26 +185,18 @@ function scheduleCampaign(int $id): never {
 function editCampaign(?array $campaign): void {
  $params=$campaign?['c'=>$campaign['id']]:[];
  $audience=$campaign['audience']??'event';
+ $selectedEvent=$campaign?(int)$campaign['event_id']:id('e');
  $options='<option value="">Scegli un evento</option>';
  foreach(rows('SELECT id,title,start_at FROM events WHERE NOT archived AND NOT test_only ORDER BY start_at DESC') as $event)
-  $options.='<option value="'.h($event['id']).'"'.(($campaign['event_id']??null)==$event['id']?' selected':'').'>'.
+  $options.='<option value="'.h($event['id']).'"'.($selectedEvent===(int)$event['id']?' selected':'').'>'.
    h($event['title'].' · '.formatEventTime($event['start_at'])).'</option>';
- [$content]=campaignContent($campaign['body']??'',false);
  $body=heading($campaign?'Bozza comunicazione':'Nuova comunicazione','Comunicazioni').campaignNavigation().'<section class="surface campaign-compose">'.
   post('admin-campaign',$params).'<input type=hidden name=action value=save>'.
   '<label>Destinatari<select name=audience data-campaign-audience><option value=event>Iscritti a un evento</option>'.
   '<option value=portal'.($audience==='portal'?' selected':'').'>Iscritti al portale con avvisi attivi</option></select></label>'.
   '<label data-campaign-event>Evento<select name=event_id>'.$options.'</select></label>'.
   in('Oggetto','subject',$campaign['subject']??'','text',true,'maxlength=255').
-  '<div class=campaign-editor data-campaign-editor data-upload="'.h(url('admin-campaign-image')).'">'.
-  '<label id=mail-body-label for=mail-body-source>Messaggio</label><textarea id=mail-body-source name=body rows=9>'.h($campaign['body']??'').'</textarea>'.
-  '<div class=campaign-tools role=group aria-label="Formattazione messaggio" hidden>'.
-  '<button type=button data-format=bold><b>Grassetto</b></button><button type=button data-format=italic><i>Corsivo</i></button>'.
-  '<button type=button data-format=underline><u>Sottolineato</u></button><button type=button data-format=heading>Titolo</button>'.
-  '<button type=button data-format=insertUnorderedList>Elenco</button><button type=button data-format=link>Link</button>'.
-  '<button type=button data-format=image>Immagine</button><input type=file data-campaign-file accept="image/jpeg,image/png" hidden>'.
-  '</div><div class=campaign-rich contenteditable=true role=textbox aria-multiline=true aria-labelledby=mail-body-label hidden>'.$content.'</div>'.
-  '<p class=muted data-editor-status role=status></p></div>'.button('Salva bozza').'</form></section>';
+  emailEditor('body','Messaggio',$campaign['body']??'',true).button('Salva bozza').'</form></section>';
  if($campaign){
   $size=count(campaignAddresses($campaign));
   $mode=mailMode(participantMailSettings());
@@ -216,6 +208,25 @@ function editCampaign(?array $campaign): void {
    '<button name=when value=later class=secondary>Programma invio</button></form></section>';
  }
  campaignPage('Comunicazione',$body);
+}
+
+function emailEditor(string $name,string $label,string $html,bool $withImages=false): string {
+ $GLOBALS['campaign_assets']=true;
+ $id='mail-'.$name;
+ [$content]=$withImages?campaignContent($html,false):[$html];
+ $tools=['bold'=>'Grassetto','italic'=>'Corsivo','underline'=>'Sottolineato','font-smaller'=>'Riduci testo',
+  'font-larger'=>'Ingrandisci testo','heading'=>'Titolo','insertUnorderedList'=>'Elenco',
+  'insertOrderedList'=>'Elenco numerato','link'=>'Link','removeFormat'=>'Rimuovi formattazione'];
+ if($withImages)$tools['image']='Immagine';
+ $buttons='';
+ foreach($tools as $command=>$text)$buttons.='<button type=button data-format="'.h($command).'">'.h($text).'</button>';
+ return '<div class=campaign-editor data-campaign-editor'.($withImages?' data-upload="'.h(url('admin-campaign-image')).'"':'').'>'.
+  '<label id="'.h($id).'-label" for="'.h($id).'">'.h($label).'</label>'.
+  '<textarea id="'.h($id).'" name="'.h($name).'" rows=9>'.h($html).'</textarea>'.
+  '<div class=campaign-tools role=group aria-label="Formattazione messaggio" hidden>'.$buttons.
+  ($withImages?'<input type=file data-campaign-file accept="image/jpeg,image/png" hidden>':'').'</div>'.
+  '<div class=campaign-rich contenteditable=true role=textbox aria-multiline=true aria-labelledby="'.h($id).'-label" hidden>'.$content.'</div>'.
+  '<p class=muted data-editor-status role=status></p></div>';
 }
 
 function campaignReport(array $campaign): void {

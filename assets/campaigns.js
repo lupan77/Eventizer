@@ -46,7 +46,7 @@ if (emailEditor) {
     if (!control) return;
     const command = control.dataset.format;
     if (command === 'image') {
-      file.click();
+      file?.click();
       return;
     }
     restore();
@@ -65,10 +65,15 @@ if (emailEditor) {
         link.textContent = url.href;
         document.execCommand('insertHTML', false, link.outerHTML);
       } else document.execCommand('createLink', false, url.href);
+    } else if (command === 'font-smaller' || command === 'font-larger') {
+      const size = Number.parseInt(document.queryCommandValue('fontSize'), 10) || 3;
+      const next = Math.max(1, Math.min(7, size + (command === 'font-larger' ? 1 : -1)));
+      document.execCommand('styleWithCSS', false, false);
+      document.execCommand('fontSize', false, String(next));
     } else if (command === 'heading') document.execCommand('formatBlock', false, 'h2');
     else document.execCommand(command);
   });
-  file.addEventListener('change', async () => {
+  file?.addEventListener('change', async () => {
     const image = file.files[0];
     if (!image) return;
     const alt = window.prompt('Descrizione dell’immagine', image.name);

@@ -162,5 +162,13 @@ ALTER TABLE people ADD COLUMN registration_answers jsonb NOT NULL DEFAULT '{}';
 SQL);
   });
  }
+ $reminderCheck="SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='events'::regclass AND attname='reminder_body' AND NOT attisdropped";
+ if(!one($reminderCheck)){
+  atomic(function(){
+   query("SET LOCAL lock_timeout='4s'");
+   query('SELECT pg_advisory_xact_lock(68170433)');
+   query('ALTER TABLE events ADD COLUMN IF NOT EXISTS reminder_body text NOT NULL DEFAULT \'\'');
+  });
+ }
  $ready=true;
 }

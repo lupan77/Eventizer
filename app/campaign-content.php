@@ -16,14 +16,17 @@ function campaignHttps(string $value): bool {
  return ($parts['scheme']??'')==='https'&&isset($parts['host'])&&!isset($parts['user'])&&!isset($parts['pass']);
 }
 
-function cleanRichElement(DOMNode $node,DOMNode $container,DOMDocument $dest,array &$images,bool $withImages): void {
+function cleanRichElement(DOMNode $node,DOMNode $container,DOMDocument $dest,array &$images,bool $withImages,bool $withFontSizes): void {
  if($node instanceof DOMText){$container->appendChild($dest->createTextNode($node->nodeValue));return;}
  if(!$node instanceof DOMElement)return;
  $tag=strtolower($node->tagName);
  if(in_array($tag,['script','style','svg','math','template','iframe','object','form'],true)||($tag==='img'&&!$withImages))return;
  $permitted=['p','div','br','strong','b','em','i','u','s','ul','ol','li','h2','h3','blockquote','a','img'];
+ $size=$tag==='font'&&$withFontSizes?$node->getAttribute('size'):'';
+ if(preg_match('/\A[1-7]\z/',$size))$permitted[]='font';
  if(in_array($tag,$permitted,true)){
   $element=$dest->createElement($tag);
+  if($tag==='font')$element->setAttribute('size',$size);
   if($tag==='a'){
    $href=$node->getAttribute('href');
    if(campaignHttps($href)){
@@ -42,16 +45,16 @@ function cleanRichElement(DOMNode $node,DOMNode $container,DOMDocument $dest,arr
   $container->appendChild($element);
   $container=$element;
  }
- foreach($node->childNodes as $child)cleanRichElement($child,$container,$dest,$images,$withImages);
+ foreach($node->childNodes as $child)cleanRichElement($child,$container,$dest,$images,$withImages,$withFontSizes);
 }
 
-function cleanRichText(string $input,array &$images,bool $withImages=true): string {
+function cleanRichText(string $input,array &$images,bool $withImages=true,bool $withFontSizes=false): string {
  $from=new DOMDocument();
  $from->loadHTML('<!doctype html><html><head><meta charset="UTF-8"></head><body>'.$input.'</body></html>',LIBXML_NONET|LIBXML_NOERROR|LIBXML_NOWARNING);
  $to=new DOMDocument('1.0','UTF-8');
  $container=$to->appendChild($to->createElement('div'));
  $body=$from->getElementsByTagName('body')->item(0);
- if($body)foreach($body->childNodes as $child)cleanRichElement($child,$container,$to,$images,$withImages);
+ if($body)foreach($body->childNodes as $child)cleanRichElement($child,$container,$to,$images,$withImages,$withFontSizes);
  $output='';
  foreach($container->childNodes as $child)$output.=$to->saveHTML($child);
  return $output;
