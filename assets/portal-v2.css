@@ -71,7 +71,7 @@ h1,h2,h3,p{margin:0 0 .7em}h1,h2,h3{line-height:1.12;letter-spacing:-.03em;overf
 #eventi h1,#eventi h2 { margin:0 0 .65rem; font-size:clamp(1.75rem,4vw,2.4rem); }
 .catalog-query { color:var(--muted); margin:0 0 1.15rem; }
 .catalog-grid { grid-template-columns:repeat(4,minmax(0,1fr)); gap:1rem; }
-.cards > .surface { margin-top:0; }
+:is(.cards,.layout) > .surface { margin-top:0; }
 .catalog-grid .event-card {
  display:flex;
  flex-direction:column;
