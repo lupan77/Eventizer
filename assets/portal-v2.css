@@ -396,6 +396,11 @@ article>.roster-links{margin-bottom:.8rem}
 .desk-metrics[data-desk-live]>div{padding:.4rem .65rem}
 .desk-metrics[data-desk-live] dt,.desk-metrics[data-desk-live] dd{line-height:1.2}
 .desk-metrics[data-desk-live] dd{margin-top:.1rem}
+@media(max-width:760px){
+ .desk-metrics[data-desk-live]{grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem}
+ .desk-metrics[data-desk-live]>div{padding:.4rem;display:flex;flex-direction:column;justify-content:space-between;overflow-wrap:anywhere}
+ .desk-metrics[data-desk-live] dt{font-size:.8rem}
+}
 @media(min-width:761px){.desk-arrival-layout{grid-template-columns:minmax(265px,1fr) minmax(0,1.7fr)}}
 .desk-camera form{max-width:38rem;margin-top:.75rem}
 .desk-camera video,.desk-scan video{width:min(100%,38rem);border-radius:.7rem}
