@@ -87,7 +87,11 @@ function reception(string $r,bool $p): void {
   $first=field('first',100);$last=field('last',100);$email=email();$key=field('request',40);
   if(!$first||!$last||!preg_match('/\A[a-f0-9]{32}\z/',$key))throw new DomainException('Controlla nome, cognome e richiesta.');
   if(!isset($_POST['privacy']))throw new DomainException('Conferma di aver mostrato l’informativa.');
-  $person=atomic(function()use($id,$first,$last,$email,$key){
+  $choice=field('sponsor_choice',8);
+  if(isset($_POST['sharing'])&&!in_array($choice,['yes','no'],true))
+   throw new DomainException('Indica se il partecipante ha autorizzato o rifiutato la condivisione.');
+  $sharing=isset($_POST['sharing'])&&$choice==='yes';
+  $person=atomic(function()use($id,$first,$last,$email,$key,$sharing){
    $locked=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$id]);
    if($already=one('SELECT id FROM people WHERE event_id=? AND walkin_request=?',[$id,$key]))return $already;
    if(one('SELECT id FROM people WHERE event_id=? AND lower(email)=? AND eligible LIMIT 1',[$id,$email]))
@@ -99,7 +103,7 @@ function reception(string $r,bool $p): void {
     throw new DomainException('La capienza include i posti riservati in lista d’attesa. Conferma se vuoi accettare il nuovo arrivo oltre capienza.');
    $person=one('INSERT INTO people(event_id,first_name,last_name,email,company,job,badge,walkin_request,checked_in,sharing)
      VALUES(?,?,?,?,?,?,?,?,clock_timestamp(),?) RETURNING id',
-    [$id,$first,$last,$email,field('company',160),field('job',160),bin2hex(random_bytes(16)),$key,(int)isset($_POST['sharing'])]);
+    [$id,$first,$last,$email,field('company',160),field('job',160),bin2hex(random_bytes(16)),$key,(int)$sharing]);
    audit('arrivo registrato',$id);return $person;
   });
   flash('Partecipante salvato e ingresso registrato.');amvRedirect('desk',['e'=>$id,'q'=>$email]);
@@ -130,10 +134,12 @@ function deskView(array $e,int $id): void {
  $value=$_GET['q']??'';$q=is_string($value)?substr(trim($value),0,200):'';
  $size=in_array(id('size'),[50,100,150],true)?id('size'):50;$page=max(1,id('p'));
  $where=" WHERE event_id=? AND (eligible OR checked_in IS NOT NULL) AND (strpos(lower(concat_ws(' ', first_name,last_name,email,company,job,badge)),lower(?))>0)";
- $total=(int)one('SELECT count(*) AS n FROM people'.$where,[$id,$q])['n'];
+ $total=$q===''?0:(int)one('SELECT count(*) AS n FROM people'.$where,[$id,$q])['n'];
  $pages=max(1,(int)ceil($total/$size));$page=min($pages,$page);$offset=($page-1)*$size;
- $list=rows('SELECT * FROM people'.$where.' ORDER BY last_name,first_name,id LIMIT '.$size.' OFFSET '.$offset,[$id,$q]);
- $results='<section id=desk-results class=surface><div class=section-head><h2>Partecipanti</h2><span class=pill>'.$total.' risultati</span></div><ul class=list>';
+ $list=$total?rows('SELECT * FROM people'.$where.' ORDER BY last_name,first_name,id LIMIT '.$size.' OFFSET '.$offset,[$id,$q]):[];
+ $results='<section id=desk-results class=surface><div class=section-head><h2>Partecipanti</h2>'.
+  ($q===''?'':'<span class=pill>'.$total.($total===1?' risultato':' risultati').'</span>').'</div>';
+ if($list)$results.='<ul class=list>';
  $opArgs=['e'=>$id,'size'=>$size,'p'=>$page];
  foreach($list as $x){
   $args=$opArgs+['person'=>$x['id']];
@@ -151,9 +157,11 @@ function deskView(array $e,int $id): void {
   $results.='</div></li>';
  }
  $params=['e'=>$id,'size'=>$size,'q'=>$q];
- $results.='</ul><nav class=pagination aria-label="Pagine del desk">'.
+ if($list)$results.='</ul>';
+ if($pages>1)$results.='<nav class=pagination aria-label="Pagine del desk">'.
   ($page>1?a('desk','Precedente',$params+['p'=>$page-1],'pager'):'').'<span>Pagina '.$page.' di '.$pages.'</span>'.
-  ($page<$pages?a('desk','Successiva',$params+['p'=>$page+1],'pager'):'').'</nav></section>';
+  ($page<$pages?a('desk','Successiva',$params+['p'=>$page+1],'pager'):'').'</nav>';
+ $results.='</section>';
  if(($_GET['partial']??null)==='1'){echo $results;return;}
  $count=eventDeskMetrics($id);
  $select='<label>Per pagina<select name=size>';foreach([50,100,150] as $n)$select.='<option'.($size===$n?' selected':'').'>'.$n.'</option>';
@@ -163,11 +171,14 @@ function deskView(array $e,int $id): void {
   '<section class="surface desk-camera"><h2>Check-in con QR</h2>'.deskScannerControls($id,true).'</section>'.
   '<form class="surface searchbar" id=desk-search method=get action="'.h(url('desk',['e'=>$id])).'">'.
   in('Nome, email, azienda o QR','q',$q,'search',false,'autocomplete=off').$select.button('Cerca').'</form><p id=search-status role=status></p>'.
-  '<div class=layout>'.$results.'<aside class=surface><h2>Nuovo arrivo</h2>'.post('desk-arrival',['e'=>$id]).
+  '<div class="layout desk-arrival-layout"><section class=surface><h2>Nuovo arrivo</h2>'.post('desk-arrival',['e'=>$id]).
   '<input type=hidden name=request value="'.bin2hex(random_bytes(16)).'"><div class=split>'.in('Nome','first').in('Cognome','last').'</div>'.
   in('Email','email','','email').in('Azienda','company','','text',false).in('Ruolo','job','','text',false).
-  check('Informativa mostrata','privacy').check('Scelta di condivisione sponsor registrata','sharing').
-  check('Accetta l’arrivo anche a soglia raggiunta','overcapacity').button('Salva e registra ingresso').'</form></aside></div>';
+  '<p class=muted>Mostra l’informativa e registra la scelta del partecipante prima di salvare.</p>'.
+  check('Informativa mostrata','privacy',true).check('Scelta di condivisione sponsor registrata','sharing',true).
+  '<label>Scelta espressa dal partecipante<select name=sponsor_choice><option value="">Seleziona la risposta</option>'.
+  '<option value=no>Non autorizza</option><option value=yes>Autorizza</option></select></label>'.
+  check('Accetta l’arrivo anche a soglia raggiunta','overcapacity',true).button('Salva e registra ingresso').'</form></section>'.$results.'</div>';
  page('Accoglienza',$html);
 }
 function badgeBatches(int $id,array $event,bool $p): void {

@@ -32,6 +32,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 
 - **Desk:** accesso con account assegnato o PIN a quattro cifre configurato per l'evento; ricerca per nome, email, azienda o QR; scansione da fotocamera, lettore 2D in modalità tastiera o inserimento manuale. L'operatore conferma il check-in e può registrare arrivi senza iscrizione, gestire un'eccezione alla capienza e registrare la consegna del badge.
 - **Badge:** etichette singole, in lotti o ristampabili con lo stesso QR; stampa dal browser o salvataggio in PDF nel formato orizzontale 100 × 62 mm. La coda condivisa distingue la preparazione dalla conferma della stampa fisica; i contatori si aggiornano mentre il desk è aperto.
+- **Nuovo arrivo e partecipanti:** l'elenco parte vuoto e si aggiorna mentre scrivi nella ricerca. Nel modulo di arrivo, indica esplicitamente se il partecipante autorizza la condivisione con gli sponsor: la casella preselezionata non vale come consenso.
 - **Sponsor:** gli operatori acquisiscono i contatti autorizzati scansionando il badge, possono aggiungere note private ed esportare la rubrica del proprio stand. I CSV includono solo persone che hanno fatto check-in e autorizzato la condivisione. Gli export di iscritti presenti e di tutti i presenti richiedono l'abilitazione e la pubblicazione per lo stand e sono disponibili dopo l'evento.
 
 ### Email e comunicazioni
