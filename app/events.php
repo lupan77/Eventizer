@@ -100,8 +100,8 @@ function eventEditor(int $id,bool $saving): void {
    $body.='<img class=event-cover-preview src="'.h(url('admin-cover-preview',['e'=>$id])).'" alt="Intestazione attuale">'.
     check('Rimuovi l’immagine attuale','remove_cover');
   }
-  $body.='<label>Immagine orizzontale<input type=file name=cover accept="image/jpeg,image/png,image/webp"></label>'.
-   '<p class=muted>JPG, PNG o WebP fino a 4 MB.</p></section>'.
+  $body.='<label>Immagine orizzontale<input type=file name=cover accept="image/jpeg,image/png,image/webp" aria-describedby=event-cover-help></label>'.
+   '<p class=muted id=event-cover-help>Dimensioni consigliate: 1200 × 400 pixel (rapporto 3:1). JPG, PNG o WebP fino a 4 MB.</p></section>'.
    '<section class=surface><h2>Luogo e date</h2><div class=split>'.
    in('Località per eventi in presenza','locality',$event['locality']??'','text',false,'maxlength=120 placeholder=Treviso').
    in('Nome della sede (facoltativo)','venue',$event['venue']??'','text',false,'maxlength=180').'</div>'.
