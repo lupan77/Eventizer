@@ -2,6 +2,25 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
+const DESK_STATUSES=[
+ 'checkin'=>'Check-in da fare',
+ 'badge'=>'Badge da ritirare',
+ 'delivered'=>'Badge consegnato',
+];
+
+function deskCategoryLabel(string $kind): string {
+ return $kind==='participant'?'Attendee':EVENT_REGISTRATION_KINDS[$kind];
+}
+
+function deskFilterParams(): array {
+ $filters=[];
+ foreach(['categoria'=>EVENT_REGISTRATION_KINDS,'stato'=>DESK_STATUSES] as $key=>$options){
+  $value=$_GET[$key]??'';
+  if(is_string($value)&&isset($options[$value]))$filters[$key]=$value;
+ }
+ return $filters;
+}
+
 function reception(string $r,bool $p): void {
  global $cfg;
  $id=id('e');
@@ -81,7 +100,7 @@ function reception(string $r,bool $p): void {
   $n=query($statement,$args)->rowCount();
   if($n)audit($r,$id);
   flash(!$n?'Operazione non disponibile.':match($r){'desk-checkin'=>'Presenza registrata.','desk-deliver'=>'Consegna registrata.','desk-share'=>'Scelta di condivisione aggiornata.',default=>'Stato PDF azzerato.'});
-  amvRedirect('desk',['e'=>$id,'q'=>isset($_POST['q'])?field('q',200):'','size'=>(id('size')?:50),'p'=>(id('p')?:1)]);
+  amvRedirect('desk',['e'=>$id,'q'=>isset($_POST['q'])?field('q',200):'','size'=>(id('size')?:50),'p'=>(id('p')?:1)]+deskFilterParams());
  case 'desk-arrival':
   if(!$p)break;
   $first=field('first',100);$last=field('last',100);$email=email();$key=field('request',40);
@@ -132,18 +151,37 @@ function reception(string $r,bool $p): void {
 }
 function deskView(array $e,int $id): void {
  $value=$_GET['q']??'';$q=is_string($value)?substr(trim($value),0,200):'';
+ $filters=deskFilterParams();
  $size=in_array(id('size'),[50,100,150],true)?id('size'):50;$page=max(1,id('p'));
- $where=" WHERE event_id=? AND (eligible OR checked_in IS NOT NULL) AND (strpos(lower(concat_ws(' ', first_name,last_name,email,company,job,badge)),lower(?))>0)";
- $total=$q===''?0:(int)one('SELECT count(*) AS n FROM people'.$where,[$id,$q])['n'];
+ $where=' WHERE event_id=? AND (eligible OR checked_in IS NOT NULL)';
+ $queryParams=[$id];
+ if($q!==''){
+  $where.=" AND strpos(lower(concat_ws(' ',first_name,last_name,email,company,job,badge)),lower(?))>0";
+  $queryParams[]=$q;
+ }
+ if(isset($filters['categoria'])){
+  $where.=' AND registration_kind=?';
+  $queryParams[]=$filters['categoria'];
+ }
+ $where.=match($filters['stato']??''){
+  'checkin'=>' AND checked_in IS NULL',
+  'badge'=>' AND checked_in IS NOT NULL AND delivered IS NULL',
+  'delivered'=>' AND delivered IS NOT NULL',
+  default=>'',
+ };
+ $searching=$q!==''||$filters!==[];
+ $total=$searching?(int)one('SELECT count(*) AS n FROM people'.$where,$queryParams)['n']:0;
  $pages=max(1,(int)ceil($total/$size));$page=min($pages,$page);$offset=($page-1)*$size;
- $list=$total?rows('SELECT * FROM people'.$where.' ORDER BY last_name,first_name,id LIMIT '.$size.' OFFSET '.$offset,[$id,$q]):[];
+ $list=$total?rows('SELECT id,first_name,last_name,email,company,job,registration_kind,checked_in,badge_pdf,delivered,sharing,eligible FROM people'.
+  $where.' ORDER BY last_name,first_name,id LIMIT '.$size.' OFFSET '.$offset,$queryParams):[];
  $results='<section id=desk-results class=surface><div class=section-head><h2>Partecipanti</h2>'.
-  ($q===''?'':'<span class=pill>'.$total.($total===1?' risultato':' risultati').'</span>').'</div>';
+  ($searching?'<span class=pill>'.$total.($total===1?' risultato':' risultati').'</span>':'').'</div>';
  if($list)$results.='<ul class=list>';
- $opArgs=['e'=>$id,'size'=>$size,'p'=>$page];
+ $opArgs=['e'=>$id,'size'=>$size,'p'=>$page]+$filters;
  foreach($list as $x){
   $args=$opArgs+['person'=>$x['id']];
   $results.='<li><div><strong>'.h($x['first_name'].' '.$x['last_name']).'</strong><small>'.h(implode(' · ',array_filter([$x['job'],$x['company'],$x['email']]))).'</small><div class=tags>'.
+   '<span class=pill>'.h(deskCategoryLabel($x['registration_kind'])).'</span>'.
    ($x['checked_in']?'<span class=pill>Presente</span>':'').($x['badge_pdf']?'<span class=pill>Etichetta preparata</span>':'').($x['delivered']?'<span class=pill>Consegnato</span>':'').
    (flag($x['sharing'])?'<span class=pill>Condivisione attiva</span>':'').'</div></div><div class=row>';
   $action=function(string $r,string $label,string $class='secondary')use($args,$q){
@@ -156,7 +194,7 @@ function deskView(array $e,int $id): void {
   if(standard()&&flag(me()['admin']))$results.=$action('desk-share',flag($x['sharing'])?'Revoca condivisione':'Registra condivisione');
   $results.='</div></li>';
  }
- $params=['e'=>$id,'size'=>$size,'q'=>$q];
+ $params=['e'=>$id,'size'=>$size,'q'=>$q]+$filters;
  if($list)$results.='</ul>';
  if($pages>1)$results.='<nav class=pagination aria-label="Pagine del desk">'.
   ($page>1?a('desk','Precedente',$params+['p'=>$page-1],'pager'):'').'<span>Pagina '.$page.' di '.$pages.'</span>'.
@@ -166,11 +204,18 @@ function deskView(array $e,int $id): void {
  $count=eventDeskMetrics($id);
  $select='<label>Per pagina<select name=size>';foreach([50,100,150] as $n)$select.='<option'.($size===$n?' selected':'').'>'.$n.'</option>';
  $select.='</select></label>';
+ $filterSelect=static function(string $label,string $name,array $options)use($filters): string {
+  $html='<label>'.h($label).'<select name="'.h($name).'"><option value="">Tutti</option>';
+  foreach($options as $key=>$value)$html.='<option value="'.h($key).'"'.(($filters[$name]??'')===$key?' selected':'').'>'.h($value).'</option>';
+  return $html.'</select></label>';
+ };
+ $categories=['participant'=>deskCategoryLabel('participant')]+EVENT_REGISTRATION_KINDS;
  $html=heading('Accoglienza',$e['title']).deskLiveMarkup($id,$count).'<div class=toolbar>'.
   post('badge',['e'=>$id]).button('Tutte le etichette','secondary').'</form></div>'.
   '<section class="surface desk-camera"><h2>Check-in con QR</h2>'.deskScannerControls($id,true).'</section>'.
-  '<form class="surface searchbar" id=desk-search method=get action="'.h(url('desk',['e'=>$id])).'">'.
-  in('Nome, email, azienda o QR','q',$q,'search',false,'autocomplete=off').$select.button('Cerca').'</form><p id=search-status role=status></p>'.
+  '<form class="surface searchbar desk-searchbar" id=desk-search method=get action="'.h(url('desk',['e'=>$id])).'">'.
+  in('Nome, email, azienda o QR','q',$q,'search',false,'autocomplete=off').
+  $filterSelect('Categoria','categoria',$categories).$filterSelect('Stato','stato',DESK_STATUSES).$select.button('Cerca').'</form><p id=search-status role=status></p>'.
   '<div class="layout desk-arrival-layout"><section class=surface><h2>Nuovo arrivo</h2>'.post('desk-arrival',['e'=>$id]).
   '<input type=hidden name=request value="'.bin2hex(random_bytes(16)).'"><div class=split>'.in('Nome','first').in('Cognome','last').'</div>'.
   in('Email','email','','email').in('Azienda','company','','text',false).in('Ruolo','job','','text',false).
@@ -213,8 +258,7 @@ function printBadges(array $e,array $people,int $id,int $block): void {
  $html=heading($title,$e['title']).'<div class="toolbar no-print"><button type=button id=print-page>Stampa o salva PDF</button>'.
   a('desk','Torna al desk',['e'=>$id]).'<p>100 × 62 mm, orizzontale, scala 100%, senza margini o intestazioni.</p></div><div class=labels>';
  foreach($people as $x){
-  $kind=$x['registration_kind'];
-  $category=$kind==='participant'?'Attendee':EVENT_REGISTRATION_KINDS[$kind];
+  $category=deskCategoryLabel($x['registration_kind']);
   $html.='<article class=label-card><span class=label-brand>'.h($e['title']).'</span><div class=label-content><div><strong>'.
    h($x['first_name'].' '.$x['last_name']).'</strong><p>'.h($x['job']).'</p><p>'.h($x['company']).'</p></div>'.
    '<div class=label-code><span class=label-category>'.h($category).'</span>'.

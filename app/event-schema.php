@@ -150,5 +150,18 @@ CREATE TABLE event_registration_links (
 SQL);
   });
  }
+ $fieldsCheck="SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='events'::regclass AND attname='registration_fields' AND NOT attisdropped";
+ if(!one($fieldsCheck)){
+  atomic(function()use($fieldsCheck){
+   query("SET LOCAL lock_timeout='4s'");
+   query('SELECT pg_advisory_xact_lock(68170433)');
+   if(one($fieldsCheck))return;
+   $GLOBALS['db']->exec(<<<'SQL'
+ALTER TABLE events ADD COLUMN registration_fields jsonb NOT NULL DEFAULT '{"meal":true,"notes":true}';
+ALTER TABLE events ALTER COLUMN registration_fields SET DEFAULT '{}';
+ALTER TABLE people ADD COLUMN registration_answers jsonb NOT NULL DEFAULT '{}';
+SQL);
+  });
+ }
  $ready=true;
 }

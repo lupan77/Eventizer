@@ -6,7 +6,8 @@
 .event-editor-tools:not([hidden]){display:flex;flex-wrap:wrap;gap:.45rem;margin-bottom:.55rem;align-items:flex-start}
 .event-editor-tools button,.event-emoji summary{font:inherit;font-weight:650;font-size:.86rem;background:#173049;color:var(--ink);border:1px solid #40617d;border-radius:.5rem;padding:.38rem .63rem;min-height:2.1rem;cursor:pointer}
 .event-editor-tools button:hover,.event-emoji summary:hover{background:#23415b}
-.event-emoji{position:relative}
+.event-emoji{position:relative;margin:0;border:0;padding:0}
+.event-emoji summary{margin:0}
 .event-emoji div{position:absolute;z-index:3;top:calc(100% + .35rem);left:0;display:grid;grid-template-columns:repeat(3,max-content);gap:.25rem;padding:.4rem;border:1px solid var(--line);border-radius:.7rem;background:var(--surface)}
 .event-editor-input{min-height:13rem;padding:1rem;background:var(--control);border:1px solid #42627c;border-radius:.75rem;overflow-wrap:anywhere}
 .event-editor-input:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}

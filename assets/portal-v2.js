@@ -127,7 +127,7 @@ if(search){
     const url=()=>new URL(search.action+"?"+new URLSearchParams(new FormData(search)),location.href);
     const refresh=async requested=>{
         controller?.abort();
-        if(!requested.searchParams.get("q")?.trim()){
+        if(!requested.searchParams.get("q")?.trim()&&!requested.searchParams.get("categoria")&&!requested.searchParams.get("stato")){
             const results=document.querySelector("#desk-results");
             results.querySelector(".section-head .pill")?.remove();
             results.replaceChildren(results.querySelector(".section-head"));
@@ -154,7 +154,9 @@ if(search){
         if(search.elements.q.value.trim())timer=setTimeout(()=>refresh(url()),200);
         else refresh(url());
     });
-    search.elements.size.addEventListener("change",()=>{clearTimeout(timer);refresh(url());});
+    search.querySelectorAll("select").forEach(select=>{
+        select.addEventListener("change",()=>{clearTimeout(timer);refresh(url());});
+    });
     document.addEventListener("click",event=>{
         const link=event.target.closest("#desk-results .pagination a");
         if(!link||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;

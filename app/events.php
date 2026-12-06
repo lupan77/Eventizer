@@ -102,7 +102,7 @@ function eventEditor(int $id,bool $saving): void {
   }
   $body.='<label>Immagine orizzontale<input type=file name=cover accept="image/jpeg,image/png,image/webp" aria-describedby=event-cover-help></label>'.
    '<p class=muted id=event-cover-help>Dimensioni consigliate: 1200 × 400 pixel (rapporto 3:1). JPG, PNG o WebP fino a 4 MB.</p></section>'.
-   '<section class=surface><h2>Luogo e date</h2><div class=split>'.
+   adminRegistrationFields($event).'<section class=surface><h2>Luogo e date</h2><div class=split>'.
    in('Località per eventi in presenza','locality',$event['locality']??'','text',false,'maxlength=120 placeholder=Treviso').
    in('Nome della sede (facoltativo)','venue',$event['venue']??'','text',false,'maxlength=180').'</div>'.
    in('Indirizzo','address',$event['address']??'','text',false,'maxlength=220 autocomplete=street-address').
@@ -249,6 +249,7 @@ function saveEventEditor(int $id): never {
     VALUES(:title,:slug,:venue,:locality,:address,:maps_embed,:description,:description_html,:start_at,:end_at,:capacity,:pin_limit,
      :sessionize_id,:published,:desk_open,:sponsors_open,:featured,:test_only,:seo_title,:seo_description,:public_tags,:online_url,:registrations_open,:registrations_close) RETURNING id',$params)['id'];
   }
+  if(field('registration_fields_editor',1)==='1')saveRegistrationFields($id,$before??[]);
   if(field('event_operations',1)==='1'){
    $enabled=isset($_POST['waitlist_enabled']);
    $reserved=waitlistHolds($id);
@@ -330,6 +331,7 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
    ORDER BY eligible DESC,registered DESC,(portal_account_id IS NOT NULL) DESC,id LIMIT 1 FOR UPDATE',[$id,$account['id'],$account['identity_email']]);
   $active=$person&&flag($person['eligible'])&&flag($person['registered']);
   if($active&&(int)$person['portal_account_id']===(int)$account['id'])return true;
+  $extras=$selfService&&!$active?eventRegistrationExtras($event):null;
   if(!$active&&$kind==='participant'){
    promoteWaitlist($event);
    if(($selfService||waitlistOpen($event))&&!waitlistMayBook($event,$account,$person))return false;
@@ -357,9 +359,8 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
     [$id,$first,$last,$account['email'],$company,$job,bin2hex(random_bytes(16)),$account['id']]);
   }
   if($selfService){
-   if(!$active)query('UPDATE people SET registration_kind=?,meal_request=?,registration_notes=?
-    WHERE event_id=? AND portal_account_id=?',
-    [$kind,$details['meal_request'],$details['registration_notes'],$id,$account['id']]);
+   if($extras!==null)query('UPDATE people SET registration_kind=?,meal_request=?,registration_notes=?,registration_answers=CAST(? AS jsonb)
+    WHERE event_id=? AND portal_account_id=?',[$kind,...$extras,$id,$account['id']]);
    saveParticipantDetails((int)$account['id'],$details);
   }elseif($first!==''&&$last!==''&&($account['first_name']===''||$account['last_name']==='')){
    query("UPDATE portal_accounts SET first_name=coalesce(nullif(first_name,''),?),
@@ -412,7 +413,7 @@ function eventEnrolment(int $id,?string $identity,bool $isPost): void {
    changeWaitlist($id,$account,$action==='join-waitlist');
    amvRedirect('participant-enrol',$params);
   }
-  if(bookEvent($id,$account,participantDetailInput()+eventRegistrationExtras(),true,$invite)){
+  if(bookEvent($id,$account,participantDetailInput(),true,$invite)){
    flash('Iscrizione confermata.');
    amvRedirect('participant-event',['e'=>$id]);
   }
@@ -427,7 +428,7 @@ function eventEnrolment(int $id,?string $identity,bool $isPost): void {
   '<p>'.h(formatEventTime($event['start_at']).' · '.eventLocation($event)).'</p><p>'.h($account['email']).'</p>'.
   '<p>Categoria di iscrizione: <strong>'.h(EVENT_REGISTRATION_KINDS[$kind]).'</strong></p>'.
   ($invite===null?waitlistPageSection($event,$account,$available):'').
-  ($available?post('participant-enrol',$params).participantDetailFields($account).eventRegistrationExtraFields().
+  ($available?post('participant-enrol',$params).participantDetailFields($account).eventRegistrationExtraFields($event).
    button('Conferma iscrizione').'</form>':'').
   '<p>'.a('event','Torna all’evento',['e'=>$id]).'</p></section>');
 }

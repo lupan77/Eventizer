@@ -27,13 +27,15 @@ function adminRosterLinks(array $item): string {
 }
 
 function adminEventRoster(int $id,bool $present,bool $export): void {
- $event=adminEventOverview($id)[0]??error(404,'Evento non disponibile.');
+ $event=adminScopedEvent($id);
+ $overview=adminEventOverview($id)[0]??error(404,'Evento non disponibile.');
+ $custom=array_filter(registrationFields($event),'is_array');
  $params=['e'=>$id];
  $list=$present?'admin-participants':'admin-registrations';
  $other=$present?'admin-registrations':'admin-participants';
  $title=$present?'Partecipanti presenti':'Iscritti';
  $csvRoute=$present?'admin-attendance':'admin-registrations-csv';
- $total=(int)$event[$present?'arrivals':'registrations'];
+ $total=(int)$overview[$present?'arrivals':'registrations'];
  $pages=max(1,(int)ceil($total/50));
  $page=min(id('pagina')?:1,$pages);
  $identity=rosterPersonKey();
@@ -43,7 +45,7 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
  $sql="SELECT * FROM (
   SELECT DISTINCT ON ($identity) p.first_name,p.last_name,coalesce(a.identity_email,lower(btrim(p.email))) AS email,
    p.company,p.job,coalesce(a.linkedin,legacy.linkedin,'') AS linkedin,e.title AS event_name,p.id,p.registration_kind,
-   p.meal_request,p.registration_notes
+   p.meal_request,p.registration_notes,p.registration_answers
   FROM people p JOIN events e ON e.id=p.event_id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
   LEFT JOIN LATERAL (
    SELECT linkedin FROM portal_accounts
@@ -57,15 +59,21 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
   $fields='first_name,last_name,email,company,job,linkedin,event_name,registration_kind';
   $columns=['Nome','Cognome','Email','Azienda','Ruolo','URL LinkedIn','Nome evento','Categoria'];
   if(!$present){
-   $fields.=',meal_request,registration_notes';
+   $fields.=',meal_request,registration_notes,registration_answers';
    $columns[]='Preferenza pranzo';
    $columns[]='Note e richieste particolari';
+   foreach($custom as $key=>$item)$columns[]='Domanda '.substr($key,6).' - '.$item['label'];
   }
   $data=query('SELECT '.$fields.' FROM ('.$sql.') exported
    ORDER BY lower(last_name),lower(first_name),id',[$id]);
-  $exportRows=(function()use($data){
+  $exportRows=(function()use($data,$custom,$present){
    foreach($data as $row){
     $row['registration_kind']=EVENT_REGISTRATION_KINDS[$row['registration_kind']];
+    if(!$present){
+     $answers=json_decode($row['registration_answers'],true,8,JSON_THROW_ON_ERROR);
+     unset($row['registration_answers']);
+     foreach($custom as $key=>$item)$row[$key]=$answers[$key]??'';
+    }
     yield $row;
    }
   })();
@@ -102,11 +110,15 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
    '<td role=cell data-column=Ruolo>'.h($person['job']?:'—').'</td>'.
    '<td role=cell data-column=LinkedIn>'.$linkedin.'</td>'.
    '<td role=cell data-column=Categoria>'.h(EVENT_REGISTRATION_KINDS[$person['registration_kind']]);
-  if($person['meal_request']!==''||$person['registration_notes']!==''){
+  $answers=json_decode($person['registration_answers'],true,8,JSON_THROW_ON_ERROR);
+  if($person['meal_request']!==''||$person['registration_notes']!==''||$answers){
    $body.='<details><summary>Richieste</summary>'.
     ($person['meal_request']===''?'':'<p><strong>Pranzo:</strong> '.h($person['meal_request']).'</p>').
-    ($person['registration_notes']===''?'':'<p><strong>Note:</strong> '.nl2br(h($person['registration_notes']),false).'</p>').
-    '</details>';
+    ($person['registration_notes']===''?'':'<p><strong>Note:</strong> '.nl2br(h($person['registration_notes']),false).'</p>');
+   foreach($custom as $key=>$item){
+    if(isset($answers[$key]))$body.='<p><strong>'.h($item['label']).':</strong> '.nl2br(h($answers[$key]),false).'</p>';
+   }
+   $body.='</details>';
   }
   $body.='</td>';
   if(!$present){
