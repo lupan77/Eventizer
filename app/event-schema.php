@@ -130,5 +130,25 @@ CREATE INDEX sponsor_downloads_event_order ON sponsor_downloads(event_id,downloa
 SQL);
   });
  }
+ $invitesCheck="SELECT to_regclass('amv_web.event_registration_links') AS name";
+ if(!one($invitesCheck)['name']){
+  atomic(function()use($invitesCheck){
+   query("SET LOCAL lock_timeout='4s'");
+   query('SELECT pg_advisory_xact_lock(68170433)');
+   if(one($invitesCheck)['name'])return;
+   $GLOBALS['db']->exec(<<<'SQL'
+ALTER TABLE people ADD COLUMN registration_kind text NOT NULL DEFAULT 'participant'
+ CHECK(registration_kind IN ('participant','sponsor','speaker','staff')),
+ ADD COLUMN meal_request text NOT NULL DEFAULT '' CHECK(char_length(meal_request)<=200),
+ ADD COLUMN registration_notes text NOT NULL DEFAULT '' CHECK(char_length(registration_notes)<=1000);
+CREATE TABLE event_registration_links (
+ event_id bigint NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+ kind text NOT NULL CHECK(kind IN ('sponsor','speaker','staff')),
+ token text NOT NULL UNIQUE CHECK(token ~ '^[0-9a-f]{64}$'),
+ PRIMARY KEY(event_id,kind)
+);
+SQL);
+  });
+ }
  $ready=true;
 }

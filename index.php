@@ -17,6 +17,7 @@ require __DIR__.'/app/pwa.php';
 require __DIR__.'/app/sponsor.php';
 require __DIR__.'/app/public.php';
 require __DIR__.'/app/events.php';
+require __DIR__.'/app/event-registration.php';
 require __DIR__.'/app/agenda.php';
 require __DIR__.'/app/covers.php';
 require __DIR__.'/app/brand-images.php';

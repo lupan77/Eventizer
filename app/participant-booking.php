@@ -127,6 +127,7 @@ function participantBookingPage(array $event,string $identity,bool $test): void 
   ($test?'<span class=pill>Evento di prova</span>':'').'</div></div>'.
   '<dl class=booking-facts><div><dt>Data e ora</dt><dd>'.h(formatEventTime($event['start_at'])).'</dd></div>'.
   ($where===''?'':'<div><dt>Luogo</dt><dd>'.h($where).'</dd></div>').
+  '<div><dt>Categoria</dt><dd>'.h(EVENT_REGISTRATION_KINDS[$event['registration_kind']]).'</dd></div>'.
   '<div><dt>Email</dt><dd>'.h($identity).'</dd></div></dl>'.
   '<div class=booking-actions>'.
   ($event['agenda']?a('participant-agenda','La mia agenda',['e'=>$eventId],'button secondary'):'').

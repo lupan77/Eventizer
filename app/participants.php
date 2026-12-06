@@ -37,7 +37,8 @@ function saveParticipantProfile(string $email,bool $test,array $details): void {
 
 function clearParticipantSession(): void {
  unset($_SESSION['participant'],$_SESSION['participant_challenge'],$_SESSION['participant_prefill'],
-  $_SESSION['participant_return_event'],$_SESSION['participant_return_route'],$_SESSION['participant_csrf'],$_SESSION['participant_password']);
+  $_SESSION['participant_return_event'],$_SESSION['participant_return_route'],$_SESSION['participant_return_invite'],
+  $_SESSION['participant_csrf'],$_SESSION['participant_password']);
 }
 
 function setParticipantSession(string $email): void {
@@ -52,8 +53,12 @@ function signInPortalOperator(array $staff): void {
  setParticipantSession($email);
 }
 
-function continueParticipantSignIn(int $eventId,string $destination): never {
- if($eventId&&eventSlug($eventId))amvRedirect($destination,['e'=>$eventId]);
+function continueParticipantSignIn(int $eventId,string $destination,?string $invite): never {
+ if($eventId&&eventSlug($eventId)){
+  $params=['e'=>$eventId];
+  if($destination==='participant-enrol'&&$invite!==null)$params['invito']=$invite;
+  amvRedirect($destination,$params);
+ }
  amvRedirect('participant-home');
 }
 
@@ -75,7 +80,8 @@ function participantEvents(string $address,int $eventId=0): array {
  $where=$eventId?' AND e.id=?':'';
  [$owner,$parameters]=participantBookingOwner($address);
  if($eventId)$parameters[]=$eventId;
- return rows("SELECT e.*,bool_or(p.checked_in IS NOT NULL) AS attended,bool_or(p.sharing) AS sharing_enabled
+ return rows("SELECT e.*,bool_or(p.checked_in IS NOT NULL) AS attended,bool_or(p.sharing) AS sharing_enabled,
+  (array_agg(p.registration_kind ORDER BY (p.portal_account_id IS NOT NULL) DESC,p.id))[1] AS registration_kind
   FROM events e JOIN people p ON p.event_id=e.id
   WHERE NOT e.test_only
    AND p.eligible AND p.registered AND ".$owner.$where."
@@ -195,11 +201,12 @@ function participantStaffAccess(bool $isPost): void {
  if($isPost){
   $password=inputPassword('password');
   $destination=$_SESSION['participant_return_route']??'participant-enrol';
+  $invite=$_SESSION['participant_return_invite']??null;
   if(operatingAccountExists($address)){
    foreach(staffPasswordMatches($address,$password) as $staff){
     resetStaffAttempts($address);
     signInPortalOperator($staff);
-    continueParticipantSignIn($event?(int)$event['id']:0,$destination);
+    continueParticipantSignIn($event?(int)$event['id']:0,$destination,$invite);
    }
   }else{
    if(!rateAttempt('participant-password-ip',$_SERVER['REMOTE_ADDR']??'',120)||
@@ -211,7 +218,7 @@ function participantStaffAccess(bool $isPost): void {
     clearStaffSession();
     session_regenerate_id(true);
     setParticipantSession($address);
-    continueParticipantSignIn($event?(int)$event['id']:0,$destination);
+    continueParticipantSignIn($event?(int)$event['id']:0,$destination,$invite);
    }
   }
   http_response_code(403);
@@ -243,6 +250,7 @@ function verifyParticipantCode(bool $isPost): void {
    if(operatingAccountExists($address)||!empty(portalAccount($address,false)['password_hash']))participantPasswordStep($address);
    $eventId=(int)($_SESSION['participant_return_event']??0);
    $destination=$_SESSION['participant_return_route']??'participant-enrol';
+   $invite=$_SESSION['participant_return_invite']??null;
    atomic(function()use($address,$challenge){
     query('DELETE FROM participant_applications WHERE email=?',[$address]);
     verifiedParticipantAccount($address,$challenge);
@@ -250,7 +258,7 @@ function verifyParticipantCode(bool $isPost): void {
    clearStaffSession();
    session_regenerate_id(true);
    setParticipantSession($address);
-   continueParticipantSignIn($eventId,$destination);
+   continueParticipantSignIn($eventId,$destination,$invite);
   }
   http_response_code(403);
   $message='<p role=alert class=alert>Codice non valido o scaduto.</p>';
@@ -291,6 +299,7 @@ function participantPortal(string $route,bool $isPost): void {
   if(!$isPost&&$route==='participant-cancel'&&id('e')){
    $_SESSION['participant_return_event']=id('e');
    $_SESSION['participant_return_route']='participant-cancel';
+   unset($_SESSION['participant_return_invite']);
   }
   amvRedirect('participant-login');
  }

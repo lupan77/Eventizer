@@ -75,6 +75,7 @@ function eventEditor(int $id,bool $saving): void {
   if($overview)$body.='<section class="surface event-maintenance"><h2>Iscrizioni e presenze</h2>'.
    adminRosterLinks($overview).'<div class=row>'.a('admin-event-report','Report evento',['e'=>$id],'button secondary').
    a('admin-event-waitlist','Gestisci lista d’attesa',['e'=>$id],'button secondary').'</div></section>';
+  $body.=adminRegistrationLinks($event);
  }
  if(!$id||!flag($event['archived'])){
   $date=fn($v)=>$v?(new DateTimeImmutable($v))->setTimezone(new DateTimeZone('Europe/Rome'))->format('Y-m-d\TH:i'):'';
@@ -314,20 +315,21 @@ function eventBookingAction(array $event): string {
  return a('participant-enrol',$full&&waitlistOpen($event)?'Lista d’attesa':'Iscriviti',['e'=>$id],'button');
 }
 
-function bookEvent(int $id,array $account,array $details,bool $selfService): bool {
+function bookEvent(int $id,array $account,array $details,bool $selfService,?string $invite=null): bool {
  ensureMailQueue();
- return atomic(function()use($id,$account,$details,$selfService){
+ return atomic(function()use($id,$account,$details,$selfService,$invite){
   $event=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$id]);
   if(!$event||flag($event['archived'])||flag($event['test_only'])!==flag($account['test_only']))
    throw new DomainException('Scegli un evento compatibile con il tipo di account.');
   if($selfService&&(!publicEventVisible($event)||eventRegistrationStatus($event)!=='open'))
    throw new DomainException('Le iscrizioni a questo evento sono chiuse.');
+  $kind=eventRegistrationKind($id,$invite);
   $person=one('SELECT id,portal_account_id,registered,eligible,cancelled_at FROM people WHERE event_id=? AND (eligible OR cancelled_at IS NOT NULL) AND
    (portal_account_id=? OR (portal_account_id IS NULL AND lower(btrim(email))=?))
    ORDER BY eligible DESC,registered DESC,(portal_account_id IS NOT NULL) DESC,id LIMIT 1 FOR UPDATE',[$id,$account['id'],$account['identity_email']]);
   $active=$person&&flag($person['eligible'])&&flag($person['registered']);
   if($active&&(int)$person['portal_account_id']===(int)$account['id'])return true;
-  if(!$active){
+  if(!$active&&$kind==='participant'){
    promoteWaitlist($event);
    if(($selfService||waitlistOpen($event))&&!waitlistMayBook($event,$account,$person))return false;
   }
@@ -353,8 +355,12 @@ function bookEvent(int $id,array $account,array $details,bool $selfService): boo
       first_name=excluded.first_name,last_name=excluded.last_name,company=excluded.company,job=excluded.job',
     [$id,$first,$last,$account['email'],$company,$job,bin2hex(random_bytes(16)),$account['id']]);
   }
-  if($selfService)saveParticipantDetails((int)$account['id'],$details);
-  elseif($first!==''&&$last!==''&&($account['first_name']===''||$account['last_name']==='')){
+  if($selfService){
+   if(!$active)query('UPDATE people SET registration_kind=?,meal_request=?,registration_notes=?
+    WHERE event_id=? AND portal_account_id=?',
+    [$kind,$details['meal_request'],$details['registration_notes'],$id,$account['id']]);
+   saveParticipantDetails((int)$account['id'],$details);
+  }elseif($first!==''&&$last!==''&&($account['first_name']===''||$account['last_name']==='')){
    query("UPDATE portal_accounts SET first_name=coalesce(nullif(first_name,''),?),
     last_name=coalesce(nullif(last_name,''),?) WHERE id=?",[$first,$last,$account['id']]);
   }
@@ -371,6 +377,11 @@ function bookEvent(int $id,array $account,array $details,bool $selfService): boo
 function eventEnrolment(int $id,?string $identity,bool $isPost): void {
  $event=event($id);
  if(!publicEventVisible($event))error(404,'Evento non disponibile.');
+ $invite=$_GET['invito']??null;
+ if($invite!==null&&(!is_string($invite)||!preg_match('/\A[0-9a-f]{64}\z/',$invite)))
+  error(404,'Link di invito non valido.');
+ $kind=eventRegistrationKind($id,$invite);
+ $params=['e'=>$id]+($invite===null?[]:['invito'=>$invite]);
  $test=flag($event['test_only']);
  $account=$identity?participantEventAccount($identity,$test):null;
  if($identity&&participantHasEventBooking($event,$identity))amvRedirect('participant-event',['e'=>$id]);
@@ -380,39 +391,42 @@ function eventEnrolment(int $id,?string $identity,bool $isPost): void {
    clearParticipantSession();
    clearStaffSession();
    session_regenerate_id(true);
-   amvRedirect('participant-enrol',['e'=>$id]);
+   amvRedirect('participant-enrol',$params);
   }
   $_SESSION['participant_return_event']=$id;
   $_SESSION['participant_return_route']='participant-enrol';
+  $_SESSION['participant_return_invite']=$invite;
   if(!$identity)amvRedirect('participant-login');
   page('Cambia account',heading('Cambia account',$event['title']).'<section class="surface setup">'.
    '<p>Accedi con un account partecipante per iscriverti a questo evento.</p>'.
-   post('participant-enrol',['e'=>$id]).'<input type=hidden name=action value=change-account>'.
+   post('participant-enrol',$params).'<input type=hidden name=action value=change-account>'.
    button('Accedi con un’altra email').'</form><p>'.a('event','Torna all’evento',['e'=>$id]).'</p></section>');
   return;
  }
- unset($_SESSION['participant_return_event'],$_SESSION['participant_return_route']);
- $params=['e'=>$id];
+ unset($_SESSION['participant_return_event'],$_SESSION['participant_return_route'],$_SESSION['participant_return_invite']);
  if($isPost){
   $action=field('action');
   if(in_array($action,['join-waitlist','leave-waitlist'],true)){
+   if($invite!==null)error(405,'La lista d’attesa non si usa con un link riservato.');
    changeWaitlist($id,$account,$action==='join-waitlist');
    amvRedirect('participant-enrol',$params);
   }
-  if(bookEvent($id,$account,participantDetailInput(),true)){
+  if(bookEvent($id,$account,participantDetailInput()+eventRegistrationExtras(),true,$invite)){
    flash('Iscrizione confermata.');
-   amvRedirect('participant-event',$params);
+   amvRedirect('participant-event',['e'=>$id]);
   }
   amvRedirect('participant-enrol',$params);
  }
- $person=one('SELECT id FROM people WHERE event_id=? AND checked_in IS NOT NULL
+ $person=$invite!==null?null:one('SELECT id FROM people WHERE event_id=? AND checked_in IS NOT NULL
   AND (portal_account_id=? OR (portal_account_id IS NULL AND lower(btrim(email))=?)) LIMIT 1',
   [$id,$account['id'],$account['identity_email']]);
- $available=waitlistMayBook($event,$account,$person);
+ $available=$invite!==null||waitlistMayBook($event,$account,$person);
  $title=$available?'Iscriviti':(waitlistOpen($event)?'Lista d’attesa':'Iscrizioni');
  page($title,heading($title,$event['title']).'<section class="surface setup">'.
   '<p>'.h(formatEventTime($event['start_at']).' · '.eventLocation($event)).'</p><p>'.h($account['email']).'</p>'.
-  waitlistPageSection($event,$account,$available).
-  ($available?post('participant-enrol',$params).participantDetailFields($account).button('Conferma iscrizione').'</form>':'').
-  '<p>'.a('event','Torna all’evento',$params).'</p></section>');
+  '<p>Categoria di iscrizione: <strong>'.h(EVENT_REGISTRATION_KINDS[$kind]).'</strong></p>'.
+  ($invite===null?waitlistPageSection($event,$account,$available):'').
+  ($available?post('participant-enrol',$params).participantDetailFields($account).eventRegistrationExtraFields().
+   button('Conferma iscrizione').'</form>':'').
+  '<p>'.a('event','Torna all’evento',['e'=>$id]).'</p></section>');
 }

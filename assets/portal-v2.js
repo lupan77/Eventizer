@@ -287,52 +287,26 @@ if (appIconForm) {
 
 const shareEvent = document.querySelector("[data-share-event]");
 if (shareEvent) {
-    const {shareUrl, shareTitle, shareImage} = shareEvent.dataset;
     const status = shareEvent.querySelector("[data-share-status]");
     const copy = shareEvent.querySelector("[data-copy-event]");
-    const instagram = shareEvent.querySelector("[data-instagram]");
-    const imageButton = shareEvent.querySelector("[data-share-image-button]");
+    const link = shareEvent.querySelector("[data-share-link]");
+    const input = link.querySelector("input");
     const inform = message => {
         status.textContent = message;
         status.hidden = false;
     };
     if (navigator.clipboard?.writeText) {
         copy.hidden = false;
+        link.hidden = true;
         copy.addEventListener("click", async () => {
             try {
-                await navigator.clipboard.writeText(shareUrl);
+                await navigator.clipboard.writeText(input.value);
                 inform("Link copiato.");
             } catch {
-                instagram.open = true;
-                instagram.querySelector("input").select();
+                link.hidden = false;
+                input.focus();
+                input.select();
                 inform("Seleziona e copia il link dell’evento.");
-            }
-        });
-    }
-    if (navigator.share && navigator.canShare) {
-        let fetched = false;
-        instagram.addEventListener("toggle", async () => {
-            if (!instagram.open || fetched) return;
-            fetched = true;
-            try {
-                const response = await fetch(shareImage);
-                if (!response.ok) return;
-                const blob = await response.blob();
-                const extension = {"image/png":"png", "image/jpeg":"jpg", "image/webp":"webp"}[blob.type];
-                if (!extension) return;
-                const file = new File([blob], "evento." + extension, {type: blob.type});
-                const image = {files:[file]};
-                if (!navigator.canShare(image)) return;
-                imageButton.hidden = false;
-                imageButton.addEventListener("click", async () => {
-                    try {
-                        await navigator.share({...image, title:shareTitle, text:shareUrl});
-                    } catch (error) {
-                        if (error.name !== "AbortError") inform("Scarica l’immagine e aprila in Instagram.");
-                    }
-                });
-            } catch {
-                fetched = false;
             }
         });
     }

@@ -16,7 +16,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 ### Area partecipanti
 
 - Con **Exchange Online**, gli utenti senza password usano un codice inviato alla loro email. Con il servizio su **Disattivata** o **Test** possono registrarsi autonomamente; dopo verifica manuale, l'amministratore consegna un codice monouso per impostare la password. Quella password funziona con tutte le modalità email. Gli account operativi usano le proprie credenziali.
-- Iscrizione con dati precompilati, nel rispetto di orari e capienza. Se l'evento è pieno e la lista d'attesa è attiva, il primo in coda riceve un'offerta quando si libera un posto, da confermare entro 24 ore o prima dell'inizio dell'evento.
+- Iscrizione con dati precompilati e campi facoltativi per preferenze di pranzo e altre richieste. Il link pubblico rispetta orari e capienza. I link riservati per Sponsor, Speaker e Staff rispettano gli orari, ma consentono l'iscrizione anche a capienza raggiunta. Se l'evento è pieno e la lista d'attesa è attiva, il primo in coda riceve un'offerta quando si libera un posto, da confermare entro 24 ore o prima dell'inizio dell'evento.
 - **I miei eventi:** stato di iscrizioni e lista d'attesa, biglietto personale con QR visualizzabile a schermo intero e reinviabile via email. L'annullamento invalida il biglietto e libera il posto se non è già stato registrato il check-in.
 - **La mia agenda:** salvataggio delle sessioni preferite e segnalazione di sovrapposizioni. Dopo l'evento, chi ha fatto il check-in può lasciare voto e commento se il feedback è abilitato.
 - Dal profilo, **Dati Sponsor** gestisce il consenso alla condivisione per ogni evento. La preferenza per gli aggiornamenti generali via email è separata: si gestisce da **Aggiornamento Eventi** o dal link di disiscrizione.
@@ -25,6 +25,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 
 - Creazione, modifica, anteprima, duplicazione, archiviazione ed eliminazione degli eventi; checklist di pubblicazione, finestre di iscrizione in ora italiana, capienza, lista d'attesa e attivazione separata di desk e sponsor.
 - Gestione di utenti e ruoli: amministratori del portale, operatori desk per eventi assegnati e operatori sponsor per stand assegnati. L'amministratore può anche aggiungere direttamente un partecipante a un evento.
+- Nella scheda evento, **Link di iscrizione** mostra il link pubblico e consente di generare o sostituire separatamente i tre inviti riservati. La categoria riguarda solo l'iscrizione a quell'evento e non assegna permessi. Le richieste facoltative sono visibili agli amministratori negli elenchi, non nei CSV.
 - Elenchi di iscritti e presenti con esportazione CSV, reinvio del biglietto, gestione di offerte e scadenze in lista d'attesa e report su iscrizioni, presenze, annullamenti, assenze e feedback.
 - Gestione di sponsor, loghi, stand, assegnazioni, pubblicazione degli export e registro dei download; personalizzazione della testata, dell'icona dell'app e del contenuto pubblico.
 

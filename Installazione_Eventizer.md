@@ -160,11 +160,17 @@ Il worker dà precedenza ai codici di accesso e applica il tempo di attesa resti
 
 Salva l’evento e usa **Anteprima pubblica** anche quando è in bozza. **Controlli prima della pubblicazione** riepiloga descrizione, sede, date, apertura delle iscrizioni, agenda e stato del Desk. In **Pubblicazione e operatività** puoi programmare, in ora italiana, apertura e chiusura delle iscrizioni. Se lasci le date vuote, ci si può iscrivere dalla pubblicazione fino alla fine dell’evento. Le date valgono anche per la lista d’attesa.
 
+### Link di iscrizione e richieste facoltative
+
+In **Amministrazione → Gestisci evento → Link di iscrizione**, il link **Partecipante** apre la consueta pagina pubblica dell’evento. Genera separatamente i link **Sponsor**, **Speaker** e **Staff** e inviali in privato: chi li riceve può usarli per iscriversi direttamente dopo l’accesso, anche a capienza raggiunta. La finestra di iscrizione vale per tutti e ogni iscrizione conta nel totale. Rigenerare un link invalida quello precedente e non cambia le iscrizioni già confermate. Una categoria vale solo per quell’evento e non abilita alcuna area operativa.
+
+Nella conferma dell’iscrizione si possono indicare **Preferenza pranzo** e **Note e richieste particolari**. Queste informazioni restano legate all’evento e sono visibili agli amministratori nella voce **Richieste** dell’elenco, non nei CSV o nelle esportazioni sponsor.
+
 ### Immagine social e condivisione
 
 In **Amministrazione → Evento → SEO e tag** puoi caricare l’immagine social e impostarne il testo alternativo. Il formato consigliato è 1200 × 630 pixel. Per le anteprime dei link il portale usa in ordine l’immagine social, l’intestazione dell’evento o l’immagine del portale. Poi l’anteprima è gestita dal servizio che riceve il link.
 
-La pagina evento offre i collegamenti a LinkedIn, WhatsApp e Telegram. Per Instagram usa il menu di condivisione del telefono se l’app è disponibile come destinazione. Puoi anche scaricare l’immagine e copiare il link. Per una Storia, incolla l’URL nell’adesivo **Link**.
+La pagina evento offre i collegamenti a LinkedIn, WhatsApp e Telegram. Puoi anche scaricare l’immagine e copiare il link.
 
 ### Capienza, lista d’attesa e promemoria
 
@@ -182,7 +188,7 @@ Dopo l’iscrizione, apri **La mia agenda** dal dettaglio dell’evento. Da **Es
 
 ### Elenchi iscritti e presenti
 
-I conteggi sono nella scheda dell’evento e in **Utenti e ruoli → Iscrizioni e presenze per evento**. **Iscritti** apre l’elenco delle iscrizioni attive. **Presenti** apre l’elenco dei check-in, compresi gli arrivi registrati direttamente al desk. Da ogni elenco, **Esporta CSV** scarica tutti i nominativi con nome, cognome, email, azienda, ruolo, URL LinkedIn e nome dell’evento.
+I conteggi sono nella scheda dell’evento e in **Utenti e ruoli → Iscrizioni e presenze per evento**. **Iscritti** apre l’elenco delle iscrizioni attive. **Presenti** apre l’elenco dei check-in, compresi gli arrivi registrati direttamente al desk. Da ogni elenco, **Esporta CSV** scarica tutti i nominativi con nome, cognome, email, azienda, ruolo professionale, URL LinkedIn, nome dell’evento e categoria di iscrizione.
 
 In **Iscritti**, l’amministratore può usare **Reinvia biglietto** accanto alla singola iscrizione e leggere lo stato dell’ultimo invio. L’iscritto può chiederne il reinvio dal dettaglio in **I miei eventi**. Entrambe le operazioni usano la coda email e riutilizzano il QR salvato.
 

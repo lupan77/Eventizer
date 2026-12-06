@@ -23,18 +23,18 @@ function serveEventSocialImage(int $id,bool $preview=false): never {
  error(404,'Immagine non disponibile.');
 }
 
-function shareEventUrl(int $id): string {
- if(isPublicProduction())return productionUrl('event',['e'=>$id]);
+function eventAbsoluteUrl(string $route,array $params): string {
+ if(isPublicProduction())return productionUrl($route,$params);
  $host=$_SERVER['HTTP_HOST']??'';
  if(!preg_match('/\A(?:[a-z0-9.-]+|\[[0-9a-f:]+\])(?::[0-9]{1,5})?\z/i',$host))
-  return productionUrl('event',['e'=>$id]);
+  return url($route,$params);
  $scheme=!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off'?'https':'http';
- return $scheme.'://'.$host.url('event',['e'=>$id]);
+ return $scheme.'://'.$host.url($route,$params);
 }
 
 function eventShareControls(array $event,?array $social): string {
  $id=(int)$event['id'];
- $public=shareEventUrl($id);
+ $public=eventAbsoluteUrl('event',['e'=>$id]);
  $image=$social?url('social-image',['e'=>$id,'v'=>substr($social['hash'],0,12)]):
   (eventHasCover($event)?url('cover',['e'=>$id]):asset('global-azure.jpg'));
  $url=rawurlencode($public);
@@ -44,14 +44,12 @@ function eventShareControls(array $event,?array $social): string {
   'WhatsApp'=>'https://wa.me/?text='.$title.'%20'.$url,
   'Telegram'=>'https://t.me/share/url?url='.$url.'&text='.$title,
  ];
- $html='<section id=condividi class="surface event-share" aria-labelledby=share-title data-share-event data-share-url="'.h($public).
-  '" data-share-title="'.h($event['title']).'" data-share-image="'.h($image).'"><h2 id=share-title>Condividi l’evento</h2><div class=row>';
+ $html='<section id=condividi class="surface event-share" aria-labelledby=share-title data-share-event>'.
+  '<h2 id=share-title>Condividi l’evento</h2><div class=row>';
  foreach($targets as $name=>$target)
   $html.='<a class="button secondary" href="'.h($target).'" target=_blank rel="noopener noreferrer">'.h($name).'</a>';
- return $html.'<button type=button class=secondary data-copy-event hidden>Copia link</button></div>'.
-  '<details data-instagram><summary>Instagram</summary><p>Condividi l’immagine con l’app Instagram, se disponibile. Per una Storia, incolla il link dell’evento nell’adesivo Link.</p>'.
-  '<div class=row><button type=button data-share-image-button hidden>Condividi immagine</button>'.
-  '<a href="'.h($image).'" download>Scarica immagine</a></div>'.
-  '<label>Link dell’evento<input type=url readonly value="'.h($public).'"></label></details>'.
+ return $html.'<button type=button class=secondary data-copy-event hidden>Copia link</button>'.
+  '<a class="button secondary" href="'.h($image).'" download>Scarica immagine</a></div>'.
+  '<label data-share-link>Link dell’evento<input type=url readonly value="'.h($public).'"></label>'.
   '<p role=status data-share-status hidden></p></section>';
 }

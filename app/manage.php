@@ -247,6 +247,7 @@ function management(string $r,bool $p): void {
  case 'admin-appearance':manageAppearance($p);return;
  case 'admin-cover':manageCover($e,$p);return;
  case 'admin-event':eventEditor($e,$p);return;
+ case 'admin-registration-links':if(!$p)break;generateEventRegistrationLink($e);
  case 'admin-duplicate':
   if(!$p)break;
   $copy=atomic(function()use($e){

@@ -368,7 +368,7 @@ article>.roster-links{margin-bottom:.8rem}
 .portal-footer>strong{font-size:clamp(calc(1.05rem - 1pt),calc(3vw - 1pt),calc(1.45rem - 1pt));text-shadow:0 0 .65rem #56d9f540}
 .portal-footer>small{color:var(--muted)}
 .install-app{font-size:calc(1em - 1pt)}
-.install-app summary,.event-share summary{color:var(--cyan);cursor:pointer}
+.install-app summary{color:var(--cyan);cursor:pointer}
 .install-app summary{display:flex;align-items:center;justify-content:center;gap:.45rem;list-style:none}
 .install-app summary::-webkit-details-marker{display:none}
 .install-app .install-guide{text-align:left;max-width:45ch}
@@ -383,8 +383,7 @@ article>.roster-links{margin-bottom:.8rem}
 .appearance-app-icon img{display:block;border-radius:.85rem;margin:.4rem 0 1rem}
 .appearance-app-icon form+form{margin-top:.7rem}
 .event-share,.event-waitlist,.desk-camera{margin-block:1rem}
-.event-share details{margin-top:1rem}
-.event-share details label{max-width:38rem;margin-top:.7rem}
+.event-share [data-share-link]{max-width:38rem;margin-top:.7rem}
 .event-social-editor{margin-top:1.6rem}
 .ticket-presentation{text-align:center}
 .ticket-presentation img{display:block;width:min(100%,360px);height:auto;margin:1rem auto;border-radius:.65rem}

@@ -40,9 +40,10 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
  $where=$present?'p.checked_in IS NOT NULL':'p.eligible AND p.registered';
  $preference=$present?'p.checked_in DESC NULLS LAST,(p.portal_account_id IS NOT NULL) DESC':
   '(a.test_only=e.test_only) DESC NULLS LAST,(a.email=a.identity_email) DESC NULLS LAST';
- $sql="SELECT first_name,last_name,email,company,job,linkedin,event_name,id FROM (
+ $sql="SELECT * FROM (
   SELECT DISTINCT ON ($identity) p.first_name,p.last_name,coalesce(a.identity_email,lower(btrim(p.email))) AS email,
-   p.company,p.job,coalesce(a.linkedin,legacy.linkedin,'') AS linkedin,e.title AS event_name,p.id
+   p.company,p.job,coalesce(a.linkedin,legacy.linkedin,'') AS linkedin,e.title AS event_name,p.id,p.registration_kind,
+   p.meal_request,p.registration_notes
   FROM people p JOIN events e ON e.id=p.event_id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
   LEFT JOIN LATERAL (
    SELECT linkedin FROM portal_accounts
@@ -53,9 +54,15 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
  ) roster ORDER BY lower(last_name),lower(first_name),id";
  if($export){
   audit($present?'export presenze':'export iscritti',$id);
-  csv(($present?'presenti':'iscritti').'.csv',['Nome','Cognome','Email','Azienda','Ruolo','URL LinkedIn','Nome evento'],
-   query('SELECT first_name,last_name,email,company,job,linkedin,event_name FROM ('.$sql.') exported
-    ORDER BY lower(last_name),lower(first_name),id',[$id]));
+  $data=query('SELECT first_name,last_name,email,company,job,linkedin,event_name,registration_kind FROM ('.$sql.') exported
+   ORDER BY lower(last_name),lower(first_name),id',[$id]);
+  $exportRows=(function()use($data){
+   foreach($data as $row){
+    $row['registration_kind']=EVENT_REGISTRATION_KINDS[$row['registration_kind']];
+    yield $row;
+   }
+  })();
+  csv(($present?'presenti':'iscritti').'.csv',['Nome','Cognome','Email','Azienda','Ruolo','URL LinkedIn','Nome evento','Categoria'],$exportRows);
  }
  $people=rows($sql.' LIMIT 50 OFFSET ?',[$id,($page-1)*50]);
  $delivery=[];
@@ -77,7 +84,7 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
   return;
  }
  $body.='<div class=roster-scroll><table class=roster-table role=table><thead role=rowgroup><tr role=row>'.
-  '<th scope=col>Nome e cognome</th><th scope=col>Email</th><th scope=col>Azienda</th><th scope=col>Ruolo</th><th scope=col>LinkedIn</th>'.
+  '<th scope=col>Nome e cognome</th><th scope=col>Email</th><th scope=col>Azienda</th><th scope=col>Ruolo</th><th scope=col>LinkedIn</th><th scope=col>Categoria</th>'.
   ($present?'':'<th scope=col>Biglietto</th>').'</tr></thead><tbody role=rowgroup>';
  foreach($people as $person){
   $linkedin=$person['linkedin']!==''?
@@ -86,7 +93,15 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
    '<td role=cell data-column=Email>'.h($person['email']?:'—').'</td>'.
    '<td role=cell data-column=Azienda>'.h($person['company']?:'—').'</td>'.
    '<td role=cell data-column=Ruolo>'.h($person['job']?:'—').'</td>'.
-   '<td role=cell data-column=LinkedIn>'.$linkedin.'</td>';
+   '<td role=cell data-column=LinkedIn>'.$linkedin.'</td>'.
+   '<td role=cell data-column=Categoria>'.h(EVENT_REGISTRATION_KINDS[$person['registration_kind']]);
+  if($person['meal_request']!==''||$person['registration_notes']!==''){
+   $body.='<details><summary>Richieste</summary>'.
+    ($person['meal_request']===''?'':'<p><strong>Pranzo:</strong> '.h($person['meal_request']).'</p>').
+    ($person['registration_notes']===''?'':'<p><strong>Note:</strong> '.nl2br(h($person['registration_notes']),false).'</p>').
+    '</details>';
+  }
+  $body.='</td>';
   if(!$present){
    $body.='<td role=cell data-column=Biglietto>';
    if(filter_var($person['email'],FILTER_VALIDATE_EMAIL)){
