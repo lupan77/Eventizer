@@ -331,7 +331,7 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
    ORDER BY eligible DESC,registered DESC,(portal_account_id IS NOT NULL) DESC,id LIMIT 1 FOR UPDATE',[$id,$account['id'],$account['identity_email']]);
   $active=$person&&flag($person['eligible'])&&flag($person['registered']);
   if($active&&(int)$person['portal_account_id']===(int)$account['id'])return true;
-  $extras=$selfService&&!$active?eventRegistrationExtras($event):null;
+  $answers=$selfService&&!$active?eventRegistrationAnswers($event):null;
   if(!$active&&$kind==='participant'){
    promoteWaitlist($event);
    if(($selfService||waitlistOpen($event))&&!waitlistMayBook($event,$account,$person))return false;
@@ -359,8 +359,9 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
     [$id,$first,$last,$account['email'],$company,$job,bin2hex(random_bytes(16)),$account['id']]);
   }
   if($selfService){
-   if($extras!==null)query('UPDATE people SET registration_kind=?,meal_request=?,registration_notes=?,registration_answers=CAST(? AS jsonb)
-    WHERE event_id=? AND portal_account_id=?',[$kind,...$extras,$id,$account['id']]);
+   if($answers!==null)query('UPDATE people SET registration_kind=?,
+    registration_answers=jsonb_strip_nulls(registration_answers || CAST(? AS jsonb))
+    WHERE event_id=? AND portal_account_id=?',[$kind,$answers,$id,$account['id']]);
    saveParticipantDetails((int)$account['id'],$details);
   }elseif($first!==''&&$last!==''&&($account['first_name']===''||$account['last_name']==='')){
    query("UPDATE portal_accounts SET first_name=coalesce(nullif(first_name,''),?),

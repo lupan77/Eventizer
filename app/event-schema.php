@@ -157,8 +157,7 @@ SQL);
    query('SELECT pg_advisory_xact_lock(68170433)');
    if(one($fieldsCheck))return;
    $GLOBALS['db']->exec(<<<'SQL'
-ALTER TABLE events ADD COLUMN registration_fields jsonb NOT NULL DEFAULT '{"meal":true,"notes":true}';
-ALTER TABLE events ALTER COLUMN registration_fields SET DEFAULT '{}';
+ALTER TABLE events ADD COLUMN registration_fields jsonb NOT NULL DEFAULT '{}';
 ALTER TABLE people ADD COLUMN registration_answers jsonb NOT NULL DEFAULT '{}';
 SQL);
   });
