@@ -7,6 +7,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 ### Sito pubblico
 
 - **Home e catalogo:** eventi pubblicati, appuntamenti in evidenza, ricerca con suggerimenti per titolo o sede e filtri per tag.
+- **Navigazione mobile:** il pulsante **Menu** raccoglie i link disponibili per il proprio ruolo; la ricerca resta visibile anche a menu chiuso.
 - **Scheda evento:** descrizione formattata, copertina, date, indirizzo e mappa Google Maps, stato delle iscrizioni, esportazione calendario `.ics` e condivisione via link, LinkedIn, WhatsApp, Telegram o menu del dispositivo, se disponibile.
 - **Programma:** importazione in amministrazione della vista JSON **All data** di Sessionize; agenda pubblica per giorno, orario, sala e relatori, con filtri per sala o track quando disponibili. L'importazione va ripetuta quando cambia il programma.
 - **Aspetto e SEO:** logo, titolo, testi per home e catalogo, tag del footer, metadati e immagini social per evento. Sul dominio di produzione `eventizer.it` sono disponibili sitemap, URL canonici e dati strutturati per le pagine pubbliche; i vecchi slug delle schede pubbliche reindirizzano a quelli nuovi.

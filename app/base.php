@@ -152,7 +152,7 @@ function page(string $title,string $body,array $meta=[]): void {
  $search=$portal?publicSearchBar($route==='catalog'?publicSearchTerm():''):'';
  $subnav=$portal?portalAreaNavigation($staff):'';
  $notice=$_SESSION['notice']??null;unset($_SESSION['notice']);
- $css=h(asset('portal-v2.css').'?v=14');$js=h(asset('portal-v2.js').'?v=4');
+ $css=h(asset('portal-v2.css').'?v=15');$js=h(asset('portal-v2.js').'?v=5');
  $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-staff','participant-unsubscribe','participant-enrol',
   'participant-cancel','participant-email-preference','participant-sharing','participant-real-access'],true)?
   'wrap account-entry':'wrap';
@@ -168,10 +168,14 @@ function page(string $title,string $body,array $meta=[]): void {
  $footer=portalFooter($area,$meta);
  echo '<!doctype html><html lang=it><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>'.h($browserTitle).
   '</title><link rel=stylesheet href="'.$css.'"><script defer src="'.$js.'"></script>'.$extra.'</head><body class="area-'.h($area).
-  ($identity||$staff?' has-participant':'').($staff&&standard()?' has-role-nav':'').'">'.
+  ($staff&&standard()?' has-role-nav':'').'">'.
   '<a class=skip href=#content>Vai al contenuto</a><header'.($portal?' class=portal-header':'').'><div class="wrap top"><a class=brand href="'.
   h(url($portal?'home':$sectionRoute)).'"'.($showHeading?'':' aria-label="'.$site.'"').'>'.siteMark().
-  ($showHeading?'<strong>'.$site.'<small>'.h($portal?'Portale eventi':$sectionTitle).'</small></strong>':'').'</a>'.$search.($portal?'<nav aria-label="Navigazione principale">'.$nav.'</nav>':'').
+  ($showHeading?'<strong>'.$site.'<small>'.h($portal?'Portale eventi':$sectionTitle).'</small></strong>':'').'</a>'.
+  ($portal?'<button type=button class=nav-toggle aria-controls=portal-navigation aria-expanded=false hidden>'.
+   '<svg aria-hidden=true width=20 height=20 viewBox="0 0 20 20" fill=none stroke=currentColor stroke-width=1.6 stroke-linecap=round>'.
+   '<path class=nav-menu-icon d="M3 5h14M3 10h14M3 15h14"/><path class=nav-close-icon d="m5 5 10 10M15 5 5 15"/></svg> Menu</button>'.
+   $search.'<nav id=portal-navigation aria-label="Navigazione principale">'.$nav.'</nav>':'').
   '</div>'.$subnav.'</header>'.
   '<main id=content class="'.$mainClass.'">'.($area==='public'&&http_response_code()<400?installAppInvitation():'').($notice?'<p role=status class=notice>'.h($notice).'</p>':'').$body.'</main>'.
   $footer.'</body></html>';

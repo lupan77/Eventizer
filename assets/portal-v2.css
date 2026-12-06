@@ -255,14 +255,30 @@ html { scrollbar-gutter:stable both-edges; }
 .search-preview small { display:block; margin-top:.16rem; }
 .portal-header .search-preview a:hover,.portal-header .search-preview [aria-selected=true] a { background:#244763; }
 
-@media(max-width:820px) {
+@media(max-width:950px) {
  .portal-header .top {
   grid-template-columns:minmax(0,1fr) auto;
   column-gap:10px;
   row-gap:8px;
  }
  .portal-header .site-search { grid-column:1/-1; grid-row:2; max-width:23rem; margin-bottom:.2rem; }
- .portal-header .top nav { grid-row:1; grid-column:2; }
+ .portal-header .top .nav-toggle {
+  grid-column:2; grid-row:1; gap:.45rem; min-height:44px;
+  padding-inline:.75rem; border-color:#365a75; background:#0e2338; color:var(--ink);
+ }
+ .nav-toggle[aria-expanded=false] .nav-close-icon,
+ .nav-toggle[aria-expanded=true] .nav-menu-icon { display:none; }
+ .portal-header .top nav {
+  grid-column:1/-1; grid-row:3; width:100%; min-width:0;
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));
+  gap:.25rem; padding:.4rem; border:1px solid var(--line);
+  border-radius:12px; background:var(--surface);
+ }
+ .portal-header .top nav > a,
+ .portal-header .top nav button {
+  display:flex; align-items:center; justify-content:center; min-height:44px; text-align:center;
+ }
+ .portal-header .top nav button { width:100%; }
 }
 @media(max-width:480px) {
  .brand .site-logo { max-width:min(124px,34vw); max-height:38px; }
@@ -271,24 +287,6 @@ html { scrollbar-gutter:stable both-edges; }
   max-height:47px;
   margin-block:-5px;
  }
- .portal-header .top nav { max-width:140px; gap:.3rem; }
- .portal-header .top nav > a:first-child { display:none; }
-}
-@media(max-width:600px) {
- .has-participant .portal-header .top nav {
-  grid-column:1/-1;
-  grid-row:2;
-  max-width:none;
-  justify-self:stretch;
-  gap:.35rem;
- }
- .has-participant .portal-header .top nav>a:first-child { display:inline-flex; }
- .has-participant .portal-header .site-search { grid-row:3; }
-}
-@media(max-width:950px){
- .has-role-nav .portal-header .top{grid-template-columns:minmax(0,1fr) auto;row-gap:8px}
- .has-role-nav .portal-header .top nav{grid-column:1/-1;grid-row:2;max-width:none;justify-self:stretch}
- .has-role-nav .portal-header .site-search{grid-column:1/-1;grid-row:3;max-width:23rem;margin-bottom:.2rem}
 }
 
 .setup { margin-inline:auto; }
