@@ -1,0 +1,269 @@
+# Eventizer | Installazione e aggiornamento
+
+Eventizer è il portale di gestione eventi. L’indirizzo di produzione previsto è [eventizer.it](https://eventizer.it).
+
+## Aggiorna il portale esistente
+
+Sovrascrivi i file del portale con il contenuto della cartella `web/`, compreso il file nascosto `.htaccess` alla radice. Conserva la cartella `storage/` e i relativi file generati. Al primo accesso con la nuova versione, il portale aggiorna automaticamente le tabelle e conserva utenti, ruoli, iscrizioni, QR e copertine esistenti. Il ruolo proprietario delle tabelle creato dall’installatore dispone del permesso richiesto. Usa `/amministrazione` per ritrovare gli eventi e gli utenti esistenti.
+
+Dopo l’aggiornamento verifica che gli indirizzi del portale siano gestiti dal server web. Carica anche `assets/portal-v2.css` e `assets/portal-v2.js`, gli indirizzi usati da questa versione per stili e interazioni. Se nella directory c’è già un file `.htaccess` con regole personalizzate, integra le regole del pacchetto in quel file.
+
+## Cosa caricare
+
+1. Estrai `Eventizer.zip` sul Mac.
+2. Carica **solo il contenuto della cartella `web/`** nella directory web del nuovo portale, inclusi i file nascosti. Usa la radice del nuovo sito oppure una cartella dedicata come `/eventi-test/`. Tieni `CHIAVE_INSTALLAZIONE.txt` sul Mac.
+3. Apri l’indirizzo HTTPS del portale. Parte la configurazione guidata. Puoi usare anche `index.php?r=setup` nella stessa directory.
+
+Il pacchetto contiene PHP, stili e script. La configurazione e le tabelle sono generate dal browser. Composer, Node e procedure di importazione SQL manuali non servono sul server.
+
+## Server applicativo e indirizzi del portale
+
+- PHP 8.3 o 8.4 con `PDO PostgreSQL` (`pdo_pgsql`), sessioni PHP, `DOM` e `mbstring` per l’editor, `cURL` per le integrazioni HTTPS e `OpenSSL` per il servizio email. Su Ubuntu 24.04 con PHP di sistema i pacchetti comprendono `php-fpm`, `php-pgsql` e `php-curl`.
+- Su Red Hat Enterprise Linux con PHP dai repository standard, installa il driver con `sudo dnf install -y php-pgsql php-xml php-mbstring`, poi ricarica PHP-FPM con `sudo systemctl reload php-fpm`. Verifica il modulo con `sudo /usr/sbin/php-fpm -m | grep -x pdo_pgsql`. Se sono installate più versioni, usa il pacchetto e il servizio della versione che serve il portale.
+- Il server web deve servire PHP e indicare a PHP che la richiesta è HTTPS. Su Nginx, verifica che il blocco FastCGI passi `HTTPS` (per esempio con `fastcgi_param HTTPS $https;` se il parametro non è già incluso).
+- La cartella `storage/` deve essere scrivibile dall’utente di PHP-FPM. Limita la scrittura a quella cartella. Per copertine fino a 4 MB, adegua i limiti di caricamento di PHP e del server web se sono inferiori.
+- La VM applicativa deve raggiungere PostgreSQL su TCP 5432 e può effettuare richieste HTTPS in uscita alle due integrazioni. Per lo scanner da smartphone serve un certificato web riconosciuto dal dispositivo e il permesso per la fotocamera. La funzione **Scansiona QR** accetta anche un lettore 2D configurato come tastiera e il codice inserito manualmente.
+- PHP GD è facoltativo. Con il supporto ai formati immagine attivo, genera varianti ridotte delle copertine. Il portale usa la copertina originale se il formato o GD non sono disponibili.
+
+### Apache su Red Hat
+
+Il file `.htaccess` incluso gestisce gli URL delle quattro aree. Verifica che `mod_rewrite` sia caricato con `sudo httpd -M | grep rewrite_module` e che la directory del portale permetta `AllowOverride FileInfo AuthConfig`. Se cambi la configurazione di Apache, esegui `sudo apachectl configtest && sudo systemctl reload httpd`.
+
+### Nginx
+
+Nel blocco del sito, lascia attivo il gestore PHP-FPM e aggiungi `try_files` alla sezione `location /` esistente. Blocca l’accesso diretto alle due directory indicate.
+
+```nginx
+location / { try_files $uri $uri/ /index.php?$query_string; }
+location ^~ /storage/ { return 404; }
+location ^~ /app/ { return 404; }
+```
+
+Per un’installazione sotto `/eventi-test/`, usa `location /eventi-test/` con fallback `/eventi-test/index.php?$query_string`. Usa lo stesso prefisso per i blocchi di protezione di `storage/` e `app/`. Verifica con `sudo nginx -t` e ricarica Nginx.
+
+### Indirizzi da usare
+
+| Area | Indirizzo |
+|---|---|
+| Home e catalogo | `/` e `/eventi` |
+| Scheda pubblica | `/eventi/nome-evento` |
+| Amministrazione | `/amministrazione` |
+| Desk | `/desk/nome-evento` |
+| Sponsor | `/sponsor/nome-evento` |
+| Accesso per gli iscritti | `/accedi` |
+| Registrazione di un account | `/accedi/registrati` |
+| Eventi dell’iscritto | `/i-miei-eventi` |
+| Profilo dell’iscritto | `/accedi/profilo` |
+
+Usa lo stesso nome univoco nelle tre aree dell’evento. Lo trovi nella scheda evento in amministrazione. Se lo cambi, cambiano i link di quell’evento.
+
+## Registrazione e passaggio a eventizer.it
+
+Il pulsante **Registrati** è visibile dalla pagina **Accedi**. Se da **Accedi** inserisci un indirizzo sconosciuto, Eventizer apre la registrazione e propone l’email già inserita. Se l’indirizzo è già associato a un account, **Registrati** indirizza all’accesso esistente. Nome, cognome ed email sono obbligatori. Azienda, associazione o community, ruolo e URL del profilo LinkedIn sono facoltativi. In produzione, il codice di verifica arriva via email. In modalità Test, compare nella pagina di verifica e nella **Casella di prova** dell’amministratore.
+
+L’accesso parte sempre da **Accedi**. Se l’indirizzo ha credenziali operative attive, la pagina successiva chiede la password. La barra principale segue l’utente nelle varie sezioni e mostra le voci **Desk**, **Sponsor** e **Admin** secondo i permessi. Ognuna delle tre aree ha anche un proprio menu. **Esci** chiude sia l’accesso al portale sia quello alle aree operative. Il PIN del desk continua ad aprire esclusivamente la postazione assegnata.
+
+Quando pubblichi Eventizer alla radice di [eventizer.it](https://eventizer.it), configura il virtual host e un certificato HTTPS valido per `eventizer.it`. Imposta **Amministrazione → Comunicazioni → Limiti e link → Indirizzo pubblico HTTPS** su `https://eventizer.it`. Durante i test, usa in quel campo l’indirizzo effettivo dell’installazione solo se vuoi inviare da quell’ambiente. Quell’indirizzo si usa per generare i link di disiscrizione.
+
+## Passo 1 — Collega PostgreSQL
+
+| Campo | Valore per le VM di test |
+|---|---|
+| Host | `10.99.99.36` oppure il nome privato del server corrispondente al certificato |
+| Porta | `5432` |
+| Database | `amv_portale`, un database dedicato al nuovo portale |
+| Utente PostgreSQL | `amv_app` se è il ruolo già predisposto per il test, oppure un ruolo dedicato |
+| Password PostgreSQL | La password del ruolo applicativo |
+| Connessione TLS | Per produzione, **Verifica certificato e nome**, con la CA disponibile sulla VM applicativa e hostname corrispondente al certificato. Se PostgreSQL di test offre già TLS con una CA di prova, puoi scegliere **TLS richiesto, ambiente di prova** |
+| Chiave di installazione | Il valore contenuto in `CHIAVE_INSTALLAZIONE.txt` |
+
+Il ruolo PostgreSQL applicativo deve già poter aprire una sessione. Se il database manca, la procedura si collega al database di servizio `postgres` e lo crea assegnandolo al ruolo applicativo. Per farlo puoi inserire le credenziali temporanee di un secondo ruolo con `CREATEDB` e facoltà di assegnare la proprietà a `amv_app`. Se il database dedicato esiste già con i permessi di creazione dello schema, lascia vuote le credenziali temporanee. L’installatore usa lo schema `amv_web`.
+
+Se compare un errore, ricontrolla nell’ordine rete e firewall, accesso del ruolo in `pg_hba.conf`, modalità TLS e permessi PostgreSQL.
+Il messaggio del wizard indica la fase e il codice `SQLSTATE`. Lo stesso messaggio compare nel log PHP con il prefisso `AMV installazione`.
+
+Su Red Hat, se PostgreSQL risponde dalla shell della VM applicativa ma la connessione web fallisce, verifica anche gli eventi SELinux con `sudo ausearch -m AVC,USER_AVC -ts recent -i`. Se il gateway mostra un timeout, controlla il log di PHP-FPM e del server web con `sudo journalctl -u php-fpm -u nginx -u httpd --since '10 minutes ago' --no-pager`.
+
+## Passo 2 — Crea il primo amministratore
+
+Inserisci la stessa chiave, il tuo nome, l’email e la password dell’account del portale. La procedura salva la configurazione sul server, chiude l’installatore e apre la pagina di accesso. Le credenziali temporanee del database vengono usate solo nel primo passaggio.
+
+Da **Amministrazione** crea l’evento e, nella relativa scheda, gli stand. Vai in **Utenti e ruoli** e scegli **Gestisci** accanto alla persona già registrata. Per inserire un utente nuovo usa **Aggiungi utente**. Puoi assegnare più ruoli dalla stessa scheda. L’email identifica univocamente la persona anche quando esistono un account reale e un profilo di prova, che compaiono nella stessa scheda con abilitazioni separate.
+
+| Ruolo | Ambito |
+|---|---|
+| Admin | Gestione del portale, eventi, partecipanti, esportazioni, utenti e assegnazioni |
+| Desk | Uno o più eventi specifici. Accesso tramite account oppure tramite PIN di quattro cifre configurato per l’evento |
+| Sponsor | Uno o più stand specifici, nello stesso evento o in eventi diversi |
+
+L’accesso tramite email e password mostra le aree assegnate. L’accesso tramite PIN apre il solo desk selezionato. Limite tentativi e interruttore desk si configurano per singolo evento. Puoi aggiungere più utenti allo stesso sponsor.
+
+Puoi partire anche da **Amministrazione → Gestisci evento → Sponsor → Utenti associati**. Seleziona un utente e premi **Associa utente**. Per un profilo registrato senza credenziali operative si apre la scheda utente con lo sponsor già selezionato. Imposta la password operativa e salva. La stessa schermata dello sponsor permette di rimuovere un’associazione.
+
+## Prova più account senza un servizio email
+
+1. In **Amministrazione → Servizio email**, imposta **Test** e salva. L’indirizzo configurato per generare il messaggio di prova serve solo a quel pulsante.
+2. Dalla home apri **Registrati** e inserisci nome, cognome e un indirizzo email a tua scelta. Premi **Genera codice di prova** e inserisci le otto cifre mostrate nella pagina successiva. Puoi registrare più persone con indirizzi diversi e accedere di nuovo a ciascun account. In Test gli invii restano simulati, anche se usi un indirizzo con un dominio reale.
+3. In **Amministrazione → Utenti e ruoli**, apri **Gestisci** per l’account. Per iscriverlo, crea o contrassegna un **Evento di prova**, selezionalo e premi **Aggiungi come partecipante**. Comparirà nel desk dell’evento e in **I miei eventi** dell’utente. L’iscrizione da questa scheda è disponibile anche per gli account verificati e gli eventi reali.
+4. Nella stessa scheda, imposta la password operativa e assegna uno o più ruoli Admin, Desk e Sponsor. Per Desk seleziona l’evento ed eventualmente imposta il PIN. Per Sponsor seleziona lo stand. Per entrare nelle aree operative usa le credenziali impostate dall’amministratore.
+5. Gli account e gli eventi di prova sono identificati in amministrazione. Quando esci da Test si disattiva l’accesso di prova. I relativi dati restano disponibili per il prossimo collaudo e sono esclusi dagli invii reali.
+
+## Configura Microsoft 365 / Exchange Online
+
+1. Nel tenant della casella dedicata crea un’app a singolo tenant in **Microsoft Entra → Registrazioni app**. Annota l’ID tenant e l’ID applicazione (client). In **Applicazioni aziendali** apri la stessa app e annota l’ID oggetto del service principal.
+2. In Eventizer, apri **Amministrazione → Servizio email**, salva gli ID e l’UPN o l’ID oggetto della casella dedicata. Usa **Genera certificato** e poi **Scarica certificato pubblico**. Carica il file PEM in **Certificati e segreti → Certificati** della registrazione app. La chiave privata rimane cifrata sul server applicativo.
+3. In Exchange Online assegna `Application Mail.Send` al service principal con un ambito limitato alla casella. Usa il solo permesso con ambito circoscritto. Eventuali assegnazioni `Mail.Send` a livello di tenant in Entra si sommano ai permessi applicativi di Exchange. [Exchange Online Application RBAC](https://learn.microsoft.com/exchange/permissions-exo/application-rbac)
+4. Nel portale seleziona **Exchange Online** e salvalo, poi usa **Invia una prova alla mia email**. La pagina mostra se Microsoft Graph ha accettato il messaggio. Controlla la ricezione nella casella di destinazione.
+
+Esempio PowerShell per una nuova assegnazione. Sostituisci i tre valori iniziali con quelli del tuo tenant. I comandi richiedono un account con i permessi di amministrazione Exchange appropriati. [Proprietà utilizzabili nei filtri Exchange](https://learn.microsoft.com/en-us/powershell/exchange/recipientfilter-properties?view=exchange-ps)
+
+```powershell
+Connect-ExchangeOnline
+$appId = '<ID applicazione client in Entra>'
+$spId = '<ID oggetto in Applicazioni aziendali>'
+$mailboxAddress = '<UPN o indirizzo della casella dedicata>'
+$mailbox = Get-EXOMailbox -Identity $mailboxAddress
+$recipientFilter = "ExternalDirectoryObjectId -eq '$($mailbox.ExternalDirectoryObjectId)'"
+Get-Recipient -Filter $recipientFilter | Format-Table Name,PrimarySmtpAddress
+
+New-ServicePrincipal -AppId $appId -ObjectId $spId -DisplayName 'Eventizer'
+New-ManagementScope -Name 'Eventizer - casella dedicata' -RecipientRestrictionFilter $recipientFilter
+New-ManagementRoleAssignment -App $spId -Role 'Application Mail.Send' -CustomResourceScope 'Eventizer - casella dedicata'
+Test-ServicePrincipalAuthorization -Identity $spId -Resource $mailboxAddress
+```
+
+Prima dell’assegnazione, verifica che `Get-Recipient` restituisca la sola casella prevista. Nel test percorri anche una seconda casella del tenant e verifica che sia fuori ambito. Per il portale puoi usare l’`ExternalDirectoryObjectId` restituito da Exchange come ID oggetto della casella. La VM applicativa deve raggiungere `login.microsoftonline.com` e `graph.microsoft.com` in HTTPS. [Richiesta di token con certificato](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow) · [Microsoft Graph sendMail](https://learn.microsoft.com/en-us/graph/api/user-sendmail?view=graph-rest-1.0)
+
+### Ritentativi in produzione
+
+Pianifica il worker ogni minuto con lo stesso utente di PHP-FPM per recuperare gli invii temporaneamente falliti. Esegui prima il comando a mano per verificare percorso e accesso ai file. Qui l’utente di esempio è `apache` e il portale è in `/var/www/html/portale`.
+
+```bash
+sudo -u apache /usr/bin/php /var/www/html/portale/app/mail-worker.php
+```
+
+Con `crond`, aggiungi questa riga a `/etc/cron.d/amv-mail` adattando utente e percorso.
+
+```cron
+* * * * * apache /usr/bin/php /var/www/html/portale/app/mail-worker.php
+```
+
+Il worker dà precedenza ai codici di accesso e applica il tempo di attesa restituito da Microsoft quando riceve HTTP 429. La coda e le tabelle delle comunicazioni vengono create dal portale al primo utilizzo. La VM applicativa deve restare operativa con il worker attivo durante l’invio.
+
+## Crea e pubblica un evento
+
+1. Apri **Amministrazione → Nuovo evento**. Inserisci il nome, il nome univoco nell’URL, la località, l’indirizzo e gli orari di inizio e fine. L’editor propone un nome univoco mentre scrivi il nome dell’evento. Puoi modificarlo prima di salvare.
+2. Scrivi la descrizione con l’editor e carica l’immagine di intestazione. La stessa immagine compare nella scheda del catalogo. Per la sede, il portale mostra la mappa ricavata dall’indirizzo. Per scegliere un punto preciso incolla l’URL di incorporamento o il codice fornito da **Condividi → Incorpora una mappa**. [Guida di Google Maps](https://support.google.com/maps/answer/7101463?hl=it)
+3. Configura la capienza e scegli **Pubblica nel catalogo**, **Abilita Desk**, **Abilita Area Sponsor** e **Evento di prova**. Puoi anche mettere in evidenza l’evento nella home. Salva e usa **Apri pagina pubblica**. La pagina è disponibile in `/eventi/nome-univoco`.
+4. I visitatori scelgono **Iscriviti**, accedono o creano un account e tornano alla conferma dell’evento. L’iscrizione compare al desk e in **I miei eventi**, dopo il controllo della capienza. Durante il Test, chi accede con un account reale può vedere anche le proprie iscrizioni agli eventi di prova. I codici simulati consentono l’accesso alle sole iscrizioni di prova.
+
+### Anteprima e orari delle iscrizioni
+
+Salva l’evento e usa **Anteprima pubblica** anche quando è in bozza. **Controlli prima della pubblicazione** riepiloga descrizione, sede, date, apertura delle iscrizioni, agenda e stato del Desk. In **Pubblicazione e operatività** puoi programmare, in ora italiana, apertura e chiusura delle iscrizioni. Se lasci le date vuote, ci si può iscrivere dalla pubblicazione fino alla fine dell’evento. Le date valgono anche per la lista d’attesa.
+
+### Immagine social e condivisione
+
+In **Amministrazione → Evento → SEO e tag** puoi caricare l’immagine social e impostarne il testo alternativo. Il formato consigliato è 1200 × 630 pixel. Per le anteprime dei link il portale usa in ordine l’immagine social, l’intestazione dell’evento o l’immagine del portale. Poi l’anteprima è gestita dal servizio che riceve il link.
+
+La pagina evento offre i collegamenti a LinkedIn, WhatsApp e Telegram. Per Instagram usa il menu di condivisione del telefono se l’app è disponibile come destinazione. Puoi anche scaricare l’immagine e copiare il link. Per una Storia, incolla l’URL nell’adesivo **Link**.
+
+### Capienza, lista d’attesa e promemoria
+
+Nella scheda dell’evento puoi attivare la **Lista d’attesa**. Se l’evento è pieno, chi ha un account può mettersi in lista. Quando si libera un posto, il primo in lista lo può confermare entro 24 ore o prima dell’inizio dell’evento, se l’evento inizia prima. Rinunce e scadenze fanno avanzare la lista. L’iscritto può controllare lo stato da **I miei eventi**.
+
+Per attivare il **Promemoria automatico**, indica da 1 a 30 giorni di anticipo. Il messaggio contiene data, ora, sede, link alla mappa quando disponibile, link per annullare e QR del biglietto. Per inviare promemoria e offerte, mantieni attivo il worker email ogni minuto. I link usano l’indirizzo pubblico impostato in **Comunicazioni → Impostazioni** oppure `https://eventizer.it`. Sull’ambiente di test imposta l’indirizzo completo, incluso l’eventuale prefisso `/web`, per avere link utilizzabili nella **Casella di prova**.
+
+In **Gestisci lista d’attesa** l’admin vede le richieste, le offerte attive e le relative scadenze. Può reinviare l’avviso con la stessa scadenza oppure liberare il posto con conferma e passare alla persona successiva.
+
+### Agenda Sessionize
+
+Nella sezione **Agenda Sessionize** salva l’ID o l’URL della vista JSON **All data**. Apri **Agenda Sessionize → Aggiorna da Sessionize** per importare il programma e ripeti l’operazione quando l’agenda cambia. La pagina pubblica raggruppa le sessioni per giorno e orario, indica sale e relatori e mostra un filtro quando ci sono più sale o track. Le sessioni plenarie e di servizio restano disponibili con il filtro attivo. [Documentazione API Sessionize](https://sessionize.com/playbook/api/)
+
+Dopo l’iscrizione, apri **La mia agenda** dal dettaglio dell’evento. Da **Esplora il programma** puoi salvare sessioni di sale diverse. L’agenda segnala le sovrapposizioni di orario.
+
+### Elenchi iscritti e presenti
+
+I conteggi sono nella scheda dell’evento e in **Utenti e ruoli → Iscrizioni e presenze per evento**. **Iscritti** apre l’elenco delle iscrizioni attive. **Presenti** apre l’elenco dei check-in, compresi gli arrivi registrati direttamente al desk. Da ogni elenco, **Esporta CSV** scarica tutti i nominativi con nome, cognome, email, azienda, ruolo, URL LinkedIn e nome dell’evento.
+
+In **Iscritti**, l’amministratore può usare **Reinvia biglietto** accanto alla singola iscrizione e leggere lo stato dell’ultimo invio. L’iscritto può chiederne il reinvio dal dettaglio in **I miei eventi**. Entrambe le operazioni usano la coda email e riutilizzano il QR salvato.
+
+### Report e feedback
+
+Nella scheda amministrativa apri **Report evento** per vedere iscritti, presenti, annullamenti e, dopo l’evento, assenti. Puoi scaricare il report CSV. Attiva il feedback nella scheda dell’evento per permettere agli iscritti con check-in registrato di lasciare un voto da 1 a 5 e un commento dopo la conclusione. I risultati si vedono nel report, con un CSV dedicato alle risposte.
+
+## I miei eventi e profilo
+
+**I miei eventi** mostra le iscrizioni in programma e quelle concluse. Se hai effettuato l’accesso in modalità Test e hai un account operativo reale, scegli **Accedi alle iscrizioni reali** e inserisci la password di quell’account. Le iscrizioni già salvate sono associate alla tua email verificata. Apri **Profilo** nella navigazione per modificare nome, cognome, azienda, associazione o community, ruolo, link LinkedIn e foto. La foto è visibile al titolare del profilo e viene inclusa nel backup del database.
+
+Ogni nuova iscrizione genera un biglietto con QR personale. Il QR compare nel dettaglio dell’iscrizione e nell’email di conferma. La stessa stringa identificativa è stampata sull’etichetta del badge e resta valida nelle ristampe. Per elaborare l’email, usa il processo della coda già descritto nella configurazione di Exchange. In modalità Test trovi l’email e l’immagine del QR nella **Casella di prova**. Anche per le iscrizioni già presenti, **Mostra QR** in **I miei eventi** apre il QR in una vista ampia dedicata.
+
+In **Accoglienza** scegli **Apri fotocamera** oppure seleziona il campo **Codice biglietto** e usa il lettore 2D. I contatori di iscrizioni, presenze e badge si aggiornano ogni 15 secondi mentre la pagina è visibile. Il nome dell’evento compare sulle etichette singole, sui lotti e sulle ristampe. La scansione apre la scheda, poi **Registra check-in** conferma la presenza. Se la presenza è già registrata, la scheda lo segnala e consente di aprire l’etichetta.
+
+Nel dettaglio dell’iscrizione, scegli **Annulla iscrizione**, spunta la conferma e premi **Conferma annullamento**. L’iscrizione scompare da **I miei eventi** e il biglietto viene invalidato. Il posto torna disponibile se il partecipante non ha già fatto il check-in. Se le iscrizioni sono ancora aperte, il partecipante può iscriversi di nuovo e riceve un nuovo QR.
+
+Eventizer registra una notifica per il partecipante e per ciascun amministratore attivo. Gli invii reali passano dalla coda già usata dal processo email. Con il servizio disattivato, i messaggi reali restano in attesa. In modalità Test le notifiche compaiono per dieci minuti in **Amministrazione → Servizio email → Casella di prova**.
+
+Alla conferma dell’iscrizione verifica i dati precompilati. Nome e cognome sono obbligatori. Azienda, associazione o community e ruolo sono facoltativi. L’iscrizione conserva i dati confermati per quell’evento e li riusa nel profilo per i moduli successivi.
+
+In fondo a **Profilo** trovi **Disattiva aggiornamenti sugli eventi**. La pagina successiva mostra l’avviso e richiede conferma. Puoi riattivare gli aggiornamenti dallo stesso punto.
+
+Nel dettaglio di un’iscrizione puoi aprire **Dati per gli sponsor** per autorizzare la condivisione con gli sponsor dell’evento o revocarla. La condivisione richiede una scelta esplicita per l’evento.
+
+## Comunicazioni agli iscritti
+
+1. Vai in **Amministrazione → Comunicazioni**. In **Limiti e link** indica l’indirizzo HTTPS pubblico del portale, inclusa l’eventuale sottocartella. Serve per i link di disiscrizione dagli avvisi generali.
+2. Crea una comunicazione. **Iscritti a un evento** seleziona gli iscritti validi per l’evento scelto. **Iscritti al portale con avvisi attivi** seleziona gli account verificati abilitati agli avvisi. Gli avvisi sono attivi per impostazione predefinita sui nuovi account. Le preferenze già registrate vengono conservate. Gli iscritti possono gestire la preferenza in fondo alla pagina **Profilo** o disattivarla attraverso il link presente nell’email.
+3. Scrivi l’oggetto e il messaggio. L’editor supporta titoli, grassetto, corsivo, sottolineato, elenchi e link HTTPS. Puoi incorporare fino a tre immagini JPG o PNG da 500 kB ciascuna. Le immagini caricate vengono incluse nel messaggio. Il backup della cartella `storage/` deve includere anche questi file.
+4. Salva la bozza, verifica il numero di indirizzi e scegli **Metti in coda ora** oppure **Programma invio** indicando data e ora in Italia. Il worker esegue entrambi gli invii. Puoi annullare una comunicazione programmata fino all’avvio. Il pubblico viene ricalcolato all’avvio e l’idoneità verificata prima dell’invio a ciascun destinatario.
+5. Apri la scheda della comunicazione per leggere l’anteprima, seguire l’avanzamento o esportare il CSV con esiti e tentativi per indirizzo. Se il portale perde la conferma durante un invio, il report indica **Esito da verificare**. Usa la traccia di Exchange prima di riprovare per evitare un duplicato.
+
+### Quote di invio e recapito
+
+Il portale invia un messaggio per indirizzo. Per impostazione iniziale riserva alle comunicazioni fino a **20 tentativi al minuto** e **4.000 in 24 ore**, su finestre mobili. Entrambi i valori si possono abbassare dalle impostazioni. Il limite complessivo degli invii del portale è 30/minuto e 10.000/24 ore. Gli invii effettuati fuori dal portale consumano le quote Exchange, incluse quelle della casella e quelle esterne di tutto il tenant. Prima dell’uso confronta la quota impostata con **Exchange Admin Center → Reports → Mail flow → Tenant Outbound External Recipients**. Microsoft applica un limite specifico alle caselle sul dominio predefinito `.onmicrosoft.com`. [Limiti Exchange Online](https://learn.microsoft.com/en-us/office365/servicedescriptions/exchange-online-service-description/exchange-online-limits)
+
+**Accettata dal servizio** indica che Graph ha risposto HTTP 202. Per verificare la consegna apri **Exchange Admin Center → Mail flow → Message trace** e filtra per indirizzo del mittente, periodo e oggetto della comunicazione. Confronta gli esiti **Delivered** e **Failed** con gli indirizzi nel CSV del portale. Il report dell’app registra gli esiti del proprio invio. La verifica del recapito si consulta in Exchange. [Microsoft Graph sendMail](https://learn.microsoft.com/en-us/graph/api/user-sendmail?view=graph-rest-1.0) · [Message trace](https://learn.microsoft.com/en-us/exchange/monitoring/trace-an-email-message/message-trace-modern-eac)
+
+### Prova senza Exchange
+
+In **Amministrazione → Servizio email** attiva **Test**. Crea poi una comunicazione e usa lo stesso worker, anche a mano col comando mostrato sopra. Il report mostrerà destinatari fittizi e stato **Simulate**. Una comunicazione già programmata mantiene la modalità selezionata al momento della programmazione. Il portale sospende l’elaborazione se la modalità corrente è diversa e riprende quando viene ripristinata.
+
+## Personalizza testata e home
+
+- In **Amministrazione → Aspetto del portale** carica un logo orizzontale, verticale o quadrato. L’immagine conserva le sue proporzioni nella testata. Puoi caricare un JPG, PNG, WebP o SVG statico fino a 2 MB. Per le immagini raster il limite è 2500 × 2500 pixel. L’opzione **Mostra il titolo nella testata** controlla il testo visualizzato accanto al logo.
+- Nella scheda dell’evento seleziona **Metti in evidenza nella home** e salva. La home mostra fino a quattro eventi pubblicati. Seguono gli eventi conclusi dal più recente e, se avanzano posti, i prossimi eventi pubblicati. Ogni scheda di un evento passato riporta **Concluso**. Con un solo evento pubblicato, la home mostra la sua scheda anche senza una selezione manuale.
+- Il pulsante **I nostri eventi** apre il catalogo con tutti gli eventi pubblicati. La ricerca nella testata propone risultati per titolo o sede mentre digiti. Puoi aprirne uno con clic o con frecce e Invio.
+
+### SEO e tag del footer
+
+In **Amministrazione → Aspetto del portale** imposta il **Titolo della scheda del browser**. Se lasci il campo vuoto, viene usato il nome del sito. Nella pagina pubblica di un evento, il **Titolo SEO** dell’evento, quando compilato, sostituisce per intero il titolo della scheda. In **SEO e footer pubblico** puoi personalizzare le anteprime social e le descrizioni della home e del catalogo, oltre ai tag comuni. La scheda evento contiene i campi SEO e i tag specifici. I tag pertinenti ai contenuti disponibili aprono il catalogo filtrato.
+
+Sul dominio definitivo `eventizer.it`, `/robots.txt` indica la posizione della sitemap pubblica `/sitemap.xml`. La sitemap contiene home, catalogo ed eventi pubblicati reali. Le schede pubbliche hanno URL canonici, anteprime social e dati strutturati. Quando si cambia lo slug di un evento, l’indirizzo precedente reindirizza alla pagina nuova. Controlla la sitemap e i dati strutturati dal dominio definitivo dopo la pubblicazione.
+
+## App web su telefono
+
+Nel footer, **Scarica l'app di Eventizer nel tuo telefono** apre l’installazione sui browser che la supportano o mostra come aggiungerla alla schermata Home. Il sito mostra lo stesso invito al primo accesso da telefono. **Continua nel sito** chiude l’invito e salva la preferenza nel browser. Su iPhone, in Safari, usa **Condividi → Aggiungi alla schermata Home** e attiva **Apri come app web** quando disponibile. [Guida Apple](https://support.apple.com/it-it/guide/iphone/iphea86e5236/ios)
+
+In **Amministrazione → Aspetto del portale → Icona dell’app** carica un PNG quadrato da **512 × 512 px**, fino a 2 MB. Le versioni da **192 × 192 px** e **180 × 180 px** vengono generate automaticamente. Il pulsante di ripristino rimette l’icona predefinita. Il server deve inoltrare gli URL sotto `/applicazione/` a Eventizer. Le regole di Apache incluse nel pacchetto e il fallback Nginx descritto in questa guida coprono questi percorsi.
+
+## Sponsor, loghi ed esportazioni
+
+Apri **Amministrazione → Evento → Sponsor** per aggiungere uno sponsor e un logo facoltativo. Con **Modifica sponsor** puoi cambiare nome, logo, stato dello stand e autorizzazioni agli export. Quando manca il logo, appare il nome. Le associazioni agli utenti si gestiscono da **Utenti associati**.
+
+L’operatore dello stand può scaricare durante l’evento **CSV dei contatti dello stand** per i contatti acquisiti e ancora condivisibili. L’amministratore abilita separatamente il **CSV degli iscritti** e il **CSV dei soli presenti** per ciascuno sponsor. Questi due file contengono solo i dati condivisibili e diventano disponibili a evento concluso, nel periodo di pubblicazione configurato. **Registro download CSV** mostra utente, stand, tipo di file, data e numero di righe.
+
+## Primo test
+
+1. Crea un evento con dati fittizi, abilita desk e sponsor e pubblicalo quando vuoi che compaia nel catalogo.
+2. Dalla pagina pubblica iscriviti con un account di prova. Cerca poi il nominativo al desk dell’evento.
+3. Aggiungi un endpoint Sessionize **All data**. Usa **Agenda Sessionize → Aggiorna da Sessionize** e prova il filtro tra due o più sale.
+4. Registra un arrivo al desk, prepara la sua etichetta e salvala in PDF o stampala dal browser su formato orizzontale 100 × 62 mm. Controlla la coda da un secondo account. La conferma della stampa fisica è esplicita nella coda.
+5. Con un utente sponsor collegato allo stand, scansiona il QR, conferma il contatto, aggiungi una nota e verifica il CSV. Prova lo stesso account su un altro stand. Per il CSV di tutti i presenti occorrono abilitazione dello stand, pubblicazione dell’export da parte dell’admin, termine dell’evento e autorizzazione alla condivisione per ciascun record.
+6. Il backup dell’installazione deve coprire il database e la cartella `storage/`, incluse le copertine legacy, il logo, l’icona dell’app, le impostazioni del titolo, `config.php` e, se presenti, `mail.php` e `mail-certificate.php`. Le nuove copertine sono incluse nel backup del database. La cartella contiene credenziali e segreti applicativi. Conservala in una destinazione riservata.
+
+## Stato del rilascio
+
+- Verificati in locale il flusso di installazione su un database predisposto, gli URL in sottocartella, vista pubblica, compilazione dell’editor evento, iscrizioni con capienza, agenda a sei track, ruoli, PIN, check-in e CSV. Per le email sono stati verificati l’accesso in modalità Test e la compatibilità con una configurazione SMTP esistente. Firma del certificato, richiesta Graph, priorità e ritentativi sono stati collaudati con risposte simulate.
+- Le comunicazioni sono state provate in modalità Test e con risposte simulate del servizio email. Il collaudo ha coperto l’editor, la coda, l’export, il controllo dei destinatari, le quote e i tentativi differiti.
+- Il rilascio con menu per area, SEO e QR è stato provato in locale. Sono stati verificati l’aggiornamento delle tabelle, i permessi delle aree, i reindirizzamenti degli eventi, le direttive di indicizzazione, l’invio SMTP di prova e la richiesta Graph simulata con il QR. Restano da verificare in sede la scansione con il telefono, il lettore 2D e la stampa sulla Brother.
+- Da verificare sulle VM Azure la creazione di un database partendo dal solo ruolo, la configurazione Sessionize dell’evento, il funzionamento su tre postazioni e sulle Brother QL‑700, il ripristino e il picco di giorno evento. Per Exchange Online resta il collaudo con il tenant e la casella effettivi.
+- Restano da sviluppare la modalità offline con riconciliazione, feedback e contatti tra partecipanti, e gli inviti operativi via email. Questa versione aggiorna il precedente portale PHP. L’eventuale storico del vecchio portale .NET richiede una migrazione separata.
