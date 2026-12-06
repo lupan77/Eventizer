@@ -1,0 +1,284 @@
+<?php
+declare(strict_types=1);
+defined('AMV') || exit;
+
+function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): void {
+ global $cfg;
+ $testAdmin=flag(me()['test_only']);
+ $identityTabs='';
+ if($identityId){
+  $identity=one('SELECT email FROM portal_identities WHERE id=?',[$identityId])??error(404,'Utente non trovato.');
+  $scopes=[];
+  foreach(rows('SELECT test_only,min(account_id) AS account_id,min(staff_id) AS staff_id FROM (
+    SELECT test_only,id AS account_id,NULL::bigint AS staff_id FROM portal_accounts WHERE identity_email=?
+    UNION ALL SELECT test_only,NULL,id FROM users WHERE identity_email=?
+   ) linked WHERE NOT CAST(? AS boolean) OR test_only GROUP BY test_only ORDER BY test_only',
+   [$identity['email'],$identity['email'],(int)$testAdmin]) as $scope){
+   $scopes[flag($scope['test_only'])?'prova':'reale']=$scope;
+  }
+  $selected=$_GET['contesto']??array_key_first($scopes);
+  if(!is_string($selected)||!isset($scopes[$selected]))error(404,'Abilitazioni non disponibili.');
+  $accountId=(int)$scopes[$selected]['account_id'];
+  $uid=(int)$scopes[$selected]['staff_id'];
+  if(count($scopes)>1){
+   $identityTabs='<nav class=toolbar aria-label="Contesto account">';
+   foreach(['reale'=>'Account reale','prova'=>'Profilo di prova'] as $key=>$label)
+    $identityTabs.=$key===$selected?'<span class=pill aria-current=page>'.h($label).'</span>':
+     a('admin-user',$label,['i'=>$identityId,'contesto'=>$key],'button secondary');
+   $identityTabs.='</nav>';
+  }
+ }
+ $account=$accountId?(one('SELECT * FROM portal_accounts WHERE id=?',[$accountId])??error(404,'Account non trovato.')):null;
+ $u=$uid?one('SELECT * FROM users WHERE id=?',[$uid]):($account?
+  one('SELECT * FROM users WHERE identity_email=? AND test_only=? ORDER BY id LIMIT 1',[$account['identity_email'],(int)flag($account['test_only'])]):null);
+ if($uid&&!$u)error(404,'Utente non trovato.');
+ if(!$account&&$u)$account=one('SELECT * FROM portal_accounts WHERE identity_email=? AND test_only=? ORDER BY id LIMIT 1',
+  [$u['identity_email'],(int)flag($u['test_only'])]);
+ $uid=(int)($u['id']??0);
+ $test=flag($account['test_only']??$u['test_only']??$testAdmin);
+ if($testAdmin&&!$test)error(404,'Utente non trovato.');
+ $params=$identityId?['i'=>$identityId,'contesto'=>$selected]:($account?['a'=>$account['id']]:($uid?['u'=>$uid]:[]));
+ $events=rows('SELECT id,title,test_only FROM events WHERE NOT archived AND (NOT CAST(? AS boolean) OR test_only) ORDER BY start_at DESC',[(int)$test]);
+ $stands=rows('SELECT s.id,s.name,e.title FROM sponsors s JOIN events e ON e.id=s.event_id
+  WHERE NOT e.archived AND (NOT CAST(? AS boolean) OR e.test_only) ORDER BY e.title,s.name',[(int)$test]);
+ $assignedDesk=$uid?array_column(rows('SELECT event_id,pin_hash FROM desks WHERE user_id=?',[$uid]),'pin_hash','event_id'):[];
+ $assignedStand=$uid?array_column(rows('SELECT sponsor_id FROM sponsor_users WHERE user_id=?',[$uid]),'sponsor_id'):[];
+ $assignmentId=id('assegna');
+ $assignment=null;
+ if($assignmentId){
+  $assignment=one('SELECT s.id,s.name,s.event_id FROM sponsors s JOIN events e ON e.id=s.event_id
+   WHERE s.id=? AND NOT e.archived AND (NOT CAST(? AS boolean) OR e.test_only)',[$assignmentId,(int)($test||$testAdmin)]);
+  if(!$assignment||(!$account&&!$u))error(404,'Sponsor non disponibile.');
+  $params['assegna']=$assignmentId;
+  $assignedStand[]=$assignmentId;
+ }
+ if($saving){
+  if($account&&field('action')==='enrol')enrolPortalAccount($account,$params);
+  $email=$u['email']??$account['identity_email']??email();
+  if(!$uid&&!$account){
+   $duplicate=one('SELECT id FROM portal_identities WHERE email=?',[$email]);
+   if($duplicate){
+    if($testAdmin&&!one('SELECT 1 FROM portal_accounts WHERE identity_email=? AND test_only UNION ALL
+     SELECT 1 FROM users WHERE identity_email=? AND test_only LIMIT 1',[$email,$email]))
+     throw new DomainException('Questo indirizzo è già associato a un account.');
+    flash('L’utente esiste già. Puoi assegnargli le abilitazioni da questa scheda.');
+    amvRedirect('admin-user',['i'=>$duplicate['id']]);
+   }
+  }
+  $name=field('fullname',210);$password=inputPassword('password');
+  if($name==='')throw new DomainException('Inserisci il nome della persona.');
+  $hash=$password!==''||!$uid?makePassword('password'):null;
+  $isAdmin=isset($_POST['admin']);$active=isset($_POST['active']);
+  $deskIds=array_map('intval', is_array($_POST['desks']??null)?$_POST['desks']:[]);
+  $standIds=array_map('intval',is_array($_POST['stands']??null)?$_POST['stands']:[]);
+  $pins=is_array($_POST['pins']??null)?$_POST['pins']:[];
+  atomic(function()use(&$uid,$name,$email,$hash,$isAdmin,$active,$events,$stands,$deskIds,$standIds,$pins,$cfg,$test){
+   query('SELECT pg_advisory_xact_lock(68170425)');
+   if($uid){
+    $current=one('SELECT admin,active FROM users WHERE id=? FOR UPDATE',[$uid]);
+    if(!$test&&(!$isAdmin||!$active)&&flag($current['admin'])&&flag($current['active'])&&
+       !one('SELECT id FROM users WHERE admin AND active AND NOT test_only AND id<>? LIMIT 1',[$uid]))
+      throw new DomainException('Mantieni almeno un amministratore attivo.');
+    query('UPDATE users SET name=?,email=?,password_hash=COALESCE(?,password_hash),admin=?,active=?,version=version+1 WHERE id=?',
+      [$name,$email,$hash,(int)$isAdmin,(int)$active,$uid]);
+   }else{
+    $uid=(int)one('INSERT INTO users(name,email,password_hash,admin,active,test_only) VALUES(?,?,?,?,?,?) RETURNING id',
+      [$name,$email,$hash,(int)$isAdmin,(int)$active,(int)$test])['id'];
+   }
+   foreach($events as $e){
+    $id=(int)$e['id'];
+    if(!in_array($id,$deskIds,true)){query('DELETE FROM desks WHERE user_id=? AND event_id=?',[$uid,$id]);continue;}
+    $pin=$pins[$id]??'';
+    if(!is_string($pin)||($pin!==''&&!preg_match('/\A[0-9]{4}\z/',$pin)))throw new DomainException('Il PIN è composto da quattro cifre.');
+    $digest=$pin!==''?hash_hmac('sha256',$id.':'.$pin,$cfg['secret']):null;
+    query('INSERT INTO desks(user_id,event_id,pin_hash) VALUES(?,?,?) ON CONFLICT(user_id,event_id)
+       DO UPDATE SET pin_hash=coalesce(excluded.pin_hash,desks.pin_hash),version=desks.version+1',[$uid,$id,$digest]);
+   }
+   foreach($stands as $s){
+    $id=(int)$s['id'];
+    if(in_array($id,$standIds,true))query('INSERT INTO sponsor_users VALUES(?,?) ON CONFLICT DO NOTHING',[$uid,$id]);
+    else query('DELETE FROM sponsor_users WHERE user_id=? AND sponsor_id=?',[$uid,$id]);
+   }
+   audit('utente salvato');
+  });
+  if($uid===(int)$_SESSION['uid'])$_SESSION['version']=(int)one('SELECT version FROM users WHERE id=?',[$uid])['version'];
+  flash('Utente e assegnazioni salvati.');
+  if($assignment)amvRedirect('admin-sponsors',['e'=>$assignment['event_id'],'s'=>$assignment['id']]);
+  amvRedirect('admin-users');
+ }
+ $body=heading($account?'Gestisci account':($uid?'Modifica utente':'Nuovo utente'),'Amministrazione').
+  '<div class=toolbar>'.($assignment?
+  a('admin-sponsors','Torna allo sponsor',['e'=>$assignment['event_id'],'s'=>$assignment['id']]):
+  a('admin-users','Torna agli utenti')).'</div>'.$identityTabs;
+ if($account&&($account['company']!==''||$account['job']!==''||$account['linkedin']!=='')){
+  $body.='<section class=surface><h2>Profilo</h2>'.
+   ($account['company']!==''?'<p><strong>Azienda, associazione o community</strong><br>'.h($account['company']).'</p>':'').
+   ($account['job']!==''?'<p><strong>Ruolo</strong><br>'.h($account['job']).'</p>':'').
+   ($account['linkedin']!==''?'<p><a href="'.h($account['linkedin']).'" rel="noopener noreferrer" target=_blank>Profilo LinkedIn</a></p>':'').'</section>';
+ }
+ if($account)$body.=portalEnrolmentForm($account,$events,$params);
+ $displayName=$u['name']??trim(($account['first_name']??'').' '.($account['last_name']??''));
+ $body.='<section class=surface>'.($account?'<h2>Ruoli operativi</h2>':'').
+ ($assignment&&!$uid?'<p>Imposta la password operativa per abilitare l’accesso allo sponsor <strong>'.h($assignment['name']).'</strong>.</p>':'').
+ post('admin-user',$params).'<div class=split>'.
+ in('Nome','fullname',$displayName,'text',true,'maxlength=210').
+ in('Email','email',$u['email']??$account['email']??'','email',true,$account||$u?'readonly':'').'</div>'.
+ in($uid?'Nuova password, facoltativa':'Password operativa, almeno 8 caratteri','password','','password',!$uid).
+ check('Account attivo','active',!$u||flag($u['active'])).check('Amministratore della piattaforma','admin',flag($u['admin']??false)).
+ '<div class=split><fieldset><legend>Ruolo desk per evento</legend>';
+ foreach($events as $e){
+  $i=(int)$e['id'];$body.='<label class=toggle><input type=checkbox name="desks[]" value="'.$i.'" '.(array_key_exists($i,$assignedDesk)?'checked':'').'>'.h($e['title']).'</label>';
+  $body.=in(!empty($assignedDesk[$i])?'Cambia PIN, facoltativo':'PIN facoltativo','pins['.$i.']','','password',false,'inputmode=numeric maxlength=4 pattern="[0-9]{4}"');
+ }
+ if(!$events)$body.='<p>Crea un evento per assegnare il desk.</p>';
+ $body.='</fieldset><fieldset><legend>Ruolo sponsor per stand</legend>';
+ foreach($stands as $s){
+  $body.='<label class=toggle><input type=checkbox name="stands[]" value="'.h($s['id']).'" '.(in_array((int)$s['id'],array_map('intval',$assignedStand),true)?'checked':'').'>'.h($s['title'].' — '.$s['name']).'</label>';
+ }
+ if(!$stands)$body.='<p>Crea uno sponsor nell’evento per assegnare lo stand.</p>';
+ page('Utente',$body.'</fieldset></div>'.button('Salva utente').'</form></section>');
+}
+
+function portalEnrolmentForm(array $account,array $events,array $params): string {
+ $enrolled=rows('SELECT e.id,e.title FROM people p JOIN events e ON e.id=p.event_id
+  WHERE p.portal_account_id=? AND p.eligible ORDER BY e.start_at DESC',[$account['id']]);
+ $ids=array_map('intval',array_column($enrolled,'id'));
+ $options='';
+ foreach($events as $event){
+  if(flag($event['test_only'])!==flag($account['test_only'])||in_array((int)$event['id'],$ids,true))continue;
+  $options.='<option value="'.h($event['id']).'">'.h($event['title']).'</option>';
+ }
+ $body='<section class=surface><h2>Partecipazione agli eventi</h2>';
+ if(flag($account['test_only']))$body.='<p class=pill>Account di prova</p>';
+ if($enrolled)$body.='<p>Iscritto a '.h(implode(', ',array_column($enrolled,'title'))).'</p>';
+ if($options){
+  $body.=post('admin-user',$params).'<input type=hidden name=action value=enrol>'.
+   '<label>Evento<select name=event_id required><option value="">Scegli l’evento</option>'.$options.'</select></label>';
+  if($account['first_name']===''||$account['last_name']===''){
+   $body.='<div class=split>'.in('Nome','participant_first',$account['first_name'],'text',true,'maxlength=100').
+    in('Cognome','participant_last',$account['last_name'],'text',true,'maxlength=100').'</div>';
+  }
+  $body.=button('Aggiungi come partecipante').'</form>';
+ }
+ else $body.='<p>'.(flag($account['test_only'])?'Nessun evento di prova disponibile per una nuova iscrizione.':
+  'Nessun evento disponibile per una nuova iscrizione.').'</p>';
+ return $body.'</section>';
+}
+
+function enrolPortalAccount(array $account,array $params): never {
+ $eventId=filter_var(field('event_id'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+ if(!$eventId)throw new DomainException('Scegli un evento.');
+ $first=$account['first_name']!==''?$account['first_name']:field('participant_first',100);
+ $last=$account['last_name']!==''?$account['last_name']:field('participant_last',100);
+ if(!bookEvent($eventId,$account,['first_name'=>$first,'last_name'=>$last,'company'=>$account['company'],'job'=>$account['job']],false))
+  throw new DomainException('I posti disponibili sono riservati alla lista d’attesa.');
+ flash('Iscrizione all’evento salvata.');amvRedirect('admin-user',$params);
+}
+
+function manageUsersList(): void {
+ $scope=(int)flag(me()['test_only']);
+ $users=rows("WITH staff AS (
+  SELECT identity_email,(array_agg(name ORDER BY test_only,id))[1] AS name,
+   bool_or(admin) AS admin,bool_or(active) AS active,
+   bool_or(test_only) AS has_test,bool_or(NOT test_only) AS has_real,
+   bool_or(EXISTS(SELECT 1 FROM desks d WHERE d.user_id=u.id)) AS desk,
+   bool_or(EXISTS(SELECT 1 FROM sponsor_users s WHERE s.user_id=u.id)) AS sponsor
+  FROM users u WHERE NOT CAST(? AS boolean) OR test_only GROUP BY identity_email
+ ), profiles AS (
+  SELECT identity_email,
+   max(nullif(btrim(concat_ws(' ',first_name,last_name)),'')) FILTER (WHERE NOT test_only) AS real_name,
+   max(nullif(btrim(concat_ws(' ',first_name,last_name)),'')) FILTER (WHERE test_only) AS test_name,
+   bool_or(test_only) AS has_test,bool_or(NOT test_only) AS has_real,
+   bool_or(EXISTS(SELECT 1 FROM people p WHERE p.portal_account_id=a.id AND p.registered AND p.eligible)) AS participant
+  FROM portal_accounts a WHERE NOT CAST(? AS boolean) OR test_only GROUP BY identity_email
+ ) SELECT i.id,i.email,coalesce(p.real_name,u.name,p.test_name,i.email) AS name,
+   u.identity_email IS NOT NULL AS staff,p.identity_email IS NOT NULL AS profile,u.admin,u.active,u.desk,u.sponsor,p.participant,
+   coalesce(u.has_test,false) OR coalesce(p.has_test,false) AS has_test,
+   coalesce(u.has_real,false) OR coalesce(p.has_real,false) AS has_real
+  FROM portal_identities i LEFT JOIN staff u ON u.identity_email=i.email LEFT JOIN profiles p ON p.identity_email=i.email
+  WHERE u.identity_email IS NOT NULL OR p.identity_email IS NOT NULL ORDER BY name,i.email",[$scope,$scope]);
+ $body=heading('Utenti e ruoli','Amministrazione').'<div class=toolbar>'.a('admin-user','Aggiungi utente',[],'button').
+  a('admin','Torna agli eventi').'</div><section class=surface><h2>Account</h2><ul class=list>';
+ foreach($users as $user){
+  $roles=implode(' · ',array_keys(array_filter(['Partecipante'=>flag($user['participant']),'Admin'=>flag($user['admin']),
+   'Desk'=>flag($user['desk']),'Sponsor'=>flag($user['sponsor'])])));
+  $state=$roles?: (flag($user['profile'])?'Account portale':'Nessun ruolo');
+  if(flag($user['has_test']))$state.=flag($user['has_real'])?' · Anche di prova':' · Test';
+  if(flag($user['staff'])&&!flag($user['active']))$state.=' · Accesso operativo disattivo';
+  $body.='<li><div><strong>'.h($user['name']).'</strong><small>'.h($user['email']).'</small></div><span class=pill>'.h($state).'</span>'.
+   a('admin-user','Gestisci',['i'=>$user['id']]).'</li>';
+ }
+ $body.='</ul></section><section class=surface><h2>Iscrizioni e presenze per evento</h2>';
+ $events=adminEventOverview();
+ if(!$events)$body.='<p class=muted>Nessun evento da mostrare.</p>';
+ else{
+  $body.='<ul class=list>';
+  foreach($events as $event)$body.='<li><div><strong>'.h($event['title']).'</strong><small>'.
+   h(formatEventTime($event['start_at'])).(flag($event['test_only'])?' · Test':'').'</small></div>'.adminRosterLinks($event).'</li>';
+  $body.='</ul>';
+ }
+ page('Utenti e ruoli',$body.'</section>');
+}
+
+function management(string $r,bool $p): void {
+ admin();$e=id('e');
+ if(str_starts_with($r,'admin-campaign')){campaignAdmin($r,$p);return;}
+ switch($r){
+ case 'admin':
+  $body=heading('Amministrazione').'<div class=toolbar>'.a('admin-event','Nuovo evento',[],'button').'</div><div class=cards>';
+  foreach(adminEventOverview() as $item)
+   $body.='<article class=surface><p class=pill>'.(flag($item['archived'])?'Archiviato':(flag($item['published'])?'Pubblicato':'Bozza')).
+    (flag($item['test_only'])?' · Test':'').'</p><h2>'.h($item['title']).'</h2><p>'.h(formatEventTime($item['start_at']).' · '.$item['venue']).'</p>'.
+    adminRosterLinks($item).a('admin-event','Gestisci evento',['e'=>$item['id']]).'</article>';
+  page('Amministrazione',$body.'</div>');return;
+ case 'admin-users':manageUsersList();return;
+ case 'admin-user':manageUser(id('u'),$p,id('a'),id('i'));return;
+ case 'admin-mail':mailAdminForm($p);return;
+ case 'admin-mail-inbox':if($p)break;mailAdminInbox();return;
+ case 'admin-mail-certificate':if($p)break;downloadMailCertificate();
+ case 'admin-appearance':manageAppearance($p);return;
+ case 'admin-cover':manageCover($e,$p);return;
+ case 'admin-event':eventEditor($e,$p);return;
+ case 'admin-duplicate':
+  if(!$p)break;
+  $copy=atomic(function()use($e){
+   $new=one("INSERT INTO events(title,slug,venue,locality,address,maps_embed,description,description_html,start_at,end_at,capacity,pin_limit,test_only,public_tags,online_url)
+    SELECT title || ' (copia)', ?, venue,locality,address,maps_embed,description,description_html,start_at,end_at,capacity,pin_limit,test_only,public_tags,online_url FROM events WHERE id=? RETURNING id",
+    ['evento-'.bin2hex(random_bytes(6)),$e])??error(404,'Evento non trovato.');
+   audit('evento duplicato',(int)$new['id']);
+   return (int)$new['id'];
+  });
+  flash('Bozza creata. Aggiorna date e collegamenti del nuovo evento.');amvRedirect('admin-event',['e'=>$copy]);
+ case 'admin-archive':
+  if(!$p)break;
+  query('UPDATE events SET archived=?,desk_open=false,pin_epoch=pin_epoch+1 WHERE id=?',[(int)(field('archived')==='1'),$e]);
+  flash('Stato dell’evento aggiornato.');amvRedirect('admin-event',['e'=>$e]);
+ case 'admin-delete':
+  if(!$p||!isset($_POST['confirm']))break;
+  atomic(function()use($e){
+   if(query('DELETE FROM events WHERE id=? AND archived',[$e])->rowCount()!==1)throw new DomainException('Archivia l’evento prima di eliminarlo.');
+   audit('evento eliminato',$e);
+  });
+  if(is_file(coverPath($e)))unlink(coverPath($e));
+  flash('Evento eliminato.');amvRedirect('admin');
+ case 'admin-sponsors':manageSponsors($e,$p);return;
+ case 'admin-sponsor-edit':editSponsor($e,$p);return;
+ case 'admin-sponsor-logo':if($p)break;adminScopedEvent($e);outputSponsorLogo($e,id('s'));
+ case 'admin-sponsor-log':if($p)break;sponsorDownloadLog($e);return;
+ case 'admin-event-preview':if($p)break;publicEventPage(adminScopedEvent($e),true);return;
+ case 'admin-event-waitlist':adminWaitlist($e,$p);return;
+ case 'admin-ticket-resend':if(!$p)break;adminTicketResend($e);
+ case 'admin-registrations':
+ case 'admin-participants':
+ case 'admin-registrations-csv':
+ case 'admin-attendance':
+  if($p||!$e)break;
+  adminEventRoster($e,in_array($r,['admin-participants','admin-attendance'],true),in_array($r,['admin-registrations-csv','admin-attendance'],true));
+  return;
+ case 'admin-social-preview':if($p)break;serveEventSocialImage($e,true);
+ case 'admin-event-report':if($p)break;adminEventReport($e);return;
+ case 'admin-cover-preview':if($p)break;serveEventCover(adminScopedEvent($e));
+ case 'admin-agenda':agendaAdmin($e,$p);return;
+ }
+ error(405,'Operazione non disponibile.');
+}

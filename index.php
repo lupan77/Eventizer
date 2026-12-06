@@ -1,0 +1,98 @@
+<?php
+declare(strict_types=1);
+define('AMV',true);
+require __DIR__.'/app/base.php';
+require __DIR__.'/app/routes.php';
+require __DIR__.'/app/navigation.php';
+require __DIR__.'/app/seo.php';
+require __DIR__.'/app/install.php';
+require __DIR__.'/app/access.php';
+require __DIR__.'/app/manage.php';
+require __DIR__.'/app/admin-roster.php';
+require __DIR__.'/app/desk.php';
+require __DIR__.'/app/desk-scan.php';
+require __DIR__.'/app/event-operations.php';
+require __DIR__.'/app/event-engagement.php';
+require __DIR__.'/app/pwa.php';
+require __DIR__.'/app/sponsor.php';
+require __DIR__.'/app/public.php';
+require __DIR__.'/app/events.php';
+require __DIR__.'/app/agenda.php';
+require __DIR__.'/app/covers.php';
+require __DIR__.'/app/brand-images.php';
+require __DIR__.'/app/event-services.php';
+require __DIR__.'/app/appearance.php';
+require __DIR__.'/app/mail-transport.php';
+require __DIR__.'/app/mail-queue.php';
+require __DIR__.'/app/account-schema.php';
+require __DIR__.'/app/event-schema.php';
+require __DIR__.'/app/mail-admin.php';
+require __DIR__.'/app/campaign-content.php';
+require __DIR__.'/app/campaign-queue.php';
+require __DIR__.'/app/campaign-admin.php';
+require __DIR__.'/app/participants.php';
+require __DIR__.'/app/participant-profile.php';
+require __DIR__.'/app/participant-booking.php';
+
+$https=!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS']!=='off';
+if(!$https && !(PHP_SAPI==='cli-server' && in_array($_SERVER['REMOTE_ADDR']??'', ['127.0.0.1','::1'],true))){
+ http_response_code(403);exit('Apri il portale in HTTPS.');
+}
+ini_set('display_errors','0');
+ini_set('session.use_strict_mode','1');
+[$route,$routeParams]=requestRoute();
+if(in_array($route,['app-manifest','app-icon'],true))serveAppAsset($route);
+$area=routeArea($route);
+$cfg=is_file(STATE)?require STATE:null;
+if(!($cfg['complete']??false))$area='setup';
+session_name('amv_portale');
+session_set_cookie_params(['secure'=>$https,'httponly'=>true,'samesite'=>'Lax','path'=>portalBase().'/']);
+session_start();
+header('Cache-Control: no-store');
+header('Referrer-Policy: no-referrer');
+header('X-Content-Type-Options: nosniff');
+header("Content-Security-Policy: default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data:; object-src 'none'");
+$isPost=$_SERVER['REQUEST_METHOD']==='POST';
+try{
+ if(!in_array($_SERVER['REQUEST_METHOD'],['GET','POST'],true))error(405,'Metodo non supportato.');
+ $csrf=$_SESSION[csrfSessionKey()]??null;
+ if($isPost && (!is_string($_POST['csrf']??null) || !is_string($csrf) || !hash_equals($csrf,$_POST['csrf'])))
+  error(400,'Modulo scaduto. Ricarica la pagina.');
+ if(!($cfg['complete']??false))initialize();
+ if($route==='setup')amvRedirect('admin-login');
+ $db=db($cfg);$db->exec('SET search_path TO amv_web, pg_catalog');
+ ensureAccountSchema();
+ ensureEventSchema();
+ bindRoute($routeParams);
+ if(!isPublicProduction()||!in_array($route,['home','catalog','event','cover','social-image','site-logo','robots','sitemap'],true))
+  header('X-Robots-Tag: noindex, nofollow');
+ if($route==='logout' && $isPost){
+  $where=$_GET['area']??'';
+  clearStaffSession();
+  clearParticipantSession();
+  session_regenerate_id(true);
+  if($where==='desk'&&id('e'))amvRedirect('desk',['e'=>id('e')]);
+  if($where==='sponsor'&&id('e'))amvRedirect('sponsor-event',['e'=>id('e')]);
+  amvRedirect($where==='admin'?'admin-login':'login');
+ }
+ if($route==='admin-login'||$route==='login'||$route==='desk-account'){
+  staffLogin($route,$isPost,$route==='desk-account'?id('e'):0);
+  exit;
+ }
+ if($route==='areas'&&!$isPost){staffAreas();exit;}
+ if($area==='admin'){management($route,$isPost);exit;}
+ if($area==='desk'){
+  if($route==='desk'&&(!$isPost&&!me()))$route='desk-login';
+  if($route==='desk-pin')$route='desk-login';
+  reception($route,$isPost);exit;
+ }
+ if($route==='sponsor-index'||$route==='sponsor-event'){sponsorArea($route,$isPost);exit;}
+ if(str_starts_with($route,'stand')){stand($route,$isPost);exit;}
+ if(str_starts_with($route,'participant-')){participantPortal($route,$isPost);exit;}
+ if(!$isPost){catalog($route);exit;}
+ error(405,'Operazione non disponibile.');
+}catch(DomainException $ex){error(400,$ex->getMessage());}
+catch(PDOException $ex){
+ error_log('AMV SQLSTATE '.$ex->getCode());
+ error($ex->getCode()==='23505'?409:503,$ex->getCode()==='23505'?'Questo valore è già utilizzato.':'Operazione non confermata. Riapri la pagina e verifica lo stato.');
+}catch(Throwable $ex){error_log('AMV '.$ex::class.' '.$ex->getFile().':'.$ex->getLine());error(500,'Operazione non confermata.');}

@@ -1,0 +1,109 @@
+<?php
+declare(strict_types=1);
+defined('AMV') || exit;
+
+function rosterPersonKey(): string {
+ return "coalesce('email:'||a.identity_email,'email:'||nullif(lower(btrim(p.email)),''),'persona:'||p.id)";
+}
+
+function adminEventOverview(?int $eventId=null): array {
+ $identity=rosterPersonKey();
+ return rows("SELECT e.id,e.title,e.start_at,e.venue,e.published,e.archived,e.test_only,
+  count(DISTINCT $identity) FILTER (WHERE p.eligible AND p.registered) AS registrations,
+  count(DISTINCT $identity) FILTER (WHERE p.checked_in IS NOT NULL) AS arrivals
+  FROM events e LEFT JOIN people p ON p.event_id=e.id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
+  WHERE (NOT CAST(? AS boolean) OR e.test_only)".($eventId?' AND e.id=?':'').'
+  GROUP BY e.id ORDER BY e.archived,e.start_at DESC,e.id',
+  $eventId?[(int)flag(me()['test_only']),$eventId]:[(int)flag(me()['test_only'])]);
+}
+
+function adminRosterLinks(array $item): string {
+ $params=['e'=>$item['id']];
+ $registered=(int)$item['registrations'];
+ $present=(int)$item['arrivals'];
+ return '<div class=roster-links>'.
+  a('admin-registrations',$registered.($registered===1?' iscritto':' iscritti'),$params,'button secondary').
+  a('admin-participants',$present.($present===1?' presente':' presenti'),$params,'button secondary').'</div>';
+}
+
+function adminEventRoster(int $id,bool $present,bool $export): void {
+ $event=adminEventOverview($id)[0]??error(404,'Evento non disponibile.');
+ $params=['e'=>$id];
+ $list=$present?'admin-participants':'admin-registrations';
+ $other=$present?'admin-registrations':'admin-participants';
+ $title=$present?'Partecipanti presenti':'Iscritti';
+ $csvRoute=$present?'admin-attendance':'admin-registrations-csv';
+ $total=(int)$event[$present?'arrivals':'registrations'];
+ $pages=max(1,(int)ceil($total/50));
+ $page=min(id('pagina')?:1,$pages);
+ $identity=rosterPersonKey();
+ $where=$present?'p.checked_in IS NOT NULL':'p.eligible AND p.registered';
+ $preference=$present?'p.checked_in DESC NULLS LAST,(p.portal_account_id IS NOT NULL) DESC':
+  '(a.test_only=e.test_only) DESC NULLS LAST,(a.email=a.identity_email) DESC NULLS LAST';
+ $sql="SELECT first_name,last_name,email,company,job,linkedin,event_name,id FROM (
+  SELECT DISTINCT ON ($identity) p.first_name,p.last_name,coalesce(a.identity_email,lower(btrim(p.email))) AS email,
+   p.company,p.job,coalesce(a.linkedin,legacy.linkedin,'') AS linkedin,e.title AS event_name,p.id
+  FROM people p JOIN events e ON e.id=p.event_id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
+  LEFT JOIN LATERAL (
+   SELECT linkedin FROM portal_accounts
+   WHERE a.id IS NULL AND identity_email=lower(btrim(p.email)) AND test_only=e.test_only ORDER BY id LIMIT 1
+  ) legacy ON true
+  WHERE p.event_id=? AND $where
+  ORDER BY $identity,$preference,p.id
+ ) roster ORDER BY lower(last_name),lower(first_name),id";
+ if($export){
+  audit($present?'export presenze':'export iscritti',$id);
+  csv(($present?'presenti':'iscritti').'.csv',['Nome','Cognome','Email','Azienda','Ruolo','URL LinkedIn','Nome evento'],
+   query('SELECT first_name,last_name,email,company,job,linkedin,event_name FROM ('.$sql.') exported
+    ORDER BY lower(last_name),lower(first_name),id',[$id]));
+ }
+ $people=rows($sql.' LIMIT 50 OFFSET ?',[$id,($page-1)*50]);
+ $delivery=[];
+ if(!$present&&$people){
+  ensureMailQueue();
+  $ids=array_column($people,'id');
+  $marks=implode(',',array_fill(0,count($ids),'?'));
+  $delivery=array_column(rows("SELECT t.person_id,m.state FROM ticket_resends t JOIN mail_outbox m ON m.id=t.outbox_id
+   WHERE t.person_id IN ($marks)",$ids),'state','person_id');
+ }
+ $body=heading($title,$event['title']).'<div class=toolbar>'.
+  a('admin','Torna agli eventi').a('admin-users','Utenti e ruoli').
+  a($other,$present?'Vedi iscritti':'Vedi presenti',$params).
+  a($csvRoute,'Esporta CSV',$params,'button').'</div>'.
+  '<section class=surface><div class=section-head><h2>'.h($title).' <span class=pill>'.h($total).'</span></h2></div>'.
+  '<p class=muted>'.($present?'Presenze registrate al check-in.':'Iscrizioni attive all’evento.').'</p>';
+ if(!$people){
+  page($title,$body.'<p>Nessun nominativo da mostrare.</p></section>');
+  return;
+ }
+ $body.='<div class=roster-scroll><table class=roster-table role=table><thead role=rowgroup><tr role=row>'.
+  '<th scope=col>Nome e cognome</th><th scope=col>Email</th><th scope=col>Azienda</th><th scope=col>Ruolo</th><th scope=col>LinkedIn</th>'.
+  ($present?'':'<th scope=col>Biglietto</th>').'</tr></thead><tbody role=rowgroup>';
+ foreach($people as $person){
+  $linkedin=$person['linkedin']!==''?
+   '<a href="'.h($person['linkedin']).'" rel="noopener noreferrer" target=_blank>Apri profilo</a>':'—';
+  $body.='<tr role=row><th scope=row role=rowheader>'.h(trim($person['first_name'].' '.$person['last_name'])).'</th>'.
+   '<td role=cell data-column=Email>'.h($person['email']?:'—').'</td>'.
+   '<td role=cell data-column=Azienda>'.h($person['company']?:'—').'</td>'.
+   '<td role=cell data-column=Ruolo>'.h($person['job']?:'—').'</td>'.
+   '<td role=cell data-column=LinkedIn>'.$linkedin.'</td>';
+  if(!$present){
+   $body.='<td role=cell data-column=Biglietto>';
+   if(filter_var($person['email'],FILTER_VALIDATE_EMAIL)){
+    $state=$delivery[$person['id']]??null;
+    $body.=($state?'<small>'.h(mailStateLabel($state)).'</small>':'').
+     post('admin-ticket-resend',$params+['person'=>$person['id'],'pagina'=>$page]).button('Reinvia biglietto','secondary').'</form>';
+   }else $body.='—';
+   $body.='</td>';
+  }
+  $body.='</tr>';
+ }
+ $body.='</tbody></table></div>';
+ if($pages>1){
+  $body.='<nav class=pagination aria-label="Pagine elenco">'.
+   ($page>1?a($list,'Precedente',$params+['pagina'=>$page-1],'button secondary'):'<span></span>').
+   '<span>Pagina '.h($page).' di '.h($pages).'</span>'.
+   ($page<$pages?a($list,'Successiva',$params+['pagina'=>$page+1],'button secondary'):'<span></span>').'</nav>';
+ }
+ page($title,$body.'</section>');
+}

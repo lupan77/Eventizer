@@ -1,0 +1,329 @@
+const siteSearch=document.querySelector("#site-search");
+if(siteSearch){
+    const form=siteSearch.form;
+    const preview=form.querySelector(".search-preview");
+    const list=form.querySelector("#site-search-results");
+    const status=form.querySelector("#site-search-status");
+    let timer,controller,active=-1;
+
+    siteSearch.setAttribute("role","combobox");
+    siteSearch.setAttribute("aria-autocomplete","list");
+    siteSearch.setAttribute("aria-controls",list.id);
+    siteSearch.setAttribute("aria-expanded","false");
+
+    function select(index){
+        if(active>=0)list.children[active]?.setAttribute("aria-selected","false");
+        active=index;
+        if(active<0){
+            siteSearch.removeAttribute("aria-activedescendant");
+            return;
+        }
+        const item=list.children[active];
+        item.setAttribute("aria-selected","true");
+        siteSearch.setAttribute("aria-activedescendant",item.id);
+        item.scrollIntoView({block:"nearest"});
+    }
+    function close(){
+        clearTimeout(timer);
+        controller?.abort();
+        preview.hidden=true;
+        siteSearch.setAttribute("aria-expanded","false");
+        select(-1);
+        list.replaceChildren();
+        status.textContent="";
+    }
+    async function suggest(term){
+        const current=new AbortController();
+        controller=current;
+        const endpoint=new URL(form.action);
+        endpoint.searchParams.set("q",term);
+        endpoint.searchParams.set("format","suggestions");
+        try{
+            const response=await fetch(endpoint,{signal:current.signal,cache:"no-store"});
+            if(!response.ok)throw Error();
+            const events=await response.json();
+            if(current.signal.aborted||document.activeElement!==siteSearch)return;
+            for(const [index,event] of events.entries()){
+                const item=document.createElement("li");
+                item.id="event-suggestion-"+index;
+                item.setAttribute("role","option");
+                item.setAttribute("aria-selected","false");
+                const link=document.createElement("a");
+                link.href=event.url;
+                link.tabIndex=-1;
+                const name=document.createElement("strong");
+                name.textContent=event.title;
+                const details=document.createElement("small");
+                details.textContent=[event.date,event.venue,event.closed?"Concluso":""].filter(Boolean).join(" · ");
+                link.append(name,details);
+                item.append(link);
+                list.append(item);
+            }
+            status.textContent=events.length===0?"Nessun evento trovato":events.length===1?"1 evento trovato":events.length+" eventi trovati";
+            status.classList.toggle("sr-only",events.length>0);
+            preview.hidden=false;
+            siteSearch.setAttribute("aria-expanded","true");
+        }catch{
+            if(!current.signal.aborted)close();
+        }
+    }
+    function schedule(){
+        close();
+        const value=siteSearch.value.trim();
+        if(value.length>=2)timer=setTimeout(()=>suggest(value),160);
+    }
+    siteSearch.addEventListener("input",schedule);
+    siteSearch.addEventListener("focus",schedule);
+    siteSearch.addEventListener("keydown",event=>{
+        if(event.key==="Escape"&&!preview.hidden){
+            event.preventDefault();
+            close();
+        }
+        const count=list.children.length;
+        if(!count||preview.hidden)return;
+        if(event.key==="ArrowDown"||event.key==="ArrowUp"){
+            event.preventDefault();
+            const step=event.key==="ArrowDown"?1:-1;
+            select(active<0?(step===1?0:count-1):(active+step+count)%count);
+        }else if(event.key==="Enter"&&active>=0){
+            event.preventDefault();
+            location.assign(list.children[active].firstElementChild.href);
+        }
+    });
+    form.addEventListener("focusout",event=>{
+        if(!form.contains(event.relatedTarget))close();
+    });
+}
+
+const search=document.querySelector("#desk-search");
+if(search){
+    let timer,controller;
+    const url=()=>new URL(search.action+"?"+new URLSearchParams(new FormData(search)),location.href);
+    const refresh=async requested=>{
+        controller?.abort();
+        const current=new AbortController();controller=current;
+        const endpoint=new URL(requested);endpoint.searchParams.set("partial","1");
+        const status=document.querySelector("#search-status");
+        try{
+            const response=await fetch(endpoint,{signal:current.signal,cache:"no-store"});
+            if(!response.ok||response.redirected)throw Error();
+            const fragment=new DOMParser().parseFromString(await response.text(),"text/html").querySelector("#desk-results");
+            if(current.signal.aborted)return;
+            if(!fragment)throw Error();
+            document.querySelector("#desk-results").replaceWith(fragment);
+            history.replaceState(null,"",requested);
+            status.textContent="";
+        }catch{if(!current.signal.aborted)status.textContent="Aggiornamento non riuscito. Premi Cerca per riprovare.";}
+    };
+    search.elements.q.addEventListener("input",()=>{clearTimeout(timer);controller?.abort();timer=setTimeout(()=>refresh(url()),200);});
+    search.elements.size.addEventListener("change",()=>{clearTimeout(timer);refresh(url());});
+    document.addEventListener("click",event=>{
+        const link=event.target.closest(".pagination a");
+        if(!link||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+        event.preventDefault();clearTimeout(timer);refresh(new URL(link.href));
+    });
+}
+
+const installer = document.querySelector("[data-install-app]");
+if (installer) {
+    const invitation = document.querySelector("[data-install-invitation]");
+    const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+    const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+        window.matchMedia("(max-width: 760px) and (pointer: coarse)").matches;
+    const storageKey = "eventizer.install-invite:" + document.querySelector('link[rel="manifest"]').getAttribute("href");
+    let installPrompt, prompting = false;
+    let dismissed = false;
+    try {
+        dismissed = localStorage.getItem(storageKey) === "dismissed";
+    } catch {}
+    function dismissInvitation() {
+        if (invitation) invitation.hidden = true;
+        try {
+            localStorage.setItem(storageKey, "dismissed");
+        } catch {}
+    }
+    function showInstructions() {
+        const instructions = invitation.querySelector("#install-instructions");
+        instructions.hidden = false;
+        invitation.querySelector("[data-install-start]").setAttribute("aria-expanded", "true");
+    }
+    async function promptToInstall(fallback) {
+        const prompt = installPrompt;
+        installPrompt = null;
+        prompting = true;
+        try {
+            await prompt.prompt();
+            const choice = await prompt.userChoice;
+            if (choice.outcome === "accepted") dismissInvitation();
+        } catch {
+            fallback();
+        } finally {
+            prompting = false;
+        }
+    }
+    if (standalone) {
+        installer.hidden = true;
+    } else {
+        if (invitation && mobile && !dismissed) invitation.hidden = false;
+        window.addEventListener("beforeinstallprompt", event => {
+            event.preventDefault();
+            installPrompt = event;
+        });
+        installer.querySelector("summary").addEventListener("click", event => {
+            if (prompting) {
+                event.preventDefault();
+            } else if (installPrompt) {
+                event.preventDefault();
+                promptToInstall(() => { installer.open = true; });
+            }
+        });
+        invitation?.querySelector("[data-install-start]").addEventListener("click", () => {
+            if (prompting) return;
+            if (installPrompt) promptToInstall(showInstructions);
+            else showInstructions();
+        });
+        invitation?.querySelector("[data-install-dismiss]").addEventListener("click", dismissInvitation);
+        window.addEventListener("appinstalled", () => {
+            dismissInvitation();
+            installer.hidden = true;
+        });
+    }
+}
+
+const appIconForm = document.querySelector("[data-app-icon-form]");
+if (appIconForm) {
+    const input = appIconForm.elements.app_icon;
+    const status = appIconForm.querySelector("[data-app-icon-status]");
+    let variants, preparing = false;
+    appIconForm.addEventListener("formdata", event => {
+        for (const [size, blob] of variants || []) {
+            event.formData.set("app_icon_" + size, blob, "eventizer-" + size + ".png");
+        }
+    });
+    input.addEventListener("change", () => {
+        variants = null;
+        status.hidden = true;
+    });
+    appIconForm.addEventListener("submit", async event => {
+        if (variants) return;
+        event.preventDefault();
+        if (preparing) return;
+        const file = input.files[0];
+        if (!file) return;
+        const button = event.submitter;
+        preparing = true;
+        if (button) button.disabled = true;
+        status.hidden = false;
+        status.textContent = "Preparazione dell’icona in corso…";
+        try {
+            if (file.size > 2000000) throw new Error();
+            const source = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+            const image = new Image();
+            image.src = source;
+            await image.decode();
+            if (image.naturalWidth !== 512 || image.naturalHeight !== 512) throw new Error();
+            const resized = await Promise.all([192, 180].map(async size => {
+                const canvas = document.createElement("canvas");
+                canvas.width = canvas.height = size;
+                canvas.getContext("2d").drawImage(image, 0, 0, size, size);
+                const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+                if (!blob) throw new Error();
+                return [size, blob];
+            }));
+            if (input.files[0] !== file) return;
+            variants = resized;
+        } catch {
+            if (input.files[0] === file) status.textContent = "Scegli un PNG quadrato da 512 × 512 pixel, fino a 2 MB.";
+        } finally {
+            preparing = false;
+            if (button) button.disabled = false;
+        }
+        if (variants) appIconForm.requestSubmit(button ?? undefined);
+    });
+}
+
+const shareEvent = document.querySelector("[data-share-event]");
+if (shareEvent) {
+    const {shareUrl, shareTitle, shareImage} = shareEvent.dataset;
+    const status = shareEvent.querySelector("[data-share-status]");
+    const copy = shareEvent.querySelector("[data-copy-event]");
+    const instagram = shareEvent.querySelector("[data-instagram]");
+    const imageButton = shareEvent.querySelector("[data-share-image-button]");
+    const inform = message => {
+        status.textContent = message;
+        status.hidden = false;
+    };
+    if (navigator.clipboard?.writeText) {
+        copy.hidden = false;
+        copy.addEventListener("click", async () => {
+            try {
+                await navigator.clipboard.writeText(shareUrl);
+                inform("Link copiato.");
+            } catch {
+                instagram.open = true;
+                instagram.querySelector("input").select();
+                inform("Seleziona e copia il link dell’evento.");
+            }
+        });
+    }
+    if (navigator.share && navigator.canShare) {
+        let fetched = false;
+        instagram.addEventListener("toggle", async () => {
+            if (!instagram.open || fetched) return;
+            fetched = true;
+            try {
+                const response = await fetch(shareImage);
+                if (!response.ok) return;
+                const blob = await response.blob();
+                const extension = {"image/png":"png", "image/jpeg":"jpg", "image/webp":"webp"}[blob.type];
+                if (!extension) return;
+                const file = new File([blob], "evento." + extension, {type: blob.type});
+                const image = {files:[file]};
+                if (!navigator.canShare(image)) return;
+                imageButton.hidden = false;
+                imageButton.addEventListener("click", async () => {
+                    try {
+                        await navigator.share({...image, title:shareTitle, text:shareUrl});
+                    } catch (error) {
+                        if (error.name !== "AbortError") inform("Scarica l’immagine e aprila in Instagram.");
+                    }
+                });
+            } catch {
+                fetched = false;
+            }
+        });
+    }
+}
+
+const deskMetrics = document.querySelector("[data-desk-live]");
+if (deskMetrics) {
+    const metrics = [...deskMetrics.querySelectorAll("[data-metric]")];
+    const errorMessage = document.querySelector("[data-desk-live-error]");
+    let loading = false;
+    async function refreshDesk() {
+        if (document.hidden || loading) return;
+        loading = true;
+        try {
+            const response = await fetch(deskMetrics.dataset.deskLive, {
+                headers: {Accept:"application/json"},
+                signal: AbortSignal.timeout(10000)
+            });
+            if (!response.ok) throw new Error();
+            const snapshot = await response.json();
+            if (metrics.some(node => !Number.isInteger(snapshot[node.dataset.metric]))) throw new Error();
+            metrics.forEach(node => { node.textContent = snapshot[node.dataset.metric]; });
+            errorMessage.hidden = true;
+        } catch {
+            errorMessage.hidden = false;
+        } finally {
+            loading = false;
+        }
+    }
+    setInterval(refreshDesk, 15000);
+    document.addEventListener("visibilitychange", refreshDesk);
+}

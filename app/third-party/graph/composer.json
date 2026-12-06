@@ -1,0 +1,1 @@
+{"require":{"phpseclib/phpseclib":"^3.0"},"config":{"platform":{"php":"8.3.0"},"allow-plugins":false}}

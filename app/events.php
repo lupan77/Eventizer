@@ -1,0 +1,428 @@
+<?php
+declare(strict_types=1);
+defined('AMV') || exit;
+
+function eventLocation(array $event): string {
+ return ($event['locality']??'')!==''?$event['locality']:($event['venue']?:(($event['online_url']??'')!==''?'Online':''));
+}
+
+function eventAddress(array $event): string {
+ return implode(', ',array_unique(array_filter([$event['address']??'',eventLocation($event)],fn($value)=>$value!=='')));
+}
+
+function eventDescription(array $event): string {
+ return $event['description_html']??nl2br(h($event['description']),false);
+}
+
+function mapsEmbedInput(string $input): string {
+ if($input==='')return '';
+ if(str_starts_with($input,'<')){
+  $document=new DOMDocument();
+  $document->loadHTML($input,LIBXML_NONET|LIBXML_NOERROR|LIBXML_NOWARNING);
+  $input=$document->getElementsByTagName('iframe')->item(0)?->getAttribute('src')??'';
+ }
+ $parts=parse_url($input);
+ if(!campaignHttps($input)||($parts['host']??'')!=='www.google.com'||($parts['path']??'')!=='/maps/embed'||
+  isset($parts['port'])||isset($parts['fragment'])||!str_starts_with($parts['query']??'','pb='))
+  throw new DomainException('Incolla il link di incorporamento di Google Maps oppure il codice ottenuto con Copia HTML.');
+ return $input;
+}
+
+function eventMap(array $event): string {
+ if($event['locality']===''&&$event['venue']===''&&$event['address']===''&&$event['maps_embed']==='')return '';
+ $query=eventAddress($event);
+ if($query==='')return '';
+ $target='https://www.google.com/maps/search/?api=1&query='.rawurlencode($query);
+ $html='<section id=luogo class="surface event-location"><div><h2>Dove si svolge</h2>';
+ if($event['venue']!==''&&$event['venue']!==eventLocation($event))
+  $html.='<p><strong>'.h($event['venue']).'</strong></p>';
+ $html.='<address>'.h($query).'</address><p><a href="'.h($target).'" target=_blank rel=noopener>Apri in Google Maps</a></p></div>';
+ if($event['address']!==''||$event['maps_embed']!==''){
+  $embed=$event['maps_embed']?:'https://www.google.com/maps?q='.rawurlencode($query).'&output=embed';
+  header("Content-Security-Policy: default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data:; object-src 'none'; frame-src https://www.google.com");
+  $html.='<iframe title="Mappa della sede dell’evento" src="'.h($embed).'" loading=lazy referrerpolicy=no-referrer width=840 height=340></iframe>';
+ }
+ return $html.'</section>';
+}
+
+function dateEventInput(string $value): string {
+ $date=DateTimeImmutable::createFromFormat('!Y-m-d\TH:i',$value,new DateTimeZone('Europe/Rome'));
+ if(!$date||$date->format('Y-m-d\TH:i')!==$value)throw new DomainException('Controlla data e ora dell’evento.');
+ return $date->format(DATE_ATOM);
+}
+
+function sessionizeEndpointId(string $value): string {
+ if($value===''||preg_match('/\A[a-z0-9]{1,40}\z/i',$value))return $value;
+ if(preg_match('~\Ahttps://sessionize\.com/api/v2/([a-z0-9]{1,40})/view/All/?\z~i',$value,$match))return $match[1];
+ throw new DomainException('Usa l’ID oppure l’URL della vista JSON All data di Sessionize.');
+}
+
+function eventEditor(int $id,bool $saving): void {
+ ensureFeaturedColumn();
+ $event=$id?adminScopedEvent($id):[];
+ if($saving)saveEventEditor($id);
+ $GLOBALS['event_assets']=true;
+ $body=heading($id?$event['title']:'Nuovo evento','Amministrazione').'<div class="toolbar event-editor-toolbar">'.a('admin','Torna agli eventi');
+ if($id)$body.=a('admin-event-preview','Anteprima pubblica',['e'=>$id],'button secondary');
+ if($id&&publicEventVisible($event))$body.=a('event','Apri pagina pubblica',['e'=>$id]);
+ if($id&&!flag($event['archived']))$body.=a('admin-sponsors','Sponsor',['e'=>$id]).
+  a('admin-agenda','Agenda Sessionize',['e'=>$id]).
+  (flag($event['desk_open'])?a('desk','Apri desk',['e'=>$id]):'').(flag($event['sponsors_open'])?a('sponsor-event','Link sponsor',['e'=>$id]):'');
+ $body.='</div>';
+ if($id){
+  $overview=adminEventOverview($id)[0]??null;
+  $body.=eventPublicationChecklist($event);
+  if($overview)$body.='<section class="surface event-maintenance"><h2>Iscrizioni e presenze</h2>'.
+   adminRosterLinks($overview).'<div class=row>'.a('admin-event-report','Report evento',['e'=>$id],'button secondary').
+   a('admin-event-waitlist','Gestisci lista d’attesa',['e'=>$id],'button secondary').'</div></section>';
+ }
+ if(!$id||!flag($event['archived'])){
+  $date=fn($v)=>$v?(new DateTimeImmutable($v))->setTimezone(new DateTimeZone('Europe/Rome'))->format('Y-m-d\TH:i'):'';
+  $body.='<form class="event-editor" method=post enctype="multipart/form-data" action="'.h(url('admin-event',$id?['e'=>$id]:[])).'">'.csrf().
+   '<section class=surface><h2>Informazioni</h2><div class=split>'.
+   in('Nome evento','title',$event['title']??'','text',true,'maxlength=160').
+   in('Nome univoco nell’URL','slug',$event['slug']??'','text',true,'maxlength=90 pattern="[a-z0-9]+(-[a-z0-9]+)*" autocomplete=off').
+   '</div><p class=muted>'.h(PRODUCT_URL).'/eventi/<span data-slug-preview>'.h($event['slug']??'nome-evento').'</span></p>'.
+   eventRichEditor($event).'</section><section class=surface><h2>SEO e tag</h2><div class=split>'.
+   in('Titolo SEO (facoltativo)','seo_title',$event['seo_title']??'','text',false,'maxlength=180').
+   in('Descrizione SEO (facoltativa)','seo_description',$event['seo_description']??'','text',false,'maxlength=450').
+   '</div><label>Tag dell’evento, uno per riga<textarea name=public_tags rows=3 maxlength=1800>'.
+   h($event['public_tags']??'').'</textarea></label><div class=event-social-editor><h3>Immagine social</h3>';
+  $social=$id?eventSocialImage($id):null;
+  if($social)$body.='<img class=event-cover-preview src="'.h(url('admin-social-preview',['e'=>$id])).'" alt="Anteprima social attuale">'.
+   check('Rimuovi l’immagine social','remove_social_image');
+  $body.='<label>Immagine per le condivisioni<input type=file name=social_image accept="image/jpeg,image/png,image/webp"></label>'.
+   '<p class=muted>JPG, PNG o WebP fino a 4 MB. Formato consigliato 1200 × 630 pixel. Se omessa, viene usata l’immagine di intestazione o quella del portale.</p>'.
+   in('Testo alternativo dell’immagine social','social_alt',$social['alt']??'','text',false,'maxlength=180').
+   '</div></section><section class=surface><h2>Immagine di intestazione</h2>';
+  if($id&&eventHasCover($event)){
+   $body.='<img class=event-cover-preview src="'.h(url('admin-cover-preview',['e'=>$id])).'" alt="Intestazione attuale">'.
+    check('Rimuovi l’immagine attuale','remove_cover');
+  }
+  $body.='<label>Immagine orizzontale<input type=file name=cover accept="image/jpeg,image/png,image/webp"></label>'.
+   '<p class=muted>JPG, PNG o WebP fino a 4 MB.</p></section>'.
+   '<section class=surface><h2>Luogo e date</h2><div class=split>'.
+   in('Località per eventi in presenza','locality',$event['locality']??'','text',false,'maxlength=120 placeholder=Treviso').
+   in('Nome della sede (facoltativo)','venue',$event['venue']??'','text',false,'maxlength=180').'</div>'.
+   in('Indirizzo','address',$event['address']??'','text',false,'maxlength=220 autocomplete=street-address').
+   in('Link pubblico per partecipare online (facoltativo)','online_url',$event['online_url']??'','url',false,'maxlength=1500').
+   '<label>Link di incorporamento Google Maps (facoltativo)<textarea name=maps_embed rows=2 maxlength=4000>'.h($event['maps_embed']??'').'</textarea></label>'.
+   '<p class=muted>Lascia il campo vuoto per ricavare la mappa dall’indirizzo. Per scegliere un punto preciso incolla l’URL o il codice da Condividi → Incorpora una mappa.</p><div class=split>'.
+   in('Inizio, ora italiana','start',$date($event['start_at']??null),'datetime-local').
+   in('Fine, ora italiana','end',$date($event['end_at']??null),'datetime-local').'</div></section>'.
+   '<section class=surface><h2>Agenda Sessionize</h2>'.
+   in('ID o URL della vista JSON All data','sessionize',$event['sessionize_id']??'','text',false,'maxlength=120').
+   ($id&&!empty($event['sessionize_id'])?'<p>'.a('admin-agenda','Apri anteprima e sincronizzazione',['e'=>$id]).'</p>':'').'</section>'.
+   '<section class=surface><h2>Pubblicazione e operatività</h2><div class=split>'.
+   in('Apertura iscrizioni, ora italiana','registrations_open',$date($event['registrations_open_at']??null),'datetime-local',false).
+   in('Chiusura iscrizioni, ora italiana','registrations_close',$date($event['registrations_close_at']??null),'datetime-local',false).
+   '</div><p class=muted>Con le date vuote, ci si può iscrivere dalla pubblicazione fino alla fine dell’evento.</p><div class=split>'.
+   in('Capienza','capacity',(string)($event['capacity']??500),'number',true,'min=1 max=100000').
+   in('Tentativi PIN per due minuti','pin_limit',(string)($event['pin_limit']??5),'number',true,'min=1 max=30').'</div>'.
+   check('Pubblica nel catalogo','published',flag($event['published']??false)).
+   check('Metti in evidenza nella home','featured',flag($event['featured']??false)).
+   check('Abilita Desk','desk_open',flag($event['desk_open']??false)).
+   check('Abilita Area Sponsor','sponsors_open',flag($event['sponsors_open']??false)).
+   check('Evento di prova','test_only',flag($event['test_only']??false)).
+   check('Abilita lista d’attesa alla capienza massima','waitlist_enabled',flag($event['waitlist_enabled']??false)).
+   in('Promemoria automatico, giorni prima dell’evento (facoltativo)','reminder_days',(string)($event['reminder_days']??''),'number',false,'min=1 max=30').
+   check('Chiedi un feedback ai presenti dopo l’evento','feedback_enabled',flag($event['feedback_enabled']??false)).
+   '<input type=hidden name=event_operations value=1><div class=event-save>'.button('Salva evento').'</div></section></form>';
+ }
+ if($id){
+  $archived=flag($event['archived']);
+  $body.='<section class="surface event-maintenance"><h2>Gestione evento</h2>'.post('admin-archive',['e'=>$id]).
+   '<input type=hidden name=archived value="'.($archived?'0':'1').'">'.button($archived?'Ripristina evento':'Archivia evento','secondary').'</form>'.
+   post('admin-duplicate',['e'=>$id]).button('Duplica come bozza','secondary').'</form>';
+  if($archived)$body.=post('admin-delete',['e'=>$id]).check('Confermo l’eliminazione definitiva di iscritti, presenze, badge e contatti','confirm').
+   button('Elimina definitivamente','danger').'</form>';
+  $body.='</section>';
+ }
+ page('Evento',$body);
+}
+
+function eventRichEditor(array $event): string {
+ $tools='';
+ foreach(['bold'=>'Grassetto','italic'=>'Corsivo','underline'=>'Sottolineato','heading'=>'Titolo','insertUnorderedList'=>'Elenco',
+  'insertOrderedList'=>'Elenco numerato','link'=>'Link'] as $command=>$label)
+  $tools.='<button type=button data-event-format="'.$command.'">'.h($label).'</button>';
+ $emoji='';
+ foreach(['😀','🎉','📍','🗓️','☁️','💻','🤝','🚀','✅'] as $symbol)
+  $emoji.='<button type=button data-event-emoji="'.h($symbol).'">'.h($symbol).'</button>';
+ return '<div class=event-rich-editor data-event-editor><label id=event-description-label for=event-description>Descrizione</label>'.
+  '<input type=hidden name=description_format value=text><textarea id=event-description name=description rows=7 maxlength=6000>'.
+  h($event['description']??'').'</textarea><div class=event-editor-tools aria-label="Formattazione descrizione" role=group hidden>'.
+  $tools.'<details class=event-emoji><summary>Emoji</summary><div>'.$emoji.'</div></details></div>'.
+  '<div class=event-editor-input contenteditable=true role=textbox aria-multiline=true aria-labelledby=event-description-label hidden>'.
+  eventDescription($event+['description'=>'']).'</div><p data-editor-status role=status></p></div>';
+}
+
+function saveEventEditor(int $id): never {
+ $title=field('title',160);
+ $slug=strtolower(field('slug',90));
+ $locality=field('locality',120);
+ $online=field('online_url',1500);
+ if($online!==''&&!campaignHttps($online))throw new DomainException('Inserisci un link HTTPS valido per l’evento online.');
+ if($title===''||($locality===''&&$online==='')||!preg_match('/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/',$slug))
+  throw new DomainException('Controlla nome, nome univoco e località dell’evento.');
+ $start=dateEventInput(field('start'));
+ $end=dateEventInput(field('end'));
+ if(strtotime($end)<=strtotime($start))throw new DomainException('La fine deve seguire l’inizio.');
+ $window=[];
+ foreach(['registrations_open','registrations_close'] as $name){
+  if(array_key_exists($name,$_POST)){
+   $value=field($name,40);
+   $window[$name]=$value===''?null:dateEventInput($value);
+  }
+ }
+ $capacity=filter_var(field('capacity'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>100000]]);
+ $limit=filter_var(field('pin_limit'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>30]]);
+ if(!$capacity||!$limit)throw new DomainException('Controlla capienza e limite PIN.');
+ $daysValue=field('reminder_days',8);
+ $days=$daysValue===''?null:filter_var($daysValue,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>30]]);
+ if($days===false)throw new DomainException('Imposta il promemoria da 1 a 30 giorni prima.');
+ $description=field('description',80000);
+ $html=null;
+ if(field('description_format')==='html'){
+  if(!class_exists(DOMDocument::class))throw new DomainException('Abilita PHP DOM per l’editor della descrizione.');
+  $images=[];
+  $html=cleanRichText($description,$images,false);
+  $description=trim(html_entity_decode(strip_tags(preg_replace('~</(?:p|div|li|h[23]|blockquote)>|<br\s*/?>~i',"$0\n",$html)),
+   ENT_QUOTES|ENT_HTML5,'UTF-8'));
+ }
+ if(strlen($description)>24000)throw new DomainException('Riduci la descrizione dell’evento.');
+ $params=[
+  'title'=>$title,'slug'=>$slug,'venue'=>field('venue',180),'locality'=>$locality,'address'=>field('address',220),
+  'maps_embed'=>mapsEmbedInput(field('maps_embed',4000)),'description'=>$description,'description_html'=>$html,
+  'start_at'=>$start,'end_at'=>$end,'capacity'=>$capacity,'pin_limit'=>$limit,
+  'sessionize_id'=>sessionizeEndpointId(field('sessionize',120)),
+  'seo_title'=>field('seo_title',180),'seo_description'=>field('seo_description',450),
+  'public_tags'=>implode("\n",publicTags(field('public_tags',1800))),'online_url'=>$online,
+  'published'=>(int)isset($_POST['published']),'desk_open'=>(int)isset($_POST['desk_open']),
+  'sponsors_open'=>(int)isset($_POST['sponsors_open']),'featured'=>(int)isset($_POST['featured']),'test_only'=>(int)isset($_POST['test_only']),
+ ];
+ $contents=null;
+ if(($_FILES['cover']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE)$contents=eventCoverUpload();
+ $remove=isset($_POST['remove_cover']);
+ $socialImage=null;
+ $removeSocial=isset($_POST['remove_social_image']);
+ $socialAlt=field('social_alt',720);
+ if(mb_strlen($socialAlt)>180)throw new DomainException('Riduci il testo alternativo a 180 caratteri.');
+ if(($_FILES['social_image']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE){
+  $socialFile=uploadedPortalImage('social_image',4_000_000,400,180,5000,3500);
+  $socialImage=file_get_contents($socialFile,false,null,0,4_000_001);
+  if(!$socialImage||strlen($socialImage)>4_000_000)throw new DomainException('Impossibile leggere l’immagine social.');
+  if($removeSocial)throw new DomainException('Scegli se sostituire o rimuovere l’immagine social.');
+ }
+ if($remove&&$contents!==null)throw new DomainException('Scegli se sostituire o rimuovere l’immagine.');
+ $id=atomic(function()use($id,$params,$contents,$remove,$socialImage,$removeSocial,$socialAlt,$days,$window){
+  query('SELECT pg_advisory_xact_lock(68170434)');
+  if(one('SELECT 1 FROM events WHERE slug=? AND id<>? UNION ALL
+    SELECT 1 FROM event_slugs_history WHERE slug=? AND event_id<>? LIMIT 1',[$params['slug'],$id,$params['slug'],$id]))
+   throw new DomainException('Il nome univoco è già in uso.');
+  $before=$id?one('SELECT * FROM events WHERE id=? FOR UPDATE',[$id]):null;
+  $window+=['registrations_open'=>$before['registrations_open_at']??null,'registrations_close'=>$before['registrations_close_at']??null];
+  $open=$window['registrations_open'];
+  $close=$window['registrations_close'];
+  if(($open&&strtotime($open)>=strtotime($close??$params['end_at']))||
+   ($close&&strtotime($close)>strtotime($params['end_at'])))
+   throw new DomainException('Programma l’apertura prima della chiusura e la chiusura entro la fine dell’evento.');
+  $params+=$window;
+  if($id){
+   if(!$before||flag($before['archived'])||(flag(me()['test_only'])&&!flag($before['test_only'])))throw new DomainException('Ripristina l’evento prima di modificarlo.');
+   if((int)flag($before['test_only'])!==$params['test_only']&&one('SELECT 1 FROM people WHERE event_id=? UNION ALL
+    SELECT 1 FROM event_waitlist WHERE event_id=? LIMIT 1',[$id,$id]))
+    throw new DomainException('Per cambiare il tipo di un evento che ha già iscritti, crea una copia.');
+   if($before['sessionize_id']!==$params['sessionize_id'])query('UPDATE events SET agenda=NULL, agenda_updated=NULL WHERE id=?',[$id]);
+   if($before['slug']!==$params['slug']){
+    query('DELETE FROM event_slugs_history WHERE slug=? AND event_id=?',[$params['slug'],$id]);
+    query('INSERT INTO event_slugs_history(slug,event_id) VALUES(?,?) ON CONFLICT(slug) DO NOTHING',[$before['slug'],$id]);
+   }
+   $params['bump']=(int)((int)flag($before['desk_open'])!==$params['desk_open']);
+   $params['id']=$id;
+   query('UPDATE events SET title=:title,slug=:slug,venue=:venue,locality=:locality,address=:address,maps_embed=:maps_embed,
+    description=:description,description_html=:description_html,start_at=:start_at,end_at=:end_at,capacity=:capacity,pin_limit=:pin_limit,
+    sessionize_id=:sessionize_id,published=:published,desk_open=:desk_open,sponsors_open=:sponsors_open,featured=:featured,
+    test_only=:test_only,seo_title=:seo_title,seo_description=:seo_description,public_tags=:public_tags,online_url=:online_url,
+    registrations_open_at=:registrations_open,registrations_close_at=:registrations_close,pin_epoch=pin_epoch+:bump WHERE id=:id',$params);
+  }else{
+   $id=(int)one('INSERT INTO events(title,slug,venue,locality,address,maps_embed,description,description_html,start_at,end_at,
+    capacity,pin_limit,sessionize_id,published,desk_open,sponsors_open,featured,test_only,seo_title,seo_description,public_tags,online_url,registrations_open_at,registrations_close_at)
+    VALUES(:title,:slug,:venue,:locality,:address,:maps_embed,:description,:description_html,:start_at,:end_at,:capacity,:pin_limit,
+     :sessionize_id,:published,:desk_open,:sponsors_open,:featured,:test_only,:seo_title,:seo_description,:public_tags,:online_url,:registrations_open,:registrations_close) RETURNING id',$params)['id'];
+  }
+  if(field('event_operations',1)==='1'){
+   $enabled=isset($_POST['waitlist_enabled']);
+   $reserved=waitlistHolds($id);
+   if($enabled&&$params['published']&&$reserved&&$params['capacity']<eventFilled($id)+$reserved)
+    throw new DomainException('La nuova capienza deve includere i posti già riservati in lista d’attesa.');
+   query('UPDATE events SET waitlist_enabled=?,reminder_days=?,feedback_enabled=? WHERE id=?',
+    [(int)$enabled,$days,(int)isset($_POST['feedback_enabled']),$id]);
+   if(!$enabled||!$params['published'])query('UPDATE event_waitlist SET expired=true
+    WHERE event_id=? AND offer_until IS NOT NULL AND NOT expired',[$id]);
+  }
+  if($close)query('UPDATE event_waitlist SET offer_until=CAST(? AS timestamptz)
+   WHERE event_id=? AND NOT expired AND offer_until>CAST(? AS timestamptz)',[$close,$id,$close]);
+  if($contents!==null||$remove)storeEventCover($id,$contents);
+  if(array_key_exists('social_alt',$_POST)||$socialImage!==null||$removeSocial)saveEventSocialImage($id,$socialImage,$removeSocial,$socialAlt);
+  audit('evento salvato',$id);
+  return $id;
+ });
+ flash('Evento salvato.');
+ amvRedirect('admin-event',['e'=>$id]);
+}
+
+function publicEventPage(array $event,bool $preview=false): void {
+ $GLOBALS['event_assets']=true;
+ $id=(int)$event['id'];
+ $cover='';
+ if(eventHasCover($event))$cover=$preview?
+  '<img class=event-header-image src="'.h(url('admin-cover-preview',['e'=>$id])).'" alt="">':
+  publicCoverMarkup($id,'event-header-image','',true);
+ $where=eventLocation($event);
+ $description=eventDescription($event);
+ $cta=$preview?'<span class=pill>'.h(eventRegistrationMessage($event)?:'Iscrizioni aperte').'</span>':eventBookingAction($event);
+ $social=$preview?null:eventSocialImage($id);
+ $meta=$preview?['noindex'=>true]:eventSeo($event,$social);
+ $body=($preview?'<div class="surface event-maintenance"><strong>Anteprima riservata</strong><p>'.
+  a('admin-event','Torna alla modifica',['e'=>$id]).'</p></div>':'').'<article class=event-public>'.$cover.'<header class=event-intro>'.
+  (flag($event['test_only'])?'<p class=kicker>Evento di prova</p>':'').
+  '<h1>'.h($event['title']).'</h1><p class=event-intro-location>'.h($where).'</p>'.
+  '<p class=event-dates><time datetime="'.h(date(DATE_ATOM,strtotime($event['start_at']))).'">'.h(formatEventTime($event['start_at'])).'</time>'.
+  ' <span aria-hidden=true>–</span> <time datetime="'.h(date(DATE_ATOM,strtotime($event['end_at']))).'">'.h(formatEventTime($event['end_at'])).'</time></p>'.
+  '<div class=toolbar>'.$cta.'<a href=#agenda>Agenda</a>'.
+  ($preview?'':'<a href=#condividi>Condividi</a>'.a('calendar','Aggiungi al calendario',['e'=>$id])).'</div>'.
+  (!$preview&&eventRegistrationStatus($event)==='open'&&eventRegistrationMessage($event)!==''?
+   '<p>'.h(eventRegistrationMessage($event)).'</p>':'').'</header>'.
+  ($description!==''?'<section class="surface event-description"><h2>Informazioni sull’evento</h2><div class=event-prose>'.$description.'</div></section>':'').
+  ($event['online_url']!==''?'<section class=surface><h2>Partecipa online</h2><p><a href="'.h($event['online_url']).
+   '" rel="noopener noreferrer">Apri il collegamento dell’evento</a></p></section>':'').
+  eventMap($event).renderAgenda($event).($preview?'':eventShareControls($event,$social)).'</article>';
+ page(($preview?'Anteprima · ':'').$event['title'],$body,$meta);
+}
+
+function eventAccountBooking(int $id,array $account): bool {
+ return one('SELECT 1 FROM people WHERE event_id=? AND eligible AND registered AND
+  (portal_account_id=? OR (portal_account_id IS NULL AND lower(btrim(email))=?)) LIMIT 1',[$id,$account['id'],$account['identity_email']])!==null;
+}
+
+function eventBookingAction(array $event): string {
+ $id=(int)$event['id'];
+ $identity=activeParticipant();
+ if($identity&&participantHasEventBooking($event,$identity))
+  return a('participant-event','Vedi la tua iscrizione',['e'=>$id],'button');
+ if(strtotime($event['end_at'])<=time())return '<span class=pill>Evento concluso</span>';
+ if(eventRegistrationStatus($event)!=='open')return '<span class=pill>'.h(eventRegistrationMessage($event)).'</span>';
+ $full=eventFilled($id)+(waitlistOpen($event)?waitlistHolds($id):0)>=(int)$event['capacity'];
+ return a('participant-enrol',$full&&waitlistOpen($event)?'Lista d’attesa':'Iscriviti',['e'=>$id],'button');
+}
+
+function bookEvent(int $id,array $account,array $details,bool $selfService): bool {
+ ensureMailQueue();
+ return atomic(function()use($id,$account,$details,$selfService){
+  $event=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$id]);
+  if(!$event||flag($event['archived'])||flag($event['test_only'])!==flag($account['test_only']))
+   throw new DomainException('Scegli un evento compatibile con il tipo di account.');
+  if($selfService&&(!publicEventVisible($event)||eventRegistrationStatus($event)!=='open'))
+   throw new DomainException('Le iscrizioni a questo evento sono chiuse.');
+  $person=one('SELECT id,portal_account_id,registered,eligible,cancelled_at FROM people WHERE event_id=? AND (eligible OR cancelled_at IS NOT NULL) AND
+   (portal_account_id=? OR (portal_account_id IS NULL AND lower(btrim(email))=?))
+   ORDER BY eligible DESC,registered DESC,(portal_account_id IS NOT NULL) DESC,id LIMIT 1 FOR UPDATE',[$id,$account['id'],$account['identity_email']]);
+  $active=$person&&flag($person['eligible'])&&flag($person['registered']);
+  if($active&&(int)$person['portal_account_id']===(int)$account['id'])return true;
+  if(!$active){
+   promoteWaitlist($event);
+   if(($selfService||waitlistOpen($event))&&!waitlistMayBook($event,$account,$person))return false;
+  }
+  [$first,$last,$company,$job]=[$details['first_name'],$details['last_name'],$details['company'],$details['job']];
+  if($person&&$person['cancelled_at']!==null){
+   query('UPDATE people SET eligible=true,registered=true,cancelled_at=NULL,portal_account_id=?,first_name=?,
+    last_name=?,company=?,job=?,badge=?,sharing=false,
+    badge_pdf=CASE WHEN checked_in IS NULL THEN NULL ELSE badge_pdf END,
+    print_owner=CASE WHEN checked_in IS NULL THEN NULL ELSE print_owner END,
+    printed=CASE WHEN checked_in IS NULL THEN NULL ELSE printed END,
+    delivered=CASE WHEN checked_in IS NULL THEN NULL ELSE delivered END WHERE id=?',
+    [$account['id'],$first,$last,$company,$job,bin2hex(random_bytes(16)),$person['id']]);
+  }elseif($person&&$selfService){
+   query('UPDATE people SET portal_account_id=?,registered=true,first_name=?,last_name=?,company=?,job=? WHERE id=?',
+    [$account['id'],$first,$last,$company,$job,$person['id']]);
+  }elseif($person){
+   query("UPDATE people SET portal_account_id=?,registered=true,company=coalesce(nullif(company,''),?),
+    job=coalesce(nullif(job,''),?) WHERE id=?",[$account['id'],$company,$job,$person['id']]);
+  }else{
+   if($first===''||$last==='')throw new DomainException('Per l’iscrizione servono nome e cognome.');
+   query('INSERT INTO people(event_id,first_name,last_name,email,company,job,badge,portal_account_id,registered)
+    VALUES(?,?,?,?,?,?,?,?,true) ON CONFLICT(event_id,portal_account_id) DO UPDATE SET eligible=true,registered=true,
+      first_name=excluded.first_name,last_name=excluded.last_name,company=excluded.company,job=excluded.job',
+    [$id,$first,$last,$account['email'],$company,$job,bin2hex(random_bytes(16)),$account['id']]);
+  }
+  if($selfService)saveParticipantDetails((int)$account['id'],$details);
+  elseif($first!==''&&$last!==''&&($account['first_name']===''||$account['last_name']==='')){
+   query("UPDATE portal_accounts SET first_name=coalesce(nullif(first_name,''),?),
+    last_name=coalesce(nullif(last_name,''),?) WHERE id=?",[$first,$last,$account['id']]);
+  }
+  if(!$active){
+   $booking=one('SELECT badge FROM people WHERE event_id=? AND portal_account_id=? AND eligible AND registered',[$id,$account['id']]);
+   queueRegistrationNotice($event,$account,$booking['badge']);
+  }
+  query('DELETE FROM event_waitlist WHERE event_id=? AND account_id=?',[$id,$account['id']]);
+  audit('account iscritto a un evento',$id);
+  return true;
+ });
+}
+
+function eventEnrolment(int $id,?string $identity,bool $isPost): void {
+ $event=event($id);
+ if(!publicEventVisible($event))error(404,'Evento non disponibile.');
+ $test=flag($event['test_only']);
+ $account=$identity?participantEventAccount($identity,$test):null;
+ if($identity&&participantHasEventBooking($event,$identity))amvRedirect('participant-event',['e'=>$id]);
+ if(eventRegistrationStatus($event)!=='open')error(409,eventRegistrationMessage($event).'.');
+ if(!$account&&$identity&&$test){
+  $realAccount=portalAccount($identity,false);
+  if($realAccount){
+   saveParticipantProfile($identity,true,$realAccount);
+   $account=participantEventAccount($identity,true);
+  }
+ }
+ if(!$account){
+  if($isPost&&field('action')==='change-account'){
+   clearParticipantSession();
+   clearStaffSession();
+   session_regenerate_id(true);
+   amvRedirect('participant-enrol',['e'=>$id]);
+  }
+  $_SESSION['participant_return_event']=$id;
+  $_SESSION['participant_return_route']='participant-enrol';
+  if(!$identity)amvRedirect('participant-login');
+  page('Cambia account',heading('Cambia account',$event['title']).'<section class="surface setup">'.
+   '<p>'.($test?'Per questo evento accedi con un account di prova.':'Per questo evento accedi con un account reale.').'</p>'.
+   post('participant-enrol',['e'=>$id]).'<input type=hidden name=action value=change-account>'.
+   button('Accedi con un’altra email').'</form><p>'.a('event','Torna all’evento',['e'=>$id]).'</p></section>');
+  return;
+ }
+ unset($_SESSION['participant_return_event'],$_SESSION['participant_return_route']);
+ $params=['e'=>$id];
+ if($isPost){
+  $action=field('action');
+  if(in_array($action,['join-waitlist','leave-waitlist'],true)){
+   changeWaitlist($id,$account,$action==='join-waitlist');
+   amvRedirect('participant-enrol',$params);
+  }
+  if(bookEvent($id,$account,participantDetailInput(),true)){
+   flash('Iscrizione confermata.');
+   amvRedirect('participant-event',$params);
+  }
+  amvRedirect('participant-enrol',$params);
+ }
+ $person=one('SELECT id FROM people WHERE event_id=? AND checked_in IS NOT NULL
+  AND (portal_account_id=? OR (portal_account_id IS NULL AND lower(btrim(email))=?)) LIMIT 1',
+  [$id,$account['id'],$account['identity_email']]);
+ $available=waitlistMayBook($event,$account,$person);
+ $title=$available?'Iscriviti':(waitlistOpen($event)?'Lista d’attesa':'Iscrizioni');
+ page($title,heading($title,$event['title']).'<section class="surface setup">'.
+  '<p>'.h(formatEventTime($event['start_at']).' · '.eventLocation($event)).'</p><p>'.h($account['email']).'</p>'.
+  waitlistPageSection($event,$account,$available).
+  ($available?post('participant-enrol',$params).participantDetailFields($account).button('Conferma iscrizione').'</form>':'').
+  '<p>'.a('event','Torna all’evento',$params).'</p></section>');
+}

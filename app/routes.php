@@ -1,0 +1,156 @@
+<?php
+declare(strict_types=1);
+defined('AMV') || exit;
+
+const AMV_ROUTES = [
+ 'robots'=>'/robots.txt', 'sitemap'=>'/sitemap.xml',
+ 'app-manifest'=>'/applicazione/manifest.webmanifest', 'app-icon'=>'/applicazione/icona',
+ 'home'=>'/', 'catalog'=>'/eventi', 'event'=>'/eventi/{event}', 'calendar'=>'/eventi/{event}/calendario', 'cover'=>'/eventi/{event}/copertina', 'site-logo'=>'/marchio', 'social-image'=>'/eventi/{event}/immagine-social',
+ 'participant-login'=>'/accedi', 'participant-code'=>'/accedi/codice', 'participant-register'=>'/accedi/registrati',
+ 'participant-real-access'=>'/accedi/iscrizioni-reali', 'participant-staff'=>'/accedi/password', 'participant-staff-legacy'=>'/accedi/account-operativo',
+ 'participant-unsubscribe'=>'/accedi/annulla-avvisi', 'participant-home'=>'/i-miei-eventi',
+ 'participant-profile'=>'/accedi/profilo', 'participant-photo'=>'/accedi/profilo/foto',
+ 'participant-email-preference'=>'/accedi/profilo/avvisi',
+ 'participant-enrol'=>'/eventi/{event}/iscriviti', 'participant-event'=>'/i-miei-eventi/{event}',
+ 'participant-cancel'=>'/i-miei-eventi/{event}/annulla', 'participant-logout'=>'/esci',
+ 'participant-sharing'=>'/i-miei-eventi/{event}/dati-sponsor',
+ 'participant-ticket-resend'=>'/i-miei-eventi/{event}/reinvia-biglietto', 'participant-ticket'=>'/i-miei-eventi/{event}/qr', 'participant-ticket-view'=>'/i-miei-eventi/{event}/biglietto',
+ 'participant-agenda'=>'/i-miei-eventi/{event}/agenda', 'participant-feedback'=>'/i-miei-eventi/{event}/feedback',
+ 'setup'=>'/installazione',
+ 'admin'=>'/amministrazione', 'admin-login'=>'/amministrazione/accedi', 'admin-mail'=>'/amministrazione/email-iscritti',
+ 'admin-mail-inbox'=>'/amministrazione/email-iscritti/test', 'admin-mail-certificate'=>'/amministrazione/email-iscritti/certificato',
+ 'admin-campaigns'=>'/amministrazione/comunicazioni', 'admin-campaign'=>'/amministrazione/comunicazioni/messaggio',
+ 'admin-campaign-status'=>'/amministrazione/comunicazioni/stato', 'admin-campaign-csv'=>'/amministrazione/comunicazioni/report',
+ 'admin-campaign-image'=>'/amministrazione/comunicazioni/immagine',
+ 'admin-campaign-settings'=>'/amministrazione/comunicazioni/impostazioni',
+ 'admin-appearance'=>'/amministrazione/aspetto',
+ 'admin-users'=>'/amministrazione/utenti', 'admin-user'=>'/amministrazione/utente',
+ 'admin-event-preview'=>'/amministrazione/evento/anteprima', 'admin-ticket-resend'=>'/amministrazione/evento/reinvia-biglietto',
+ 'admin-event-waitlist'=>'/amministrazione/evento/lista-attesa', 'admin-sponsor-edit'=>'/amministrazione/evento/sponsor/modifica',
+ 'admin-sponsor-logo'=>'/amministrazione/evento/sponsor/logo', 'admin-sponsor-log'=>'/amministrazione/evento/sponsor/download',
+ 'admin-event'=>'/amministrazione/evento', 'admin-archive'=>'/amministrazione/evento/archivia', 'admin-cover'=>'/amministrazione/evento/copertina',
+ 'admin-delete'=>'/amministrazione/evento/elimina', 'admin-duplicate'=>'/amministrazione/evento/duplica',
+ 'admin-sponsors'=>'/amministrazione/evento/sponsor', 'admin-attendance'=>'/amministrazione/evento/presenze',
+ 'admin-registrations'=>'/amministrazione/evento/iscritti', 'admin-registrations-csv'=>'/amministrazione/evento/iscritti/csv',
+ 'admin-participants'=>'/amministrazione/evento/partecipanti',
+ 'admin-social-preview'=>'/amministrazione/evento/anteprima-social', 'admin-event-report'=>'/amministrazione/evento/report',
+ 'admin-cover-preview'=>'/amministrazione/evento/anteprima-copertina', 'admin-agenda'=>'/amministrazione/evento/sessionize',
+ 'login'=>'/area-operativa/accedi', 'areas'=>'/area-operativa', 'logout'=>'/area-operativa/esci',
+ 'desk-index'=>'/desk', 'desk'=>'/desk/{event}', 'desk-pin'=>'/desk/{event}/pin',
+ 'desk-account'=>'/desk/{event}/accedi', 'desk-checkin'=>'/desk/{event}/check-in', 'desk-arrival'=>'/desk/{event}/arrivo',
+ 'desk-scan'=>'/desk/{event}/scansiona', 'desk-live'=>'/desk/{event}/stato',
+ 'desk-batches'=>'/desk/{event}/lotti', 'desk-deliver'=>'/desk/{event}/consegna',
+ 'desk-share'=>'/desk/{event}/condivisione', 'desk-reset-pdf'=>'/desk/{event}/azzera-etichetta',
+ 'desk-queue'=>'/desk/{event}/coda', 'badge'=>'/desk/{event}/badge',
+ 'sponsor-index'=>'/sponsor', 'sponsor-event'=>'/sponsor/{event}',
+ 'stand'=>'/sponsor/{event}/stand/{s}', 'stand-capture'=>'/sponsor/{event}/stand/{s}/contatto',
+ 'stand-logo'=>'/sponsor/{event}/stand/{s}/logo', 'stand-note'=>'/sponsor/{event}/stand/{s}/nota', 'stand-csv'=>'/sponsor/{event}/stand/{s}/csv',
+];
+
+function portalBase(): string {
+ $script=str_replace('\\','/',$_SERVER['SCRIPT_NAME']??'/index.php');
+ return str_ends_with($script,'/index.php') ? rtrim(dirname($script),'/') : '';
+}
+
+function asset(string $name): string {
+ return portalBase().'/assets/'.$name;
+}
+
+function routeArea(string $route): string {
+ return match(true){
+  $route==='setup'=>'setup',
+  str_starts_with($route,'admin')=>'admin',
+  str_starts_with($route,'desk')||$route==='badge'=>'desk',
+  str_starts_with($route,'sponsor')||str_starts_with($route,'stand')=>'sponsor',
+  in_array($route,['login','areas','logout'],true)=>'staff',
+  default=>'public',
+ };
+}
+
+function requestRoute(): array {
+ $raw=parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH);
+ $path=is_string($raw)?$raw:'/';
+ $base=portalBase();
+ if($base!==''&&($path===$base||str_starts_with($path,$base.'/'))) $path=substr($path,strlen($base));
+ $path=rtrim($path,'/')?:'/';
+ if($path==='/'||$path==='/index.php'){
+  $legacy=$_GET['r']??'home';
+  return [is_string($legacy)?$legacy:'missing',[]];
+ }
+ foreach(AMV_ROUTES as $name=>$template){
+  if($template===$path)return [$name,[]];
+  if(!str_contains($template,'{'))continue;
+  $pattern=strtr($template,[
+   '{event}'=>'(?P<event>[a-z0-9]+(?:-[a-z0-9]+)*)',
+   '{s}'=>'(?P<s>[1-9][0-9]*)',
+  ]);
+  if(preg_match('~\A'.$pattern.'\z~',$path,$matches))return [$name,array_filter($matches,'is_string',ARRAY_FILTER_USE_KEY)];
+ }
+ return ['missing',[]];
+}
+
+function routeEvent(array $event): void {
+ $GLOBALS['event_slugs'][(int)$event['id']]=$event['slug'];
+}
+
+function eventSlug(int $eventId): ?string {
+ if($eventId<1)return null;
+ if(!isset($GLOBALS['event_slugs'][$eventId])&&isset($GLOBALS['db'])){
+  $event=one('SELECT id,slug FROM events WHERE id=?',[$eventId]);
+  if($event)routeEvent($event);
+ }
+ return $GLOBALS['event_slugs'][$eventId]??null;
+}
+
+function bindRoute(array $params): void {
+ if(isset($params['event'])){
+  unset($_GET['e']);
+  $event=one('SELECT id,slug FROM events WHERE slug=?',[$params['event']]);
+  if(!$event&&$GLOBALS['route']==='event'&&$_SERVER['REQUEST_METHOD']==='GET'){
+   $target=one('SELECT e.id,e.slug FROM event_slugs_history old JOIN events e ON e.id=old.event_id
+    WHERE old.slug=? AND e.published AND NOT e.archived AND NOT e.test_only',[$params['event']]);
+   if($target){
+    routeEvent($target);
+    header('Location: '.url('event',['e'=>$target['id']]),true,301);
+    exit;
+   }
+  }
+  if(!$event)error(404,'Evento non trovato.');
+  routeEvent($event);
+  $_GET['e']=(string)$event['id'];
+ }
+ if(isset($params['s'])){
+  $_GET['s']=$params['s'];
+  if(!one('SELECT 1 FROM sponsors WHERE id=? AND event_id=?',[id('s'),id('e')]))
+   error(404,'Stand non disponibile per questo evento.');
+ }
+}
+
+function url(string $route='home',array $params=[]): string {
+ $name=$route==='desk-login'?(empty($params['e'])?'desk-index':'desk-pin'):$route;
+ $path=AMV_ROUTES[$name]??null;
+ if($path===null)return portalBase().'/index.php?'.http_build_query(['r'=>$route]+$params);
+ if(str_contains($path,'{event}')){
+  $eventId=(int)($params['e']??0);
+  if(!$eventId&&str_starts_with($name,'stand')&&!empty($params['s'])){
+   $s=(int)$params['s'];
+   if(!isset($GLOBALS['stand_events'][$s])){
+    $match=one('SELECT s.event_id,e.slug FROM sponsors s JOIN events e ON e.id=s.event_id WHERE s.id=?',[$s]);
+    if($match){
+     $GLOBALS['stand_events'][$s]=(int)$match['event_id'];
+     routeEvent(['id'=>$match['event_id'],'slug'=>$match['slug']]);
+    }
+   }
+   $eventId=$GLOBALS['stand_events'][$s]??0;
+  }
+  $slug=eventSlug($eventId);
+  if(!$slug)return portalBase().'/index.php?'.http_build_query(['r'=>$route]+$params);
+  $path=str_replace('{event}',rawurlencode($slug),$path);
+  unset($params['e']);
+ }
+ if(str_contains($path,'{s}')){
+  $path=str_replace('{s}',(string)(int)($params['s']??0),$path);
+  unset($params['s']);
+ }
+ return portalBase().$path.($params?'?'.http_build_query($params):'');
+}

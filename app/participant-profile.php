@@ -1,0 +1,136 @@
+<?php
+declare(strict_types=1);
+defined('AMV') || exit;
+
+function participantDetailFields(array $details): string {
+ return '<div class=split>'.
+  in('Nome','first_name',$details['first_name'],'text',true,'autocomplete=given-name maxlength=100').
+  in('Cognome','last_name',$details['last_name'],'text',true,'autocomplete=family-name maxlength=100').'</div>'.
+  '<div class=split>'.
+  in('Azienda, associazione o community (facoltativo)','company',$details['company'],'text',false,'autocomplete=organization maxlength=160').
+  in('Ruolo (facoltativo)','job',$details['job'],'text',false,'autocomplete=organization-title maxlength=160').'</div>';
+}
+
+function participantDetailInput(): array {
+ $details=['first_name'=>field('first_name',100),'last_name'=>field('last_name',100),'company'=>field('company',160),'job'=>field('job',160)];
+ if($details['first_name']===''||$details['last_name']==='')throw new DomainException('Inserisci nome e cognome.');
+ return $details;
+}
+
+function linkedinProfileUrl(string $value): string {
+ if($value==='')return '';
+ $parts=parse_url($value);
+ if(!campaignHttps($value)||!preg_match('/\A(?:[a-z]{2}\.|www\.)?linkedin\.com\z/i',$parts['host']??'')||
+  !preg_match('~\A/in/[^/]+/?\z~',$parts['path']??'')||isset($parts['port']))
+  throw new DomainException('Inserisci l’URL HTTPS di un profilo LinkedIn personale, per esempio https://www.linkedin.com/in/nome-cognome/.');
+ return 'https://'.strtolower($parts['host']).$parts['path'];
+}
+
+function linkedinProfileField(string $value): string {
+ return in('Profilo LinkedIn (facoltativo)','linkedin',$value,'url',false,
+  'maxlength=512 placeholder="https://www.linkedin.com/in/nome-cognome/"');
+}
+
+function saveParticipantDetails(int $id,array $details): void {
+ query('UPDATE portal_accounts SET first_name=?,last_name=?,company=?,job=? WHERE id=?',
+  [$details['first_name'],$details['last_name'],$details['company'],$details['job'],$id]);
+}
+
+function saveParticipantProfileSettings(array $account): never {
+ $details=participantDetailInput();
+ $linkedin=linkedinProfileUrl(field('linkedin',512));
+ $remove=isset($_POST['remove_photo']);
+ $hasUpload=($_FILES['photo']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE;
+ if($remove&&$hasUpload)throw new DomainException('Scegli se sostituire o rimuovere la foto.');
+ $contents=null;
+ if($hasUpload){
+  $file=uploadedPortalImage('photo',2_000_000,80,80,2400,2400);
+  $contents=file_get_contents($file,false,null,0,2_000_001);
+  if(!$contents||strlen($contents)>2_000_000)throw new DomainException('Impossibile leggere la foto.');
+ }
+ atomic(function()use($account,$details,$linkedin,$contents,$remove){
+  $id=(int)$account['id'];
+  saveParticipantDetails($id,$details);
+  query('UPDATE portal_accounts SET linkedin=? WHERE id=?',[$linkedin,$id]);
+  if($remove)query('DELETE FROM portal_account_photos WHERE account_id=?',[$id]);
+  if($contents!==null)query("INSERT INTO portal_account_photos(account_id,content) VALUES(?,decode(?,'base64'))
+   ON CONFLICT(account_id) DO UPDATE SET content=excluded.content",[$id,base64_encode($contents)]);
+ });
+ flash('Profilo aggiornato.');
+ amvRedirect('participant-profile');
+}
+
+function serveParticipantPhoto(array $account): never {
+ $photo=one("SELECT encode(content,'base64') AS image FROM portal_account_photos WHERE account_id=?",[$account['id']]);
+ outputPortalImage($photo?base64_decode($photo['image'],true):false);
+}
+
+const PARTICIPANT_EMAIL_DISABLE_WARNING='Attenzione, non riceverai più aggiornamenti sugli eventi.';
+
+function participantEmailPreference(array $account,bool $isPost): void {
+ if($isPost){
+  $action=field('action');
+  if(!in_array($action,['enable','disable'],true))error(400,'Conferma la modifica della preferenza.');
+  $enabled=$action==='enable';
+  query('UPDATE portal_accounts SET announcements=?,preference_at=clock_timestamp() WHERE id=? AND announcements<>CAST(? AS boolean)',
+   [(int)$enabled,$account['id'],(int)$enabled]);
+  flash($enabled?'Aggiornamenti sugli eventi riattivati.':'Aggiornamenti sugli eventi disattivati.');
+  amvRedirect('participant-profile');
+ }
+ if(!flag($account['announcements']))amvRedirect('participant-profile');
+ page('Disattiva aggiornamenti',heading('Disattiva aggiornamenti').'<section class="surface setup">'.
+  '<p>'.h(PARTICIPANT_EMAIL_DISABLE_WARNING).'</p>'.post('participant-email-preference').
+  '<div class=booking-actions>'.a('participant-profile','Mantieni gli aggiornamenti',[],'button secondary').
+  '<button class=danger name=action value=disable>Conferma disattivazione</button></div></form></section>',['noindex'=>true]);
+}
+
+function participantProfile(array $account,bool $isPost): void {
+ if($isPost){
+  if(field('action')==='profile')saveParticipantProfileSettings($account);
+  error(405,'Operazione non disponibile.');
+ }
+ $photo=one('SELECT 1 FROM portal_account_photos WHERE account_id=?',[$account['id']])!==null;
+ $name=trim($account['first_name'].' '.$account['last_name']);
+ $label=$name!==''?$name:$account['email'];
+ $body='<div class=participant-area><div class=participant-area-header><div><h1>Il mio profilo</h1><p class=muted>'.h($label).
+  '</p></div>'.a('participant-home','I miei eventi',[],'button secondary').'</div>'.
+  '<section class=surface><h2>Dati personali</h2><p class=muted>'.h($account['email']).'</p>'.
+  '<form method=post enctype="multipart/form-data" action="'.h(url('participant-profile')).'">'.csrf().
+  '<input type=hidden name=action value=profile>'.participantDetailFields($account).
+  linkedinProfileField($account['linkedin']);
+ if($account['linkedin']!=='')
+  $body.='<p><a href="'.h($account['linkedin']).'" target=_blank rel="noopener noreferrer">Apri il profilo LinkedIn</a></p>';
+ if($photo)$body.='<img class=participant-avatar src="'.h(url('participant-photo')).'" width=100 height=100 alt="La tua foto profilo">';
+ $body.='<label>Foto profilo (facoltativa)<input type=file name=photo accept="image/jpeg,image/png,image/webp"></label>'.
+  '<p class=muted>JPG, PNG o WebP fino a 2 MB.</p>'.
+  ($photo?check('Rimuovi la foto attuale','remove_photo'):'').
+  button('Salva profilo').'</form></section><div class=profile-preference>'.
+  (flag($account['announcements'])?a('participant-email-preference','Disattiva aggiornamenti sugli eventi'):
+   post('participant-email-preference').'<button class=quiet-action name=action value=enable>Riattiva aggiornamenti sugli eventi</button></form>');
+ page('Il mio profilo',$body.'</div></div>');
+}
+
+function participantEventList(array $events): string {
+ if(!$events)return '<section class=surface><p>Non risultano iscrizioni a eventi per questo account.</p></section>';
+ $sections=['In programma'=>'','Conclusi'=>''];
+ foreach($events as $event){
+  routeEvent($event);
+  $params=['e'=>$event['id']];
+  $past=strtotime($event['end_at'])<time();
+  $key=$past?'Conclusi':'In programma';
+  $link=url('participant-event',$params);
+  $cover=publicEventVisible($event)&&eventHasCover($event)?
+   '<img loading=lazy alt="" src="'.h(url('cover',$params)).'">':
+   '<div class="event-art art-'.(crc32($event['slug'])%4).'" aria-hidden=true></div>';
+  $sections[$key].='<li><article class="surface participant-event-row">'.
+   '<a class=participant-event-cover href="'.h($link).'" tabindex="-1" aria-hidden=true>'.$cover.'</a>'.
+   '<div><p class=participant-event-date>'.h(formatEventTime($event['start_at'])).'</p>'.
+   '<h3>'.a('participant-event',$event['title'],$params).'</h3><p class=muted>'.h(eventLocation($event)).'</p></div>'.
+   '<span class=pill>'.(flag($event['attended'])?'Presenza registrata':'Iscrizione confermata').'</span>'.a('participant-ticket-view','Mostra QR',$params,'button secondary').'</article></li>';
+ }
+ $html='';
+ foreach($sections as $title=>$items){
+  if($items!=='')$html.='<section class=participant-event-group><h2>'.h($title).'</h2><ul>'.$items.'</ul></section>';
+ }
+ return $html;
+}

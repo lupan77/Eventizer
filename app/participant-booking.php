@@ -1,0 +1,142 @@
+<?php
+declare(strict_types=1);
+defined('AMV') || exit;
+
+function participantBookingRows(int $eventId,array $account,bool $lock=false,bool $present=false): array {
+ [$owner,$args]=participantBookingOwner($account['identity_email'],participantSessionIsTest());
+ return rows('SELECT p.id,p.badge FROM people p WHERE p.event_id=? AND p.eligible AND p.registered AND '.$owner.
+  ($present?' AND p.checked_in IS NOT NULL':'').' ORDER BY (p.portal_account_id=?) DESC NULLS LAST,p.id'.
+  ($lock?' FOR UPDATE OF p':''),[$eventId,...$args,$account['id']]);
+}
+
+function participantCancellationToken(int $eventId,array $account,array $bookings): string {
+ return hash_hmac('sha256',json_encode([$eventId,(int)$account['id'],$bookings],JSON_THROW_ON_ERROR),
+  $_SESSION[csrfSessionKey()]);
+}
+
+function queueCancellationNotices(array $event,array $account): void {
+ $testEvent=flag($event['test_only']);
+ $simulate=$testEvent||mailMode(participantMailSettings())==='test';
+ $mode=$simulate?'test':'live';
+ $expires=$simulate?time()+600:null;
+ $address=$account['email'];
+ $eventDetails=$event['title']."\n".formatEventTime($event['start_at']);
+ enqueuePortalMail($mode,'cancellation',$address,'Iscrizione annullata | Eventizer',
+  "La tua iscrizione è stata annullata.\n\n".$eventDetails,$expires);
+ $name=trim($account['first_name'].' '.$account['last_name']);
+ $participant=$name===''?$address:$name.' <'.$address.'>';
+ $admins=rows('SELECT DISTINCT lower(email) AS email FROM users WHERE admin AND active
+  AND (NOT test_only OR CAST(? AS boolean)) AND lower(email)<>?',[(int)$testEvent,$address]);
+ foreach($admins as $admin){
+  enqueuePortalMail($mode,'cancellation',$admin['email'],'Iscrizione annullata da un partecipante | Eventizer',
+   "Un partecipante ha annullato la propria iscrizione.\n\n".$eventDetails."\n\nPartecipante\n".$participant,$expires);
+ }
+}
+
+function participantCancel(int $eventId,array $account,bool $isPost): void {
+ $event=event($eventId);
+ if(flag($event['test_only'])!==flag($account['test_only']))error(404,'Iscrizione non disponibile.');
+ if($isPost){
+  if(($_POST['confirm']??null)!=='1'){
+   flash('Seleziona la casella per confermare l’annullamento.');
+   amvRedirect('participant-cancel',['e'=>$eventId]);
+  }
+  ensureMailQueue();
+  $result=atomic(function()use($eventId,$account){
+   $current=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$eventId]);
+   if(!$current||flag($current['test_only'])!==flag($account['test_only']))return 'missing';
+   $bookings=participantBookingRows($eventId,$account,true);
+   if(!$bookings)return 'missing';
+   $token=$_POST['booking_token']??null;
+   if(!is_string($token)||!hash_equals(participantCancellationToken($eventId,$account,$bookings),$token))return 'stale';
+   $ids=array_column($bookings,'id');
+   $marks=implode(',',array_fill(0,count($ids),'?'));
+   query("UPDATE people SET eligible=false,sharing=false,cancelled_at=clock_timestamp()
+    WHERE event_id=? AND id IN ($marks)",[$eventId,...$ids]);
+   queueCancellationNotices($current,$account);
+   promoteWaitlist($current);
+   audit('iscrizione annullata dal partecipante',$eventId);
+   return 'cancelled';
+  });
+  if($result==='missing')error(404,'Iscrizione non disponibile. Potrebbe essere già stata annullata.');
+  if($result==='stale'){
+   flash('L’iscrizione è cambiata. Verifica i dati prima di confermare.');
+   amvRedirect('participant-cancel',['e'=>$eventId]);
+  }
+  flash('Iscrizione annullata. Le notifiche sono state registrate.');
+  amvRedirect('participant-home');
+ }
+ $bookings=participantBookingRows($eventId,$account);
+ if(!$bookings)error(404,'Iscrizione non disponibile.');
+ $form=post('participant-cancel',['e'=>$eventId]);
+ page('Annulla iscrizione',heading('Annulla iscrizione',$event['title']).
+  '<section class="surface setup" aria-label="Conferma annullamento">'.
+  '<p>La tua iscrizione a questo evento verrà annullata e il biglietto non sarà più valido.</p>'.
+  $form.'<input type=hidden name=booking_token value="'.h(participantCancellationToken($eventId,$account,$bookings)).'">'.
+  '<label class=toggle><input type=checkbox name=confirm value=1 required>Confermo di voler annullare la mia iscrizione</label>'.
+  '<div class=booking-actions>'.a('participant-event','Mantieni iscrizione',['e'=>$eventId],'button secondary').
+  button('Conferma annullamento','danger').'</div></form></section>', ['noindex'=>true]);
+}
+
+function participantSponsorPreference(array $event,array $account,bool $isPost): void {
+ $id=(int)$event['id'];
+ $test=flag($event['test_only']);
+ if(!flag($event['sponsors_open'])&&!flag($event['sharing_enabled']))error(404,'Preferenza non disponibile per questo evento.');
+ routeEvent($event);
+ $params=['e'=>$id];
+ $sponsors=rows('SELECT name FROM sponsors WHERE event_id=? AND active ORDER BY name,id',[$id]);
+ if($isPost){
+  $choice=field('sharing');
+  if(!in_array($choice,['0','1'],true))error(400,'Indica la preferenza di condivisione.');
+  $enabled=(int)$choice;
+  [$owner,$args]=participantBookingOwner($account['identity_email'],participantSessionIsTest());
+  $updated=query('UPDATE people p SET sharing=? FROM events e WHERE e.id=? AND e.id=p.event_id
+   AND e.test_only=? AND p.eligible AND p.registered AND '.$owner.'
+   AND (NOT CAST(? AS boolean) OR (e.sponsors_open AND EXISTS(SELECT 1 FROM sponsors s WHERE s.event_id=e.id AND s.active)))',
+   [$enabled,$id,(int)$test,...$args,$enabled])->rowCount();
+  if(!$updated)error(404,'Preferenza non disponibile per questo evento.');
+  flash($enabled?'Condivisione con gli sponsor attivata.':'Condivisione con gli sponsor revocata.');
+  amvRedirect($enabled||flag($event['sponsors_open'])?'participant-sharing':'participant-event',$params);
+ }
+ $enabled=flag($event['sharing_enabled']);
+ $body=heading('Dati per gli sponsor',$event['title']).'<section class="surface setup">'.
+  '<p>Se autorizzi la condivisione, gli sponsor di questo evento potranno ricevere nome, cognome, azienda, ruolo ed email dopo il check-in, per contattarti in relazione all’evento.</p>'.
+  ($sponsors?'<p><strong>Sponsor attivi</strong><br>'.h(implode(', ',array_column($sponsors,'name'))).'</p>':'').
+  '<p>'.($enabled?'Condivisione attiva.':'Condivisione disattivata.').'</p>';
+ if($enabled||($sponsors&&flag($event['sponsors_open']))){
+  $body.=post('participant-sharing',$params).'<div class=booking-actions>'.
+   a('participant-event','Torna all’iscrizione',$params,'button secondary').
+   ($enabled?'<button name=sharing value=0>Revoca condivisione</button>':'<button name=sharing value=1>Autorizza condivisione</button>').
+   '</div></form>';
+ }else $body.=a('participant-event','Torna all’iscrizione',$params,'button secondary');
+ page('Dati per gli sponsor',$body.'</section>',['noindex'=>true]);
+}
+
+function participantBookingPage(array $event,string $identity,bool $test): void {
+ $eventId=(int)$event['id'];
+ routeEvent($event);
+ $GLOBALS['event_assets']=true;
+ $where=eventAddress($event);
+ $description=eventDescription($event);
+ $body='<article class="participant-area booking-detail">'.heading($event['title'],'La mia iscrizione').
+  '<section class="surface booking-summary" aria-labelledby=booking-summary-title>'.
+  '<div class=booking-title><h2 id=booking-summary-title>Riepilogo iscrizione</h2>'.
+  '<div class=booking-status><span class=pill>Iscrizione confermata</span>'.
+  (flag($event['attended'])?'<span class=pill>Presenza registrata</span>':'').
+  ($test?'<span class=pill>Evento di prova</span>':'').'</div></div>'.
+  '<dl class=booking-facts><div><dt>Data e ora</dt><dd>'.h(formatEventTime($event['start_at'])).'</dd></div>'.
+  ($where===''?'':'<div><dt>Luogo</dt><dd>'.h($where).'</dd></div>').
+  '<div><dt>Email</dt><dd>'.h($identity).'</dd></div></dl>'.
+  '<div class=booking-actions>'.
+  ((flag($event['sponsors_open'])||flag($event['sharing_enabled']))?a('participant-sharing','Dati per gli sponsor',['e'=>$eventId]):'').
+  ($event['agenda']?a('participant-agenda','La mia agenda',['e'=>$eventId],'button secondary'):'').
+  (feedbackOpen($event)?a('participant-feedback','Lascia un feedback',['e'=>$eventId],'button secondary'):'').
+  a('participant-cancel','Annulla iscrizione',['e'=>$eventId],'button secondary booking-cancel').
+  '</div></section>'.
+  '<section class="surface ticket-card"><div><h2>Biglietto per il check-in</h2><p>Mostra questo QR al desk dal telefono o dall’email di conferma.</p></div>'.
+  '<img class=ticket-qr src="'.h(url('participant-ticket',['e'=>$eventId])).'" width=264 height=264 alt="QR personale per il check-in">'.
+  post('participant-ticket-resend',['e'=>$eventId]).button('Reinvia biglietto via email','secondary').'</form></section>'.
+  ($description===''?'':'<section class=surface><h2>Informazioni sull’evento</h2><div class=event-prose>'.$description.'</div></section>').
+  renderAgenda($event,false).'</article>';
+ page($event['title'],$body,['noindex'=>true]);
+}

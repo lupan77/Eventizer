@@ -1,0 +1,247 @@
+<?php
+declare(strict_types=1);
+defined('AMV') || exit;
+
+const CAMPAIGN_STATES=['draft'=>'Bozza','scheduled'=>'Programmato','running'=>'In elaborazione','completed'=>'Concluso','cancelled'=>'Annullato'];
+const CAMPAIGN_RESULTS=['queued'=>'In coda','sending'=>'In invio','accepted'=>'Accettate dal servizio','failed'=>'Non accettate',
+ 'simulated'=>'Simulate','skipped'=>'Escluse','uncertain'=>'Esito da verificare'];
+
+function campaignAdmin(string $route,bool $isPost): void {
+ $admin=admin();
+ ensureCampaignSchema();
+ $id=id('c');
+ if($route==='admin-campaign-image'){
+  if($isPost){
+   $source=uploadedPortalImage('image',500000,8,8,2400,2400);
+   $info=getimagesize($source);
+   if(!in_array($info[2],[IMAGETYPE_JPEG,IMAGETYPE_PNG],true))throw new DomainException('Per le email usa JPG o PNG.');
+   $token=bin2hex(random_bytes(16));
+   savePortalImage($source,campaignImagePath($token));
+   try{query('INSERT INTO mail_campaign_images(token,admin_id) VALUES(?,?)',[$token,$admin['id']]);}
+   catch(Throwable $exception){unlink(campaignImagePath($token));throw $exception;}
+   campaignJson(['token'=>$token,'url'=>campaignImageUrl($token)]);
+  }
+  $token=$_GET['t']??'';
+  if(!is_string($token)||!preg_match('/\A[a-f0-9]{32}\z/',$token)||
+   !one('SELECT 1 FROM mail_campaign_images WHERE token=? AND (campaign IS NOT NULL OR admin_id=?)',[$token,$admin['id']]))
+   error(404,'Immagine non disponibile.');
+  servePortalImage(campaignImagePath($token));
+ }
+ if($route==='admin-campaign-settings'){
+  if($isPost){
+   $origin=rtrim(field('origin',512),'/');
+   $parts=parse_url($origin);
+   if($origin!==''&&(!campaignHttps($origin)||isset($parts['query'])||isset($parts['fragment'])))
+    throw new DomainException('Inserisci l’indirizzo HTTPS del portale, con l’eventuale sottocartella.');
+   $minute=filter_var(field('minute'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>25]]);
+   $day=filter_var(field('day'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>9500]]);
+   if(!$minute||!$day)throw new DomainException('Imposta valori nei limiti indicati.');
+   query('INSERT INTO mail_campaign_settings(singleton,origin,per_minute,per_day) VALUES(true,?,?,?)
+    ON CONFLICT(singleton) DO UPDATE SET origin=excluded.origin,per_minute=excluded.per_minute,per_day=excluded.per_day',[$origin,$minute,$day]);
+   audit('impostazioni comunicazioni aggiornate');
+   flash('Impostazioni salvate.');amvRedirect($route);
+  }
+  $settings=campaignSettings();
+  page('Impostazioni comunicazioni',heading('Impostazioni comunicazioni','Amministrazione').campaignNavigation().'<section class="surface setup">'.
+   '<p>Usa una quota compatibile con il limite tenant e con gli altri invii della casella.</p>'.post($route).
+   in('Indirizzo pubblico HTTPS per i link di disiscrizione','origin',$settings['origin'],'url',false,'placeholder="'.h(PRODUCT_URL).'"').
+   in('Tentativi delle comunicazioni al minuto (1–25)','minute',(string)$settings['per_minute'],'number',true,'min=1 max=25').
+   in('Tentativi delle comunicazioni in 24 ore (1–9.500)','day',(string)$settings['per_day'],'number',true,'min=1 max=9500').
+   button('Salva impostazioni').'</form></section>');return;
+ }
+ if($route==='admin-campaign'&&$isPost){
+  $action=field('action');
+  if($action==='save')saveCampaign($id,(int)$admin['id']);
+  if(!$id)error(404,'Comunicazione non trovata.');
+  if($action==='schedule')scheduleCampaign($id);
+  if($action==='cancel'){
+   if(!query("UPDATE mail_campaigns SET state='cancelled',finished_at=clock_timestamp() WHERE id=? AND state='scheduled'",[$id])->rowCount())
+    throw new DomainException('Puoi annullare una comunicazione ancora programmata.');
+   audit('comunicazione annullata');flash('Invio annullato.');amvRedirect($route,['c'=>$id]);
+  }
+  error(405,'Operazione non disponibile.');
+ }
+ if($isPost)error(405,'Operazione non disponibile.');
+ if($route==='admin-campaigns'){
+  $body=heading('Comunicazioni','Amministrazione').campaignNavigation().
+   '<div class=toolbar>'.a('admin-campaign','Nuova comunicazione',[],'button').a('admin-campaign-settings','Limiti e link').a('admin-mail','Servizio email').'</div>';
+  $list=rows('SELECT * FROM mail_campaigns ORDER BY id DESC');
+  foreach($list as $item)$body.='<article class="surface campaign-entry"><div><strong>'.h($item['subject']).'</strong><p>'.
+   h(campaignAudienceLabel($item).' · '.CAMPAIGN_STATES[$item['state']]).'</p></div>'.
+   a('admin-campaign','Apri',['c'=>$item['id']]).'</article>';
+  page('Comunicazioni',$body.($list?'':'<p>Non ci sono ancora comunicazioni.</p>'));return;
+ }
+ $campaign=$id?one('SELECT * FROM mail_campaigns WHERE id=?',[$id]):null;
+ if($id&&!$campaign)error(404,'Comunicazione non trovata.');
+ if($route==='admin-campaign-status'||$route==='admin-campaign-csv'){
+  if(!$campaign)error(404,'Comunicazione non trovata.');
+  if($route==='admin-campaign-status')campaignJson(campaignStatus($campaign));
+  $report=rows('SELECT recipient,state,attempts,result_at,detail FROM mail_campaign_recipients WHERE campaign=? ORDER BY recipient',[$id]);
+  foreach($report as &$row){
+   $row['state']=CAMPAIGN_RESULTS[$row['state']];
+   if($row['result_at'])$row['result_at']=formatEventTime($row['result_at']);
+  }
+  unset($row);
+  audit('export report comunicazione');
+  csv('comunicazione-'.$id.'.csv',['Destinatario','Stato','Tentativi','Ultimo esito (Roma)','Dettaglio'],$report);
+ }
+ if(!$campaign||$campaign['state']==='draft'){editCampaign($campaign);return;}
+ campaignReport($campaign);
+}
+
+function campaignJson(array $data): never {
+ header('Content-Type: application/json; charset=utf-8');
+ echo json_encode($data,JSON_THROW_ON_ERROR);
+ exit;
+}
+
+function campaignNavigation(): string {
+ return '<div class=toolbar>'.a('admin','Amministrazione').a('admin-campaigns','Comunicazioni').'</div>';
+}
+
+function campaignAudienceLabel(array $campaign): string {
+ return $campaign['audience']==='portal'?'Iscritti al portale con avvisi attivi':$campaign['event_title'];
+}
+
+function campaignStatus(array $campaign): array {
+ return [
+  'state'=>CAMPAIGN_STATES[$campaign['state']],
+  'counts'=>campaignStats((int)$campaign['id']),
+  'started'=>$campaign['started_at']?formatEventTime($campaign['started_at']):'',
+  'finished'=>$campaign['finished_at']?formatEventTime($campaign['finished_at']):'',
+  'paused'=>in_array($campaign['state'],['scheduled','running'],true)&&mailMode(participantMailSettings())!==$campaign['transport'],
+ ];
+}
+
+function saveCampaign(int $id,int $adminId): never {
+ $audience=field('audience');
+ $subject=field('subject',1020);
+ if(!mb_check_encoding($subject,'UTF-8')||mb_strlen($subject)<1||mb_strlen($subject)>255||preg_match('/[\r\n]/',$subject))
+  throw new DomainException('Inserisci un oggetto valido fino a 255 caratteri.');
+ $eventId=filter_var(field('event_id'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+ $eventTitle='';
+ if($audience==='event'){
+  $event=one('SELECT id,title FROM events WHERE id=? AND NOT archived',[$eventId?:0]);
+  if(!$event)throw new DomainException('Scegli un evento non archiviato.');
+  $eventTitle=$event['title'];
+ }elseif($audience==='portal')$eventId=null;
+ else throw new DomainException('Scegli i destinatari.');
+ $raw=field('body',80000);
+ if(!mb_check_encoding($raw,'UTF-8')||!class_exists(DOMDocument::class))throw new DomainException('Verifica che PHP DOM sia disponibile e il testo sia UTF-8.');
+ $images=[];
+ $html=cleanRichText($raw,$images);
+ if(!trim(html_entity_decode(strip_tags($html),ENT_QUOTES|ENT_HTML5,'UTF-8'))&&!str_contains($html,'<img '))
+  throw new DomainException('Inserisci il contenuto della comunicazione.');
+ if(count($images)>3)throw new DomainException('Inserisci fino a tre immagini caricate per messaggio.');
+ $id=atomic(function()use($id,$adminId,$audience,$eventId,$eventTitle,$subject,$html,$images){
+  $values=[$audience,$eventId,$eventTitle,$subject,$html];
+  if($id){
+   if(!query("UPDATE mail_campaigns SET audience=?,event_id=?,event_title=?,subject=?,body=? WHERE id=? AND state='draft'",
+    [...$values,$id])->rowCount())throw new DomainException('Puoi modificare una bozza.');
+  }else{
+   $id=(int)one('INSERT INTO mail_campaigns(owner,audience,event_id,event_title,subject,body) VALUES(?,?,?,?,?,?) RETURNING id',
+    [$adminId,...$values])['id'];
+  }
+  foreach(array_keys($images) as $token){
+   if(!query('UPDATE mail_campaign_images SET campaign=? WHERE token=? AND (campaign=? OR (campaign IS NULL AND admin_id=?))',
+    [$id,$token,$id,$adminId])->rowCount()||!is_file(campaignImagePath($token)))throw new DomainException('Un’immagine caricata non è disponibile.');
+  }
+  audit('bozza comunicazione salvata',$eventId?:null);
+  return $id;
+ });
+ flash('Bozza salvata.');
+ amvRedirect('admin-campaign',['c'=>$id]);
+}
+
+function scheduleCampaign(int $id): never {
+ $mode=mailMode(participantMailSettings());
+ if(!in_array($mode,['graph','smtp','test'],true))throw new DomainException('Attiva prima il servizio email o la modalità Test.');
+ $when=null;
+ $action=field('when');
+ if($action==='later'){
+  $value=field('send_at');
+  $zone=new DateTimeZone('Europe/Rome');
+  $time=DateTimeImmutable::createFromFormat('!Y-m-d\TH:i',$value,$zone);
+  if(!$time||$time->format('Y-m-d\TH:i')!==$value||$time->getTimestamp()<=time())
+   throw new DomainException('Indica una data e ora future nel fuso Europe/Rome.');
+  $when=$time->format(DATE_ATOM);
+ }elseif($action!=='now')throw new DomainException('Scegli quando inviare la comunicazione.');
+ atomic(function()use($id,$mode,$when){
+  $campaign=one("SELECT * FROM mail_campaigns WHERE id=? AND state='draft' FOR UPDATE",[$id]);
+  if(!$campaign)throw new DomainException('La comunicazione è già stata programmata.');
+  if($mode!=='test'){
+   if($campaign['audience']==='portal'&&campaignSettings()['origin']==='')
+    throw new DomainException('Indica l’indirizzo pubblico del portale nelle impostazioni Comunicazioni.');
+   if(!campaignAddresses($campaign))throw new DomainException('Non ci sono ancora destinatari validi per questo pubblico.');
+  }
+  query("UPDATE mail_campaigns SET state='scheduled',transport=?,send_at=coalesce(CAST(? AS timestamptz),clock_timestamp()) WHERE id=?",
+   [$mode,$when,$id]);
+  audit('invio comunicazione programmato',$campaign['event_id']?(int)$campaign['event_id']:null);
+ });
+ flash($when?'Comunicazione programmata.':'Comunicazione in coda.');
+ amvRedirect('admin-campaign',['c'=>$id]);
+}
+
+function editCampaign(?array $campaign): void {
+ $params=$campaign?['c'=>$campaign['id']]:[];
+ $audience=$campaign['audience']??'event';
+ $options='<option value="">Scegli un evento</option>';
+ foreach(rows('SELECT id,title,start_at FROM events WHERE NOT archived ORDER BY start_at DESC') as $event)
+  $options.='<option value="'.h($event['id']).'"'.(($campaign['event_id']??null)==$event['id']?' selected':'').'>'.
+   h($event['title'].' · '.formatEventTime($event['start_at'])).'</option>';
+ [$content]=campaignContent($campaign['body']??'',false);
+ $body=heading($campaign?'Bozza comunicazione':'Nuova comunicazione','Comunicazioni').campaignNavigation().'<section class="surface campaign-compose">'.
+  post('admin-campaign',$params).'<input type=hidden name=action value=save>'.
+  '<label>Destinatari<select name=audience data-campaign-audience><option value=event>Iscritti a un evento</option>'.
+  '<option value=portal'.($audience==='portal'?' selected':'').'>Iscritti al portale con avvisi attivi</option></select></label>'.
+  '<label data-campaign-event>Evento<select name=event_id>'.$options.'</select></label>'.
+  in('Oggetto','subject',$campaign['subject']??'','text',true,'maxlength=255').
+  '<div class=campaign-editor data-campaign-editor data-upload="'.h(url('admin-campaign-image')).'">'.
+  '<label id=mail-body-label for=mail-body-source>Messaggio</label><textarea id=mail-body-source name=body rows=9>'.h($campaign['body']??'').'</textarea>'.
+  '<div class=campaign-tools role=group aria-label="Formattazione messaggio" hidden>'.
+  '<button type=button data-format=bold><b>Grassetto</b></button><button type=button data-format=italic><i>Corsivo</i></button>'.
+  '<button type=button data-format=underline><u>Sottolineato</u></button><button type=button data-format=heading>Titolo</button>'.
+  '<button type=button data-format=insertUnorderedList>Elenco</button><button type=button data-format=link>Link</button>'.
+  '<button type=button data-format=image>Immagine</button><input type=file data-campaign-file accept="image/jpeg,image/png" hidden>'.
+  '</div><div class=campaign-rich contenteditable=true role=textbox aria-multiline=true aria-labelledby=mail-body-label hidden>'.$content.'</div>'.
+  '<p class=muted data-editor-status role=status></p></div>'.button('Salva bozza').'</form></section>';
+ if($campaign){
+  $size=count(campaignAddresses($campaign));
+  $mode=mailMode(participantMailSettings());
+  $body.='<section class=surface><h2>Invio</h2><p>'.h($size===1?'1 indirizzo valido al momento.':$size.' indirizzi validi al momento.').' Il pubblico viene ricalcolato all’avvio.</p>'.
+   '<p>'.h(campaignAudienceLabel($campaign)).($mode==='test'?' · Modalità Test, destinatari simulati':'').'</p>'.
+   post('admin-campaign',$params).'<input type=hidden name=action value=schedule>'.
+   '<div class=toolbar><button name=when value=now>Metti in coda ora</button></div>'.
+   in('Data e ora in Italia','send_at','','datetime-local',false).
+   '<button name=when value=later class=secondary>Programma invio</button></form></section>';
+ }
+ campaignPage('Comunicazione',$body);
+}
+
+function campaignReport(array $campaign): void {
+ $id=(int)$campaign['id'];
+ $status=campaignStatus($campaign);
+ $body=heading($campaign['subject'],'Comunicazioni').campaignNavigation().'<section class=surface>'.
+  '<div data-campaign-report="'.h(url('admin-campaign-status',['c'=>$id])).'"><h2 data-campaign-state aria-live=polite>'.
+  h($status['state']).'</h2><p>'.h(campaignAudienceLabel($campaign)).' · '.
+  h($campaign['transport']==='test'?'Modalità Test':($campaign['transport']==='graph'?'Microsoft Graph':'SMTP')).
+  ' · '.h(formatEventTime($campaign['send_at'])).'</p><dl class=campaign-stats>';
+ foreach(CAMPAIGN_RESULTS as $key=>$label)$body.='<div><dt>'.h($label).'</dt><dd data-count="'.h($key).'">'.h($status['counts'][$key]).'</dd></div>';
+ $body.='</dl><p class=muted data-report-timing>'.h(implode(' · ',array_filter([
+  $status['started']?'Avvio '.$status['started']:'',
+  $status['finished']?'Fine '.$status['finished']:'',
+ ]))).'</p><p class=muted data-report-pause'.($status['paused']?'':' hidden').'>Invio sospeso. Ripristina la modalità email usata quando è stato programmato.</p>'.
+  '<p class=muted data-report-connection role=status></p></div>'.
+  '<p>Per verificare la consegna o un mancato recapito usa la traccia messaggi di Exchange.</p>'.
+  a('admin-campaign-csv','Scarica report CSV',['c'=>$id],'button secondary');
+ if($campaign['state']==='scheduled')$body.=post('admin-campaign',['c'=>$id]).
+  '<input type=hidden name=action value=cancel>'.button('Annulla invio','secondary').'</form>';
+ [$content]=campaignContent($campaign['body'],false);
+ $body.='</section><section class=surface><h2>Anteprima del messaggio</h2><div class="campaign-rich campaign-preview">'.$content.'</div></section>';
+ campaignPage('Report comunicazione',$body);
+}
+
+function campaignPage(string $title,string $body): void {
+ $GLOBALS['campaign_assets']=true;
+ page($title,$body);
+}

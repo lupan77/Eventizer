@@ -1,0 +1,9 @@
+[req]
+distinguished_name = portal_name
+
+[portal_name]
+
+[mail_certificate]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+subjectKeyIdentifier = hash

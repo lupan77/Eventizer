@@ -1,0 +1,192 @@
+<?php
+declare(strict_types=1);
+defined('AMV') || exit;
+const STORAGE = __DIR__.'/../storage';
+const STATE = STORAGE.'/config.php';
+const PRODUCT_NAME = 'Eventizer';
+const PRODUCT_URL = 'https://eventizer.it';
+date_default_timezone_set('Europe/Rome');
+
+function h(mixed $v): string {return htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
+function amvRedirect(string $route, array $params=[]): never {header('Location: '.url($route,$params),true,303);exit;}
+function field(string $name,int $limit=500): string {
+ $v=$_POST[$name]??''; if(!is_string($v) || strlen($v)>$limit) throw new DomainException('Controlla la lunghezza dei campi.');
+ return trim($v);
+}
+function inputPassword(string $name,int $limit=72): string {
+ $v=$_POST[$name]??''; if(!is_string($v) || strlen($v)>$limit || str_contains($v,"\0")) throw new DomainException('Password non valida.');
+ return $v;
+}
+function makePassword(string $name): string {
+ $v=inputPassword($name); if(strlen($v)<8) throw new DomainException('Usa almeno 8 caratteri per la password.');
+ return password_hash($v,PASSWORD_DEFAULT);
+}
+function email(): string {
+ $v=strtolower(field('email',254));if(!filter_var($v,FILTER_VALIDATE_EMAIL)) throw new DomainException('Inserisci un indirizzo email valido.');return $v;
+}
+function db(array $c,?string $dbName=null,?string $user=null,?string $password=null): PDO {
+ return new PDO('pgsql:host='.$c['host'].';port='.$c['port'].';dbname='.($dbName??$c['name']).
+  ';sslmode='.$c['tls'].(!empty($c['ca'])?";sslrootcert='".$c['ca']."'":''),
+  $user??$c['user'],$password??$c['password'],[
+   PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,
+   PDO::ATTR_EMULATE_PREPARES=>false,
+   PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,
+   PDO::ATTR_TIMEOUT=>6,
+  ]);
+}
+function query(string $sql,array $args=[]): PDOStatement {
+ global $db;
+ $st=$db->prepare($sql);$st->execute($args);return $st;
+}
+function one(string $sql,array $args=[]): ?array {return query($sql,$args)->fetch()?:null;}
+function rows(string $sql,array $args=[]): array {return query($sql,$args)->fetchAll();}
+function flag(mixed $v): bool {return $v===true || $v===1 || $v==='1' || $v==='t';}
+function atomic(callable $fn): mixed {
+ global $db;$db->beginTransaction();
+ try{$result=$fn();$db->commit();return $result;}catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+function event(int $id): array {
+ global $area;
+ $event=one('SELECT * FROM events WHERE id=?',[$id])??error(404,'Evento non trovato.');
+ if(in_array($area??null,['desk','sponsor'],true)&&flag($event['test_only'])&&!testModeActive())
+  error(404,'Evento di prova non disponibile.');
+ routeEvent($event);
+ return $event;
+}
+function me(): ?array {
+ static $resolved=false,$user=null;
+ if($resolved)return $user;
+ $resolved=true;
+ if(!isset($_SESSION['uid']))return null;
+ $user=one('SELECT id,name,email,admin,test_only FROM users WHERE id=? AND active AND version=? AND (NOT test_only OR ?)',
+  [$_SESSION['uid'],$_SESSION['version'],(int)testModeActive()]);
+ if($user&&flag($user['test_only'])&&
+  (!isset($_SESSION['staff_test'])||$_SESSION['staff_test_revision']!==(participantMailSettings()['test_revision']??null)))
+  $user=null;
+ return $user;
+}
+function standard(): bool {return !isset($_SESSION['pin_event']);}
+function admin(): array {
+ $u=me();
+ if(!$u)amvRedirect('admin-login');
+ if(!standard()||!flag($u['admin']))error(403,'Questa pagina è riservata agli amministratori.');
+ return $u;
+}
+function desk(int $e): array {
+ $u=me(); if(!$u) amvRedirect('desk-login',['e'=>$e]);
+ $event=event($e);
+ if(!flag($event['desk_open'])||flag($event['archived']))error(403,'Il desk di questo evento è disabilitato.');
+ if(flag($u['test_only'])&&!flag($event['test_only']))error(403,'Questo desk richiede un account operativo.');
+ if(standard() && flag($u['admin']))return $event;
+ $permit=one('SELECT version FROM desks WHERE user_id=? AND event_id=?',[$u['id'],$e]);
+ if(!$permit || (!standard() && ([$_SESSION['pin_event'],$_SESSION['pin_epoch'],$_SESSION['pin_version']]!==[$e,(int)$event['pin_epoch'],(int)$permit['version']])))
+  error(403,'Accesso alla postazione revocato. Accedi di nuovo.');
+ return $event;
+}
+function sponsor(int $id): array {
+ $u=me();
+ if(!$u){
+  $e=id('e')?:((int)(one('SELECT event_id FROM sponsors WHERE id=?',[$id])['event_id']??0));
+  amvRedirect($e?'sponsor-event':'sponsor-index',$e?['e'=>$e]:[]);
+ }
+ if(!standard())error(403,'Entra con il tuo account per usare l’area sponsor.');
+ $s=one('SELECT s.id,s.event_id,s.name,s.full_export,s.registrants_export,s.export_until,s.logo IS NOT NULL AS has_logo,e.title,e.end_at FROM sponsors s JOIN events e ON e.id=s.event_id
+  JOIN sponsor_users m ON m.sponsor_id=s.id AND m.user_id=?
+  WHERE s.id=? AND s.active AND e.sponsors_open AND NOT e.archived AND (NOT e.test_only OR ?)
+   AND (NOT CAST(? AS boolean) OR e.test_only)',[$u['id'],$id,(int)testModeActive(),(int)flag($u['test_only'])]);
+ return $s??error(403,'Accesso a questo stand non abilitato.');
+}
+function audit(string $action,?int $e=null,?int $s=null): void {
+ global $area;
+ query('INSERT INTO audit(user_id,event_id,sponsor_id,action) VALUES(?,?,?,?)',[($area??null)==='public'?null:($_SESSION['uid']??null),$e,$s,$action]);
+}
+function clearStaffSession(): void {
+ unset($_SESSION['uid'],$_SESSION['version'],$_SESSION['staff_test'],$_SESSION['staff_test_revision'],
+  $_SESSION['pin_event'],$_SESSION['pin_epoch'],$_SESSION['pin_version'],$_SESSION['csrf']);
+}
+function signIn(array $u,array $extra=[]): void {
+ if(flag($u['test_only']??false))$extra+=['staff_test'=>true,'staff_test_revision'=>participantMailSettings()['test_revision']??null];
+ clearStaffSession();
+ session_regenerate_id(true);
+ $_SESSION=['uid'=>(int)$u['id'],'version'=>(int)$u['version']]+$extra+$_SESSION;
+}
+function csrfSessionKey(): string {return ($GLOBALS['area']??null)==='public'?'participant_csrf':'csrf';}
+function csrf(): string {return '<input type=hidden name=csrf value="'.h($_SESSION[csrfSessionKey()]??=bin2hex(random_bytes(24))).'">';}
+function post(string $r,array $p=[]): string {return '<form method=post action="'.h(url($r,$p)).'">'.csrf();}
+function a(string $r,string $label,array $params=[],string $class=''): string {return '<a class="'.h($class).'" href="'.h(url($r,$params)).'">'.h($label).'</a>';}
+function in(string $label,string $name,string $value='',string $type='text',bool $required=true,string $attrs=''): string {
+ return '<label>'.h($label).'<input type="'.h($type).'" name="'.h($name).'" value="'.h($value).'" '.($required?'required ':'').$attrs.'></label>';
+}
+function check(string $label,string $name,bool $on=false): string {
+ return '<label class=toggle><input type=checkbox name="'.h($name).'" value=1 '.($on?'checked':'').'>'.h($label).'</label>';
+}
+function button(string $s,string $class=''): string {return '<button class="'.h($class).'">'.h($s).'</button>';}
+function formatEventTime(string $value): string {return (new DateTimeImmutable($value))->setTimezone(new DateTimeZone('Europe/Rome'))->format('d/m/Y · H:i');}
+function flash(string $m): void {$_SESSION['notice']=$m;}
+function areaHome(): array {
+ global $area;
+ $eventId=id('e');
+ $knownEvent=isset($GLOBALS['event_slugs'][$eventId]);
+ return match($area??'public'){
+  'setup'=>['setup','Installazione',[]],
+  'admin'=>['admin','Amministrazione',[]],
+  'desk'=>$knownEvent?['desk','Desk',['e'=>$eventId]]:['desk-index','Desk',[]],
+  'sponsor'=>$knownEvent?['sponsor-event','Sponsor',['e'=>$eventId]]:['sponsor-index','Sponsor',[]],
+  'staff'=>['areas','Aree operative',[]],
+  default=>['home','Eventi',[]],
+ };
+}
+function error(int $code,string $m): never {
+ http_response_code($code);
+ [$route,$section,$params]=areaHome();
+ page('Operazione non completata','<div class="surface alert" role=alert>'.h($m).'</div>'.a($route,$section,$params));exit;
+}
+function page(string $title,string $body,array $meta=[]): void {
+ global $area,$route;
+ $site=h(siteTitle());
+ [$sectionRoute,$sectionTitle]=areaHome();
+ $portal=$area!=='setup';
+ $staff=$portal&&isset($GLOBALS['db'])?me():null;
+ $identity=$portal&&standard()?activeParticipant():null;
+ $nav=$portal?portalNavigation($identity,$staff):'';
+ $search=$portal?publicSearchBar($route==='catalog'?publicSearchTerm():''):'';
+ $subnav=$portal?portalAreaNavigation($staff):'';
+ $notice=$_SESSION['notice']??null;unset($_SESSION['notice']);
+ $css=h(asset('portal-v2.css').'?v=12');$js=h(asset('portal-v2.js').'?v=4');
+ $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-staff','participant-unsubscribe','participant-enrol',
+  'participant-cancel','participant-email-preference','participant-sharing','participant-real-access'],true)?
+  'wrap account-entry':'wrap';
+ $extra=!empty($GLOBALS['campaign_assets'])?
+  '<link rel=stylesheet href="'.h(asset('campaigns.css').'?v=2').'"><script defer src="'.h(asset('campaigns.js')).'"></script>':'';
+ if(!empty($GLOBALS['event_assets']))$extra.='<link rel=stylesheet href="'.h(asset('events.css')).'"><script defer src="'.h(asset('events.js')).'"></script>';
+ $title=($meta['title']??'')?:$title;
+ $browserTitle=$meta['browser_title']??$title.' | '.siteBrowserTitle();
+ $showHeading=!$portal||siteShowHeading();
+ if($portal)$extra.='<link rel=manifest href="'.h(url('app-manifest')).'">'.
+  '<link rel=apple-touch-icon sizes=180x180 href="'.h(appIconUrl(180)).'"><meta name=theme-color content="#091522">';
+ $extra.=seoHead($title,$meta);
+ $footer=portalFooter($area,$meta);
+ echo '<!doctype html><html lang=it><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>'.h($browserTitle).
+  '</title><link rel=stylesheet href="'.$css.'"><script defer src="'.$js.'"></script>'.$extra.'</head><body class="area-'.h($area).
+  ($identity||$staff?' has-participant':'').($staff&&standard()?' has-role-nav':'').'">'.
+  '<a class=skip href=#content>Vai al contenuto</a><header'.($portal?' class=portal-header':'').'><div class="wrap top"><a class=brand href="'.
+  h(url($portal?'home':$sectionRoute)).'"'.($showHeading?'':' aria-label="'.$site.'"').'>'.siteMark().
+  ($showHeading?'<strong>'.$site.'<small>'.h($portal?'Portale eventi':$sectionTitle).'</small></strong>':'').'</a>'.$search.($portal?'<nav aria-label="Navigazione principale">'.$nav.'</nav>':'').
+  '</div>'.$subnav.'</header>'.
+  '<main id=content class="'.$mainClass.'">'.($area==='public'&&http_response_code()<400?installAppInvitation():'').($notice?'<p role=status class=notice>'.h($notice).'</p>':'').$body.'</main>'.
+  $footer.'</body></html>';
+}
+function heading(string $title,string $context=''): string {return '<div class=page-head>'.($context?'<p>'.h($context).'</p>':'').'<h1>'.h($title).'</h1></div>';}
+function id(string $key): int {
+ $v=filter_var($_GET[$key]??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+ return $v?:0;
+}
+function csv(string $filename,array $columns,iterable $data): never {
+ header('Content-Type: text/csv; charset=utf-8');header('Content-Disposition: attachment; filename="'.$filename.'"');
+ $f=fopen('php://output','wb');fwrite($f,"\xEF\xBB\xBF");fputcsv($f,$columns,',','"','');
+ foreach($data as $row){
+  $safe=array_map(function($v){$v=(string)$v;return preg_match('/^\s*[=+\-@＝＋－＠]|^[\t\r\n]/u',$v)?"'".$v:$v;},array_values($row));
+  fputcsv($f,$safe,',','"','');
+ }
+ fclose($f);exit;
+}

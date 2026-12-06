@@ -1,0 +1,15 @@
+{
+  "name": "Eventizer",
+  "short_name": "Eventizer",
+  "description": "Eventi, biglietti e check-in di Azure Meetup Veneto",
+  "lang": "it",
+  "start_url": "../",
+  "scope": "../",
+  "display": "standalone",
+  "background_color": "#091522",
+  "theme_color": "#091522",
+  "icons": [
+    {"src": "eventizer-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "eventizer-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

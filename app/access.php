@@ -1,0 +1,135 @@
+<?php
+declare(strict_types=1);
+defined('AMV') || exit;
+
+function rateAttempt(string $scope,string $value,int $limit): bool {
+ $key=hash('sha256',$scope.'|'.$value);
+ $hit=one("INSERT INTO login_limits VALUES(?,1,clock_timestamp()) ON CONFLICT(key) DO UPDATE SET
+   attempts=CASE WHEN login_limits.started<clock_timestamp()-interval '10 minutes' THEN 1 ELSE login_limits.attempts+1 END,
+   started=CASE WHEN login_limits.started<clock_timestamp()-interval '10 minutes' THEN clock_timestamp() ELSE login_limits.started END RETURNING attempts",[$key]);
+ return (int)$hit['attempts']<=$limit;
+}
+
+function desksFor(int $uid): array {
+ return rows('SELECT e.id,e.slug,e.title,e.venue FROM events e JOIN desks d ON d.event_id=e.id
+  JOIN users u ON u.id=d.user_id WHERE d.user_id=? AND e.desk_open AND NOT e.archived
+   AND (NOT e.test_only OR ?) AND (NOT u.test_only OR e.test_only) ORDER BY e.start_at',[$uid,(int)testModeActive()]);
+}
+
+function assignedStands(int $uid,int $eventId=0): array {
+ $where=$eventId?' AND e.id=?':'';
+ return rows('SELECT s.id,s.name,s.event_id,s.logo IS NOT NULL AS has_logo,e.slug,e.title FROM sponsors s JOIN events e ON e.id=s.event_id
+  JOIN sponsor_users m ON m.sponsor_id=s.id AND m.user_id=? JOIN users u ON u.id=m.user_id
+  WHERE s.active AND e.sponsors_open AND NOT e.archived AND (NOT e.test_only OR ?)
+   AND (NOT u.test_only OR e.test_only)'.$where.' ORDER BY e.start_at,s.name',$eventId?[$uid,(int)testModeActive(),$eventId]:[$uid,(int)testModeActive()]);
+}
+
+function staffPasswordMatches(string $mail,string $password): array {
+ $key=($_SERVER['REMOTE_ADDR']??'').'|'.$mail;
+ if(!rateAttempt('staff',$key,8))error(429,'Troppi tentativi. Riprova tra dieci minuti.');
+ $users=rows('SELECT id,name,email,version,admin,password_hash,test_only FROM users WHERE identity_email=? AND active
+  AND (NOT test_only OR ?) ORDER BY test_only',[$mail,(int)testModeActive()]);
+ if(!$users)password_verify($password,'$2y$10$RWcN6U8xQ7uk5Qmu11lRuuf9RvetpV4/vpiZn3fGl/7mrrWrXzdFu');
+ return array_filter($users,fn($user)=>password_verify($password,$user['password_hash']));
+}
+
+function resetStaffAttempts(string $mail): void {
+ query('DELETE FROM login_limits WHERE key=?',[hash('sha256','staff|'.($_SERVER['REMOTE_ADDR']??'').'|'.$mail)]);
+}
+
+function staffLogin(string $route,bool $isPost,int $eventId=0): void {
+ $event=$eventId?event($eventId):null;
+ if($route==='sponsor-event'&&(!$event||!flag($event['sponsors_open'])||flag($event['archived'])))error(404,'Area sponsor non disponibile.');
+ if($route==='desk-account'&&(!$event||!flag($event['desk_open'])||flag($event['archived'])))error(404,'Desk non disponibile.');
+ $destination=match($route){'admin-login'=>'admin','desk-account'=>'desk','sponsor-event'=>'sponsor-event',default=>'areas'};
+ $params=$eventId?['e'=>$eventId]:[];
+ $message='';
+ if($isPost){
+  $mail=email();
+  foreach(staffPasswordMatches($mail,inputPassword('password')) as $user){
+   $permitted=match($route){
+    'admin-login'=>flag($user['admin']),
+    'desk-account'=>(!flag($user['test_only'])||flag($event['test_only']))&&
+     (flag($user['admin'])||one('SELECT 1 FROM desks WHERE event_id=? AND user_id=?',[$eventId,$user['id']])!==null),
+    'sponsor-event'=>assignedStands((int)$user['id'],$eventId)!==[],
+    default=>true,
+   };
+   if(!$permitted)continue;
+   resetStaffAttempts($mail);
+   signInPortalOperator($user);
+   amvRedirect($destination,$params);
+  }
+  http_response_code(403);
+  $message='<p class=alert role=alert>Credenziali non valide o accesso non abilitato.</p>';
+ }
+ $title=match($route){'admin-login'=>'Accesso amministrazione','desk-account'=>'Accesso desk','sponsor-event'=>'Accesso sponsor',default=>'Accesso operatori'};
+ $alternate=$route==='desk-account'?'<p>'.a('desk-login','Usa il PIN della postazione',$params).'</p>':'';
+ page($title,heading($title,$event['title']??'').'<section class="surface setup">'.$message.post($route,$params).
+  in('Email','email','','email',true,'autocomplete=username').in('Password','password','','password',true,'autocomplete=current-password').
+  button('Accedi').'</form>'.$alternate.'</section>');
+}
+
+function staffAreas(): void {
+ $u=me();
+ if(!$u||!standard())amvRedirect('login');
+ $html=heading('Aree operative',$u['name']).'<div class=cards>'.(flag($u['admin'])?'<article class=surface><h2>Amministrazione</h2>'.a('admin','Gestisci eventi e utenti',[],'button').'</article>':'');
+ foreach(desksFor((int)$u['id']) as $event){
+  routeEvent($event);
+  $html.='<article class=surface><h2>'.h($event['title']).'</h2>'.a('desk','Apri desk',['e'=>$event['id']],'button').'</article>';
+ }
+ foreach(assignedStands((int)$u['id']) as $stand){
+  routeEvent(['id'=>$stand['event_id'],'slug'=>$stand['slug']]);
+  $html.='<article class=surface>'.sponsorMark($stand,'stand-logo',(int)$stand['event_id']).'<p>'.h($stand['title']).'</p>'.a('stand','Apri area sponsor',['s'=>$stand['id'],'e'=>$stand['event_id']],'button').'</article>';
+ }
+ page('Aree operative',$html.'</div>');
+}
+
+function staffNavigation(string $identity): string {
+ if(!isset($GLOBALS['db']))return '';
+ $staff=standard()?me():null;
+ if(!$staff||strtolower(trim($staff['email']))!==$identity)return '';
+ $uid=(int)$staff['id'];
+ $deskLink=desksFor($uid)?primaryNavLink('desk-index','Desk','desk'):'';
+ if($deskLink===''&&$GLOBALS['area']==='desk'&&id('e')&&flag($staff['admin']))
+  $deskLink=primaryNavLink('desk','Desk','desk',['e'=>id('e')]);
+ return $deskLink.
+  (assignedStands($uid)?primaryNavLink('sponsor-index','Sponsor','sponsor'):'').
+  (flag($staff['admin'])?primaryNavLink('admin','Admin','admin'):'');
+}
+
+function sponsorArea(string $route,bool $isPost): void {
+ $user=me();$eventId=id('e');
+ if($route==='sponsor-index'){
+  if($isPost)error(405,'Apri il collegamento sponsor del tuo evento.');
+  if(!$user||!standard()){
+   page('Area sponsor',heading('Area sponsor').'<section class=surface><p>Apri il collegamento sponsor dell’evento ricevuto dall’organizzatore.</p></section>');
+   return;
+  }
+  $events=[];
+  foreach(assignedStands((int)$user['id']) as $stand)$events[$stand['event_id']]=$stand;
+  $html=heading('Area sponsor').'<div class=cards>';
+  foreach($events as $stand){
+   routeEvent(['id'=>$stand['event_id'],'slug'=>$stand['slug']]);
+   $html.='<section class=surface><h2>'.h($stand['title']).'</h2>'.a('sponsor-event','Apri evento',['e'=>$stand['event_id']],'button').'</section>';
+  }
+  if(!$events)$html.='<p>Nessun evento assegnato.</p>';
+  page('Area sponsor',$html.'</div>');return;
+ }
+ $event=event($eventId);
+ if(!flag($event['sponsors_open'])||flag($event['archived']))error(404,'Area sponsor non disponibile.');
+ if($isPost||!$user||!standard()){staffLogin('sponsor-event',$isPost,$eventId);return;}
+ $stands=assignedStands((int)$user['id'],$eventId);
+ if(count($stands)===1){
+  $id=(int)$stands[0]['id'];
+  $_GET['s']=(string)$id;
+  $GLOBALS['stand_events'][$id]=$eventId;
+  stand('stand',false);return;
+ }
+ $html=heading('Area sponsor',$event['title']).'<div class=cards>';
+ foreach($stands as $stand){
+  $html.='<section class=surface>'.sponsorMark($stand,'stand-logo',$eventId).a('stand','Apri stand',['s'=>$stand['id'],'e'=>$eventId],'button').'</section>';
+ }
+ if(!$stands)$html.='<section class=surface><p>Questo account non ha stand assegnati per l’evento.</p>'.
+  post('logout',['area'=>'sponsor','e'=>$eventId]).button('Accedi con un altro account').'</form></section>';
+ page('Area sponsor',$html.'</div>');
+}
