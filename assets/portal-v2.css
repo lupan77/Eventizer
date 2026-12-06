@@ -156,6 +156,11 @@ html { scrollbar-gutter:stable both-edges; }
  object-fit:contain;
  flex-shrink:0;
 }
+.portal-header .brand .site-logo:only-child {
+ max-width:min(200px,43.75vw,100%);
+ max-height:55px;
+ margin-block:-6px; /* Use the header's padding without making its row taller. */
+}
 .brand-preview { margin:0 0 1.2rem; }
 .brand-preview .site-logo{max-width:min(220px,70%);max-height:70px}
 .brand-preview ~ form+form { margin-top:.7rem; }
@@ -261,6 +266,11 @@ html { scrollbar-gutter:stable both-edges; }
 }
 @media(max-width:480px) {
  .brand .site-logo { max-width:min(124px,34vw); max-height:38px; }
+ .portal-header .brand .site-logo:only-child {
+  max-width:min(155px,42.5vw,100%);
+  max-height:47px;
+  margin-block:-5px;
+ }
  .portal-header .top nav { max-width:140px; gap:.3rem; }
  .portal-header .top nav > a:first-child { display:none; }
 }
