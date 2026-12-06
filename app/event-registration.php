@@ -62,7 +62,7 @@ function eventRegistrationText(string $key,int $limit): string {
  return $text;
 }
 
-function eventRegistrationAnswers(array $event): string {
+function submittedEventAnswers(array $event): array {
  $fields=configurableRegistrationFields($event);
  if(!hash_equals(eventRegistrationFieldVersion($fields),field('registration_fields_version',64)))
   throw new DomainException('Le domande di iscrizione sono cambiate. Riapri il modulo prima di confermare.');
@@ -72,7 +72,7 @@ function eventRegistrationAnswers(array $event): string {
   $answer=($fields[$key]['enabled']??false)?eventRegistrationText('registration_'.$key,1000):'';
   $answers[$key]=$answer===''?null:$answer;
  }
- return json_encode($answers,JSON_THROW_ON_ERROR);
+ return ['version'=>eventRegistrationFieldVersion($fields),'values'=>json_encode($answers,JSON_THROW_ON_ERROR)];
 }
 
 function eventRegistrationExtraFields(array $event): string {

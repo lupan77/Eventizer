@@ -15,7 +15,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 
 ### Area partecipanti
 
-- Con **Exchange Online**, gli utenti senza password usano un codice inviato alla loro email. Con il servizio su **Disattivata** o **Test** possono registrarsi autonomamente; dopo verifica manuale, l'amministratore consegna un codice monouso per impostare la password. Quella password funziona con tutte le modalità email. Gli account operativi usano le proprie credenziali.
+- Con **Exchange Online**, gli utenti senza password usano un codice inviato alla loro email. Con **Disattivata**, su un'istanza di collaudo, i nuovi utenti scelgono una password e si registrano subito, senza codici o approvazioni. Le credenziali esistenti non cambiano. I nuovi account di collaudo verificano l'indirizzo con un codice dopo la password quando Exchange Online è attivo.
 - Iscrizione con dati precompilati e campi facoltativi per preferenze di pranzo e altre richieste. Il link pubblico rispetta orari e capienza. I link riservati per Sponsor, Speaker e Staff rispettano gli orari, ma consentono l'iscrizione anche a capienza raggiunta. Se l'evento è pieno e la lista d'attesa è attiva, il primo in coda riceve un'offerta quando si libera un posto, da confermare entro 24 ore o prima dell'inizio dell'evento.
 - **I miei eventi:** stato di iscrizioni e lista d'attesa, biglietto personale con QR visualizzabile a schermo intero e reinviabile via email. L'annullamento invalida il biglietto e libera il posto se non è già stato registrato il check-in.
 - **La mia agenda:** salvataggio delle sessioni preferite e segnalazione di sovrapposizioni. Dopo l'evento, chi ha fatto il check-in può lasciare voto e commento se il feedback è abilitato.
@@ -40,7 +40,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 
 - Invio di codici di accesso, biglietti con QR, notifiche di annullamento, offerte dalla lista d'attesa e promemoria configurabili da 1 a 30 giorni prima dell'evento.
 - Campagne verso gli iscritti a un evento o gli account verificati con avvisi attivi: editor con formattazione, dimensione del testo e immagini, bozze, invio in coda o programmato, annullamento prima dell'avvio, limiti di invio e report CSV per destinatario. **Scrivi agli iscritti** apre una bozza con l'evento preselezionato. Lo stesso editor di testo, senza immagini caricate, permette di personalizzare il promemoria automatico di ogni evento, che mantiene i dettagli e il biglietto QR. L'accettazione da parte di Microsoft Graph non certifica il recapito.
-- Modalità **Disattivata**, **Test** ed **Exchange Online**. Test simula solo le prove email e le campagne, senza accessi simulati né invii reali. Le notifiche operative restano in coda fino all'attivazione di Exchange Online, nei limiti della loro scadenza.
+- Modalità **Disattivata** ed **Exchange Online**. Con l'invio disattivato non partono email; lo stato precedente **Test** viene trattato come **Disattivata**. Le notifiche operative per gli indirizzi verificati possono restare in coda nei limiti della loro scadenza.
 
 ## Installazione
 
@@ -90,14 +90,14 @@ Per un'installazione in sottocartella, su Nginx aggiungi il prefisso al `locatio
 
 ### 3. Configura l'email e fai la prima prova
 
-1. In **Amministrazione → Servizio email** attiva **Test** per simulare messaggi di prova e campagne senza spedire email reali. In produzione configura **Exchange Online** con una casella dedicata, un'app Entra ID con certificato e il permesso `Application Mail.Send` circoscritto alla casella. Segui la [configurazione Microsoft 365](Installazione_Eventizer.md#configura-microsoft-365--exchange-online) e prova l'invio dall'amministrazione.
+1. Lascia **Disattivata** la voce **Amministrazione → Servizio email** per collaudare le iscrizioni senza spedire email. In produzione configura **Exchange Online** con una casella dedicata, un'app Entra ID con certificato e il permesso `Application Mail.Send` circoscritto alla casella. Segui la [configurazione Microsoft 365](Installazione_Eventizer.md#configura-microsoft-365--exchange-online) e prova l'invio dall'amministrazione.
 2. In **Comunicazioni → Limiti e link** imposta l'indirizzo HTTPS pubblico completo, inclusa l'eventuale sottocartella. Avvia il worker per elaborare code, promemoria, scadenze e invii programmati. Eseguilo prima manualmente con l'utente di PHP-FPM, ad esempio `sudo -u www-data /usr/bin/php /var/www/eventizer/app/mail-worker.php`. Poi pianificalo ogni minuto in `/etc/cron.d/eventizer`, adattando utente e percorsi:
 
    ```cron
    * * * * * www-data /usr/bin/php /var/www/eventizer/app/mail-worker.php
    ```
 
-3. Su un'istanza di collaudo separata, crea un evento con dati fittizi. Con Test o Disattivata, invia una richiesta da **Registrati** e apri **Amministrazione → Utenti e ruoli → Richieste di attivazione**. Verifica fuori dal portale che il richiedente controlli l'indirizzo, approva e consegnagli il codice in privato. Il partecipante usa **Attiva con un codice** entro 24 ore e sceglie una password. Iscrivilo all'evento e apri il QR da **I miei eventi** per confermare il check-in dal desk.
+3. Su un'istanza di collaudo separata con l'invio **Disattivato**, crea un evento con dati fittizi. Parti da **Iscriviti**, inserisci un'email nuova e completa profilo, password e domande dell'evento nello stesso modulo. Apri il QR da **I miei eventi** per confermare il check-in dal desk. Prova anche l'accesso dal menu: in quel caso le domande vengono mostrate solo dopo aver scelto l'evento.
 
 | Area | Percorso |
 | --- | --- |

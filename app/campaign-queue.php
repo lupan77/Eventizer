@@ -3,10 +3,12 @@ declare(strict_types=1);
 defined('AMV') || exit;
 
 function campaignAudience(array $campaign): array {
- if($campaign['audience']==='portal')return ['SELECT email AS recipient FROM portal_accounts WHERE announcements AND NOT test_only',[]];
+ if($campaign['audience']==='portal')return ['SELECT email AS recipient FROM portal_accounts WHERE announcements AND NOT test_only AND NOT email_unverified',[]];
  return ["SELECT DISTINCT lower(trim(p.email)) AS recipient FROM people p JOIN events e ON e.id=p.event_id
   WHERE p.event_id=? AND p.registered AND p.eligible
-  AND NOT e.archived AND NOT e.test_only",[$campaign['event_id']]];
+  AND NOT e.archived AND NOT e.test_only
+  AND NOT EXISTS(SELECT 1 FROM portal_accounts a WHERE a.identity_email=lower(btrim(p.email))
+   AND NOT a.test_only AND a.email_unverified)",[$campaign['event_id']]];
 }
 
 function campaignAddresses(array $campaign): array {
@@ -20,16 +22,8 @@ function startDueCampaign(string $mode): void {
    ORDER BY send_at,id LIMIT 1 FOR UPDATE SKIP LOCKED",[$mode]);
   if(!$campaign)return;
   $addresses=campaignAddresses($campaign);
-  $detail='';
-  if($mode==='test'){
-   $size=count($addresses);
-   // Test reports exercise the queue without touching a real mailbox or displaying its audience.
-   $addresses=[];
-   for($i=1;$i<=max(1,$size);$i++)$addresses[]='destinatario-'.$i.'@example.test';
-   $detail='Destinatario simulato. Nessuna email trasmessa.';
-  }
-  $insert=$GLOBALS['db']->prepare('INSERT INTO mail_campaign_recipients(campaign,recipient,detail) VALUES(?,?,?)');
-  foreach($addresses as $address)$insert->execute([$campaign['id'],$address,$detail]);
+  $insert=$GLOBALS['db']->prepare('INSERT INTO mail_campaign_recipients(campaign,recipient) VALUES(?,?)');
+  foreach($addresses as $address)$insert->execute([$campaign['id'],$address]);
   query("UPDATE mail_campaigns SET state='running',started_at=clock_timestamp() WHERE id=?",[$campaign['id']]);
  });
 }
@@ -51,7 +45,7 @@ function finishCampaigns(): void {
 
 function processCampaignMail(array $settings,?callable $transport=null): ?string {
  $mode=mailMode($settings);
- if(!in_array($mode,['graph','test'],true))return null;
+ if($mode!=='graph')return null;
  ensureCampaignSchema();
  finishCampaigns();
  startDueCampaign($mode);
@@ -63,11 +57,6 @@ function processCampaignMail(array $settings,?callable $transport=null): ?string
  ) UPDATE mail_campaign_recipients r SET state='sending',lease=?,lease_until=clock_timestamp()+interval '2 minutes'
   FROM next WHERE r.campaign=next.campaign AND r.recipient=next.recipient RETURNING r.*",[$mode,$lease]);
  if(!$row){finishCampaigns();return null;}
- if($mode==='test'){
-  completeCampaignRecipient($row,'simulated',$row['detail']);
-  finishCampaigns();
-  return 'simulated';
- }
  $campaign=one('SELECT * FROM mail_campaigns WHERE id=?',[$row['campaign']]);
  [$sql,$args]=campaignAudience($campaign);
  if($campaign['state']!=='running'||!one('SELECT 1 FROM ('.$sql.') AS audience WHERE recipient=?',[...$args,$row['recipient']])){

@@ -58,12 +58,13 @@ function resendEventTicket(array $event,int $personId,?string $identity=null): v
   if(!$event||flag($event['test_only']))
    throw new DomainException('Iscrizione non disponibile.');
   [$filter,$args]=$identity===null?['true',[]]:participantBookingOwner($identity);
-  $person=one('SELECT p.id,p.badge,coalesce(a.identity_email,lower(btrim(p.email))) AS email
+  $person=one('SELECT p.id,p.badge,coalesce(a.identity_email,lower(btrim(p.email))) AS email,coalesce(a.email_unverified,false) AS email_unverified
    FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
    WHERE p.id=? AND p.event_id=? AND p.registered AND p.eligible AND '.$filter.' FOR UPDATE OF p',
    [$personId,$eventId,...$args]);
   if(!$person||!filter_var($person['email'],FILTER_VALIDATE_EMAIL)||!badgeCode($person['badge']))
    throw new DomainException('Biglietto o indirizzo email non disponibile.');
+  if(flag($person['email_unverified']))throw new DomainException('Il biglietto è disponibile nel portale. Verifica l’indirizzo prima di inviarlo via email.');
   if(one("SELECT 1 FROM ticket_resends WHERE person_id=? AND requested_at>clock_timestamp()-interval '1 minute'",[$personId]))return false;
   $outbox=queueRegistrationNotice($event,$person,$person['badge'],true);
   query('INSERT INTO ticket_resends(person_id,outbox_id) VALUES(?,?) ON CONFLICT(person_id) DO UPDATE

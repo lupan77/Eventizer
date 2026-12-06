@@ -242,7 +242,7 @@ function management(string $r,bool $p): void {
  case 'admin-users':if($p)manageParticipantApplications(true);else manageUsersList();return;
  case 'admin-user':manageUser(id('u'),$p,id('a'),id('i'));return;
  case 'admin-mail':mailAdminForm($p);return;
- case 'admin-mail-inbox':if($p)break;mailAdminInbox();return;
+ case 'admin-mail-inbox':if($p)break;amvRedirect('admin-mail');
  case 'admin-mail-certificate':if($p)break;downloadMailCertificate();
  case 'admin-appearance':manageAppearance($p);return;
  case 'admin-cover':manageCover($e,$p);return;

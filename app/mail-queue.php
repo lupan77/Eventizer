@@ -52,7 +52,7 @@ function ensureMailQueue(): void {
 
 function queuePortalMail(array $settings,string $kind,string $recipient,string $subject,string $body,int $expires): int {
  $mode=mailMode($settings);
- if($mode!=='graph'&&($mode!=='test'||$kind!=='probe'))throw new DomainException('Attiva prima una modalità email compatibile.');
+ if($mode!=='graph')throw new DomainException('Attiva prima Exchange Online.');
  return enqueuePortalMail($mode,$kind,$recipient,$subject,$body,$expires);
 }
 
@@ -99,7 +99,11 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null): ?a
   $message=json_decode(openMailData($row['payload'],'message'),true,8,JSON_THROW_ON_ERROR);
   $ticket=$message['ticket']??null;
   $offer=$message['offer']??null;
-  if($offer&&!waitlistOfferValid($offer)){
+  if(!in_array($row['kind'],['code','probe'],true)&&
+   one('SELECT 1 FROM portal_accounts WHERE identity_email=lower(btrim(?)) AND NOT test_only AND email_unverified',[$row['recipient']])){
+   $state='expired';
+   $detail='Indirizzo email non ancora verificato.';
+  }elseif($offer&&!waitlistOfferValid($offer)){
    $state='expired';
    $detail='Offerta della lista d’attesa scaduta o ritirata.';
   }elseif($ticket&&!ticketStillValid($ticket)){

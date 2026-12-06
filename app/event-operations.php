@@ -147,6 +147,8 @@ function queueEventOperations(): void {
   WHERE e.reminder_days IS NOT NULL AND e.published AND NOT e.archived AND e.start_at>clock_timestamp()
   AND e.start_at-interval '1 day'*e.reminder_days<=clock_timestamp()
   AND NOT e.test_only AND p.eligible AND p.registered AND p.checked_in IS NULL AND p.email<>''
+  AND NOT EXISTS(SELECT 1 FROM portal_accounts a WHERE a.identity_email=lower(btrim(p.email))
+   AND NOT a.test_only AND a.email_unverified)
   AND NOT EXISTS(SELECT 1 FROM event_reminders r WHERE r.person_id=p.id AND r.badge=p.badge AND r.starts_at=e.start_at)
   ORDER BY e.start_at,p.id LIMIT 100");
  foreach($reminders as $event)atomic(function()use($event){

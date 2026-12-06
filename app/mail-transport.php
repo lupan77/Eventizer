@@ -4,7 +4,6 @@ defined('AMV') || exit;
 
 const PARTICIPANT_MAIL=STORAGE.'/mail.php';
 const GRAPH_CREDENTIAL=STORAGE.'/mail-certificate.php';
-const AMV_TEST_ADDRESS='partecipante@example.test';
 
 final class MailSendFailure extends RuntimeException {
  public function __construct(string $message,public readonly bool $retry=false,public readonly int $delay=0,
@@ -19,7 +18,7 @@ function participantMailSettings(): array {
 
 function mailMode(array $settings): string {
  $mode=$settings['mode']??'off';
- return in_array($mode,['off','test','graph'],true)?$mode:'off';
+ return $mode==='graph'?'graph':'off';
 }
 
 function mailKey(string $purpose): string {

@@ -2,14 +2,6 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-function requestParticipantActivation(string $address,array $profile): never {
- query('INSERT INTO participant_applications(email,first_name,last_name,company,job,linkedin)
-  VALUES(?,?,?,?,?,?) ON CONFLICT(email) DO NOTHING',
-  [$address,$profile['first_name'],$profile['last_name'],$profile['company'],$profile['job'],$profile['linkedin']]);
- flash('Richiesta registrata. Dopo la verifica dell’identità, l’amministratore ti consegnerà il codice di attivazione in privato.');
- amvRedirect('participant-activate');
-}
-
 function verifiedParticipantAccount(string $address,array $details): array {
  query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$address]);
  $account=portalAccount($address,false);
@@ -63,6 +55,7 @@ function participantActivate(bool $isPost): void {
   if(!preg_match('/\A[0-9a-f]{32}\z/',$code))throw new DomainException('Codice di attivazione non valido o scaduto.');
   $hash=makePassword('password');
   atomic(function()use($address,$code,$hash){
+   query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$address]);
    $application=one('SELECT * FROM participant_applications WHERE email=? AND activation_until>clock_timestamp() FOR UPDATE',[$address]);
    if(!$application||!hash_equals($application['activation_hash'],hash('sha256',$code)))
     throw new DomainException('Codice di attivazione non valido o scaduto.');

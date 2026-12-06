@@ -155,7 +155,7 @@ function saveCampaign(int $id,int $adminId): never {
 
 function scheduleCampaign(int $id): never {
  $mode=mailMode(participantMailSettings());
- if(!in_array($mode,['graph','test'],true))throw new DomainException('Attiva Exchange Online o la simulazione del servizio email.');
+ if($mode!=='graph')throw new DomainException('Attiva Exchange Online per inviare comunicazioni.');
  $when=null;
  $action=field('when');
  if($action==='later'){
@@ -201,11 +201,11 @@ function editCampaign(?array $campaign): void {
   $size=count(campaignAddresses($campaign));
   $mode=mailMode(participantMailSettings());
   $body.='<section class=surface><h2>Invio</h2><p>'.h($size===1?'1 indirizzo valido al momento.':$size.' indirizzi validi al momento.').' Il pubblico viene ricalcolato all’avvio.</p>'.
-   '<p>'.h(campaignAudienceLabel($campaign)).($mode==='test'?' · Modalità Test, destinatari simulati':'').'</p>'.
-   post('admin-campaign',$params).'<input type=hidden name=action value=schedule>'.
+   '<p>'.h(campaignAudienceLabel($campaign)).'</p>'.
+   ($mode!=='graph'?'<p>Attiva Exchange Online per programmare l’invio.</p>':post('admin-campaign',$params).'<input type=hidden name=action value=schedule>'.
    '<div class=toolbar><button name=when value=now>Metti in coda ora</button></div>'.
    in('Data e ora in Italia','send_at','','datetime-local',false).
-   '<button name=when value=later class=secondary>Programma invio</button></form></section>';
+   '<button name=when value=later class=secondary>Programma invio</button></form>').'</section>';
  }
  campaignPage('Comunicazione',$body);
 }

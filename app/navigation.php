@@ -21,7 +21,7 @@ function primaryNavSection(): string {
 function portalNavigation(?string $identity,?array $staff): string {
  global $area;
  $nav=primaryNavLink('catalog','Eventi','events');
- if(!$identity&&!$staff)return $nav.primaryNavLink('participant-login','Accedi','login');
+ if(!$identity&&!$staff)return $nav.primaryNavLink('participant-login','Accedi','login',['origine'=>'menu']);
  if($identity)$nav.=primaryNavLink('participant-home','I miei eventi','my-events');
  if($staff)$nav.=standard()?staffNavigation($identity??strtolower(trim($staff['email']))):primaryNavLink('desk','Desk','desk',['e'=>$_SESSION['pin_event']]);
  if($identity)$nav.=primaryNavLink('participant-profile','Profilo','profile');

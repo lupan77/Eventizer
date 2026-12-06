@@ -59,7 +59,7 @@ Usa lo stesso nome univoco nelle tre aree dell’evento. Lo trovi nella scheda e
 
 ## Registrazione e passaggio a eventizer.it
 
-Il pulsante **Registrati** è visibile dalla pagina **Accedi**. Nome, cognome ed email sono obbligatori. Azienda, associazione o community, ruolo e URL del profilo LinkedIn sono facoltativi. Con **Exchange Online**, chi non ha già una password riceve il codice di verifica all'indirizzo email indicato. Con **Disattivata** o **Test**, l'attivazione avviene dopo verifica manuale. La Casella di prova non contiene codici di accesso.
+Da **Iscriviti** il portale chiede prima l’email: chi ha già un account accede e poi risponde alle domande dell’evento; chi è nuovo compila insieme profilo e domande facoltative. Da **Accedi** nel menu si entra invece nel portale senza selezionare un evento. Le domande verranno mostrate solo al momento dell’iscrizione. Nome, cognome ed email sono obbligatori; azienda, ruolo e profilo LinkedIn sono facoltativi.
 
 L’accesso parte sempre da **Accedi**. Se l’indirizzo ha credenziali operative attive, la pagina successiva chiede la password. La barra principale segue l’utente nelle varie sezioni e mostra le voci **Desk**, **Sponsor** e **Admin** secondo i permessi. Ognuna delle tre aree ha anche un proprio menu. **Esci** chiude sia l’accesso al portale sia quello alle aree operative. Il PIN del desk continua ad aprire esclusivamente la postazione assegnata.
 
@@ -102,10 +102,7 @@ Puoi partire anche da **Amministrazione → Gestisci evento → Sponsor → Uten
 
 ## Attiva gli account senza inviare email dal portale
 
-1. Con il servizio email su **Disattivata** o **Test**, il partecipante apre **Registrati** e chiede l'attivazione.
-2. In **Amministrazione → Utenti e ruoli → Richieste di attivazione**, verifica l'identità e il controllo dell'indirizzo tramite un canale fidato. Solo dopo la verifica approva la richiesta e consegna il codice in privato al titolare.
-3. Il partecipante usa **Attiva con un codice** entro 24 ore, imposta la password e accede. Il codice viene invalidato al primo uso. La password resta valida anche se la modalità email cambia.
-4. Per recuperare un vecchio profilo di prova si usa lo stesso flusso. Se l'indirizzo dispone già di un profilo ordinario, ha precedenza quello. I vecchi ruoli di prova non diventano operativi: assegna eventuali ruoli da un account amministratore dopo averli verificati. Per collaudare con dati fittizi usa un'istanza separata.
+Su un’istanza di collaudo separata, usa **Disattivata** e indirizzi fittizi. I nuovi utenti scelgono una password e si registrano direttamente. Gli indirizzi già in uso non possono essere reclamati senza verifica: gli utenti con password continuano a usarla, quelli che accedono solo con un codice richiedono **Exchange Online**. Con Exchange attivo, un account creato senza verifica deve confermare l’indirizzo dopo aver inserito la propria password.
 
 ## Configura Microsoft 365 / Exchange Online
 
@@ -178,7 +175,7 @@ Nella pagina evento, **Condividi** apre i pulsanti per LinkedIn, WhatsApp e Tele
 
 Nella scheda dell’evento puoi attivare la **Lista d’attesa**. Se l’evento è pieno, chi ha un account può mettersi in lista. Quando si libera un posto, il primo in lista lo può confermare entro 24 ore o prima dell’inizio dell’evento, se l’evento inizia prima. Rinunce e scadenze fanno avanzare la lista. L’iscritto può controllare lo stato da **I miei eventi**.
 
-Per attivare il **Promemoria automatico**, indica da 1 a 30 giorni di anticipo. In **Testo del promemoria automatico** puoi scrivere il messaggio dell’evento con grassetto, corsivo, sottolineatura, dimensione del testo, titoli, elenchi e link HTTPS. Se lasci il testo vuoto, viene usato il messaggio standard. Data, ora, sede, link alla mappa quando disponibile, link per annullare e QR del biglietto sono sempre aggiunti dal portale. Per inviare promemoria e offerte, mantieni attivo il worker email ogni minuto. I link usano l’indirizzo pubblico impostato in **Comunicazioni → Impostazioni** oppure `https://eventizer.it`. Sull’ambiente di test imposta l’indirizzo completo, incluso l’eventuale prefisso `/web`, per avere link utilizzabili nella **Casella di prova**.
+Per attivare il **Promemoria automatico**, indica da 1 a 30 giorni di anticipo. In **Testo del promemoria automatico** puoi scrivere il messaggio dell’evento con grassetto, corsivo, sottolineatura, dimensione del testo, titoli, elenchi e link HTTPS. Se lasci il testo vuoto, viene usato il messaggio standard. Data, ora, sede, link alla mappa quando disponibile, link per annullare e QR del biglietto sono sempre aggiunti dal portale. Per inviare promemoria e offerte, mantieni attivo il worker email ogni minuto. I link usano l’indirizzo pubblico impostato in **Comunicazioni → Impostazioni** oppure `https://eventizer.it`. Se il portale è pubblicato in una sottocartella, includi il prefisso (per esempio `/web`) nell’indirizzo configurato.
 
 In **Gestisci lista d’attesa** l’admin vede le richieste, le offerte attive e le relative scadenze. Può reinviare l’avviso con la stessa scadenza oppure liberare il posto con conferma e passare alla persona successiva.
 
@@ -208,7 +205,7 @@ In **Accoglienza** scegli **Apri fotocamera** oppure seleziona il campo **Codice
 
 Nel dettaglio dell’iscrizione, scegli **Annulla iscrizione**, spunta la conferma e premi **Conferma annullamento**. L’iscrizione scompare da **I miei eventi** e il biglietto viene invalidato. Il posto torna disponibile se il partecipante non ha già fatto il check-in. Se le iscrizioni sono ancora aperte, il partecipante può iscriversi di nuovo e riceve un nuovo QR.
 
-Eventizer accoda una notifica per il partecipante e per ciascun amministratore operativo attivo. Con il servizio su **Disattivata** o **Test**, i messaggi operativi restano in attesa e non compaiono nella Casella di prova.
+Eventizer accoda notifiche operative per i destinatari idonei. Con il servizio su **Disattivata** non vengono spedite. Gli account creati senza verifica non ricevono notifiche all’indirizzo non verificato.
 
 Alla conferma dell’iscrizione verifica i dati precompilati. Nome e cognome sono obbligatori. Azienda, associazione o community e ruolo sono facoltativi. L’iscrizione conserva i dati confermati per quell’evento e li riusa nel profilo per i moduli successivi.
 
@@ -232,7 +229,7 @@ Il portale invia un messaggio per indirizzo. Per impostazione iniziale riserva a
 
 ### Prova senza Exchange
 
-In **Amministrazione → Servizio email** attiva **Test**. Crea poi una comunicazione e usa lo stesso worker, anche a mano col comando mostrato sopra. Il report mostrerà destinatari fittizi e stato **Simulate**. Una comunicazione già programmata mantiene la modalità selezionata al momento della programmazione. Il portale sospende l’elaborazione se la modalità corrente è diversa e riprende quando viene ripristinata.
+In **Amministrazione → Servizio email** scegli **Disattivata**. Puoi salvare bozze e collaudare le iscrizioni, ma per inviare comunicazioni è necessario Exchange Online. Le comunicazioni già programmate per Exchange riprendono quando lo riattivi; quelle programmate nella precedente modalità Test non vengono inviate.
 
 ## Personalizza testata e home
 
@@ -269,8 +266,8 @@ L’operatore dello stand può scaricare durante l’evento **CSV dei contatti d
 
 ## Stato del rilascio
 
-- Verificati in locale il flusso di installazione su un database predisposto, gli URL in sottocartella, vista pubblica, compilazione dell’editor evento, iscrizioni con capienza, agenda a sei track, ruoli, PIN, check-in e CSV. Per le email sono stati verificati l’accesso in modalità Test e la compatibilità con una configurazione SMTP esistente. Firma del certificato, richiesta Graph, priorità e ritentativi sono stati collaudati con risposte simulate.
-- Le comunicazioni sono state provate in modalità Test e con risposte simulate del servizio email. Il collaudo ha coperto l’editor, la coda, l’export, il controllo dei destinatari, le quote e i tentativi differiti.
+- Verificati in locale il flusso di installazione su un database predisposto, gli URL in sottocartella, vista pubblica, compilazione dell’editor evento, iscrizioni con capienza, agenda a sei track, ruoli, PIN, check-in e CSV. L’iscrizione diretta e la verifica con codice sono state collaudate senza invii reali. Firma del certificato, richiesta Graph, priorità e ritentativi sono stati collaudati con risposte simulate.
+- Le comunicazioni sono state provate con risposte simulate del servizio email. Il collaudo ha coperto l’editor, la coda, l’export, il controllo dei destinatari, le quote e i tentativi differiti.
 - Il rilascio con menu per area, SEO e QR è stato provato in locale. Sono stati verificati l’aggiornamento delle tabelle, i permessi delle aree, i reindirizzamenti degli eventi, le direttive di indicizzazione, l’invio SMTP di prova e la richiesta Graph simulata con il QR. Restano da verificare in sede la scansione con il telefono, il lettore 2D e la stampa sulla Brother.
 - Da verificare sulle VM Azure la creazione di un database partendo dal solo ruolo, la configurazione Sessionize dell’evento, il funzionamento su tre postazioni e sulle Brother QL‑700, il ripristino e il picco di giorno evento. Per Exchange Online resta il collaudo con il tenant e la casella effettivi.
 - Restano da sviluppare la modalità offline con riconciliazione, feedback e contatti tra partecipanti, e gli inviti operativi via email. Questa versione aggiorna il precedente portale PHP. L’eventuale storico del vecchio portale .NET richiede una migrazione separata.
