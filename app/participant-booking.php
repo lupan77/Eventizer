@@ -84,11 +84,13 @@ function participantSponsorPreference(array $event,array $account,bool $isPost):
  if(!participantSponsorPreferenceAvailable($event))error(404,'Preferenza non disponibile per questo evento.');
  routeEvent($event);
  $params=['e'=>$id];
+ $unverified=flag($account['email_unverified']);
  $sponsors=rows('SELECT name FROM sponsors WHERE event_id=? AND active ORDER BY name,id',[$id]);
  if($isPost){
   $choice=field('sharing');
   if(!in_array($choice,['0','1'],true))error(400,'Indica la preferenza di condivisione.');
   $enabled=(int)$choice;
+  if($enabled&&$unverified)throw new DomainException('Verifica la tua email prima di autorizzare la condivisione con gli sponsor.');
   [$owner,$args]=participantBookingOwner($account['identity_email']);
   $updated=query('UPDATE people p SET sharing=? FROM events e WHERE e.id=? AND e.id=p.event_id
    AND e.test_only=? AND p.eligible AND p.registered AND '.$owner.'
@@ -103,8 +105,9 @@ function participantSponsorPreference(array $event,array $account,bool $isPost):
  $body=heading('Dati per gli sponsor',$event['title']).'<section class="surface setup">'.
   '<p>Se autorizzi la condivisione, gli sponsor di questo evento potranno ricevere nome, cognome, azienda, ruolo ed email dopo il check-in, per contattarti in relazione all’evento.</p>'.
   ($sponsors?'<p><strong>Sponsor attivi</strong><br>'.h(implode(', ',array_column($sponsors,'name'))).'</p>':'').
-  '<p>'.($enabled?'Condivisione attiva.':'Condivisione disattivata.').'</p>';
- if($enabled||($sponsors&&flag($event['sponsors_open']))){
+  '<p>'.($unverified?'I dati non sono disponibili agli sponsor finché la tua email non è verificata.':
+   ($enabled?'Condivisione attiva.':'Condivisione disattivata.')).'</p>';
+ if($enabled||(!$unverified&&$sponsors&&flag($event['sponsors_open']))){
   $body.=post('participant-sharing',$params).'<div class=booking-actions>'.
    a('participant-sponsor-preferences','Torna alle preferenze',[],'button secondary').
    ($enabled?'<button name=sharing value=0>Revoca condivisione</button>':'<button name=sharing value=1>Autorizza condivisione</button>').

@@ -64,7 +64,7 @@ function staffLogin(string $route,bool $isPost,int $eventId=0): void {
  }
  $title=match($route){'admin-login'=>'Accesso amministrazione','desk-account'=>'Accesso desk','sponsor-event'=>'Accesso sponsor',default=>'Accesso operatori'};
  $alternate=$route==='desk-account'?'<p>'.a('desk-login','Usa il PIN della postazione',$params).'</p>':'';
- page($title,heading($title,$event['title']??'').'<section class="surface setup">'.$message.post($route,$params).
+ page($title,heading($title).'<section class="surface setup">'.$message.post($route,$params).
   in('Email','email','','email',true,'autocomplete=username').in('Password','password','','password',true,'autocomplete=current-password').
   button('Accedi').'</form>'.$alternate.'</section>');
 }
@@ -125,7 +125,7 @@ function sponsorArea(string $route,bool $isPost): void {
   $GLOBALS['stand_events'][$id]=$eventId;
   stand('stand',false);return;
  }
- $html=heading('Area sponsor',$event['title']).'<div class=cards>';
+ $html=heading('Area sponsor',$stands?$event['title']:'').'<div class=cards>';
  foreach($stands as $stand){
   $html.='<section class=surface>'.sponsorMark($stand,'stand-logo',$eventId).a('stand','Apri stand',['s'=>$stand['id'],'e'=>$eventId],'button').'</section>';
  }

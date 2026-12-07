@@ -98,7 +98,7 @@ Per un messaggio manuale usa **Scrivi agli iscritti** nella scheda evento, oppur
 | **CSV sponsor degli iscritti / dei presenti** | Il primo riguarda gli iscritti che hanno fatto check-in, il secondo include anche gli arrivi da desk. Entrambi richiedono il consenso, l'abilitazione specifica dello stand e la conclusione dell'evento. L'admin può pubblicarli per sette giorni e consultare il registro dei download. Nessuno dei due include le risposte alle domande personalizzate. |
 | **Report comunicazione** | Stato, esiti e tentativi per indirizzo. In caso di **Esito da verificare**, controlla prima Exchange per evitare un invio duplicato. |
 
-Per acquisire un contatto, l'operatore entra nello stand assegnato, scansiona il badge e conferma la registrazione. Le note sono interne allo stand. Se un partecipante revoca la condivisione in **Profilo → Dati Sponsor**, il contatto non è più esportabile; eventuali file già scaricati non vengono revocati retroattivamente.
+Per acquisire un contatto, l'operatore entra nello stand assegnato, scansiona il badge e conferma la registrazione. I recapiti associati a un account creato con l'invio disattivato non sono disponibili agli sponsor finché l'email non è verificata. Le note sono interne allo stand. Se un partecipante revoca la condivisione in **Profilo → Dati Sponsor**, il contatto non è più esportabile; eventuali file già scaricati non vengono revocati retroattivamente.
 
 ### 6. Personalizza il portale
 

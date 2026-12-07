@@ -210,16 +210,19 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
 
 function stand(string $r,bool $p): void {
  $sid=id('s');$s=sponsor($sid);$eid=(int)$s['event_id'];
+ $shareable='p.sharing AND p.eligible AND p.checked_in IS NOT NULL
+  AND NOT EXISTS(SELECT 1 FROM portal_accounts a
+   WHERE a.identity_email=lower(btrim(p.email)) AND NOT a.test_only AND a.email_unverified)';
  if($r==='stand-logo'){if($p)error(405,'Operazione non disponibile.');outputSponsorLogo($eid,$sid);}
  if($r==='stand-capture'){
   if(!$p)error(405,'Operazione non disponibile.');
   $code=strtolower(field('code',100));
   if(!preg_match('/\A[a-f0-9]{32}\z/',$code))throw new DomainException('QR AMV non valido.');
-  $person=one('SELECT id,first_name,last_name FROM people WHERE event_id=? AND badge=? AND eligible AND sharing AND checked_in IS NOT NULL',[$eid,$code]);
+  $person=one('SELECT p.id,p.first_name,p.last_name FROM people p WHERE p.event_id=? AND p.badge=? AND '.$shareable,[$eid,$code]);
   if(!$person)error(404,'Contatto non disponibile per questo stand.');
   if(isset($_POST['confirm'])){
    $written=query('INSERT INTO contacts(event_id,sponsor_id,person_id)
-    SELECT event_id,?,id FROM people WHERE id=? AND event_id=? AND sharing AND eligible AND checked_in IS NOT NULL
+    SELECT p.event_id,?,p.id FROM people p WHERE p.id=? AND p.event_id=? AND '.$shareable.'
     ON CONFLICT DO NOTHING',[$sid,$person['id'],$eid])->rowCount();
    flash($written?'Contatto registrato.':'Contatto già presente o non più disponibile.');amvRedirect('stand',['s'=>$sid]);
   }
@@ -228,8 +231,8 @@ function stand(string $r,bool $p): void {
     button('Registra contatto').'</form>'.a('stand','Torna alla rubrica',['s'=>$sid]).'</section>');return;
  }
  if($r==='stand-note' && $p){
-  $saved=query('UPDATE contacts c SET notes=?,revision=c.revision+1 FROM people x
-   WHERE c.sponsor_id=? AND c.event_id=? AND c.person_id=? AND c.revision=? AND x.id=c.person_id AND x.event_id=c.event_id AND x.sharing AND x.eligible AND x.checked_in IS NOT NULL',
+  $saved=query('UPDATE contacts c SET notes=?,revision=c.revision+1 FROM people p
+   WHERE c.sponsor_id=? AND c.event_id=? AND c.person_id=? AND c.revision=? AND p.id=c.person_id AND p.event_id=c.event_id AND '.$shareable,
    [field('notes',2000),$sid,$eid,id('person'),(int)field('revision',10)])->rowCount();
   if(!$saved){
    $draft=field('notes',2000);
@@ -246,9 +249,9 @@ function stand(string $r,bool $p): void {
   $select='SELECT p.first_name,p.last_name,p.company,p.job,p.email';
   $data=match($kind){
    'contacts'=>rows($select.',c.notes FROM people p JOIN contacts c ON c.event_id=p.event_id AND c.person_id=p.id
-    WHERE c.sponsor_id=? AND p.event_id=? AND p.checked_in IS NOT NULL AND p.eligible AND p.sharing ORDER BY p.last_name,p.first_name,p.id',[$sid,$eid]),
-   'registrants'=>rows($select.' FROM people p WHERE p.event_id=? AND p.registered AND p.checked_in IS NOT NULL AND p.eligible AND p.sharing ORDER BY p.last_name,p.first_name,p.id',[$eid]),
-   'present'=>rows($select.' FROM people p WHERE p.event_id=? AND p.checked_in IS NOT NULL AND p.eligible AND p.sharing ORDER BY p.last_name,p.first_name,p.id',[$eid]),
+    WHERE c.sponsor_id=? AND p.event_id=? AND '.$shareable.' ORDER BY p.last_name,p.first_name,p.id',[$sid,$eid]),
+   'registrants'=>rows($select.' FROM people p WHERE p.event_id=? AND p.registered AND '.$shareable.' ORDER BY p.last_name,p.first_name,p.id',[$eid]),
+   'present'=>rows($select.' FROM people p WHERE p.event_id=? AND '.$shareable.' ORDER BY p.last_name,p.first_name,p.id',[$eid]),
   };
   $user=me();
   atomic(function()use($eid,$sid,$user,$kind,$data){
@@ -262,7 +265,7 @@ function stand(string $r,bool $p): void {
  }
  if($r!=='stand'||$p)error(405,'Operazione non disponibile.');
  $contacts=rows('SELECT p.*,c.notes,c.revision FROM contacts c JOIN people p ON p.event_id=c.event_id AND p.id=c.person_id
-   WHERE c.sponsor_id=? AND c.event_id=? AND p.sharing AND p.eligible AND p.checked_in IS NOT NULL ORDER BY c.captured DESC',[$sid,$eid]);
+   WHERE c.sponsor_id=? AND c.event_id=? AND '.$shareable.' ORDER BY c.captured DESC',[$sid,$eid]);
  $downloads='';
  foreach($available as $kind=>$allowed){
   if($allowed)$downloads.='<p>'.a('stand-csv','Scarica '.SPONSOR_EXPORTS[$kind],['e'=>$eid,'s'=>$sid,'tipo'=>$kind],

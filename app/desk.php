@@ -63,7 +63,7 @@ function reception(string $r,bool $p): void {
   if($id){
    $e=event($id);
    if(!flag($e['desk_open'])||flag($e['archived']))error(403,'Desk non attivo.');
-   $html.='<section class="surface setup"><h2>'.h($e['title']).'</h2>'.post('desk-login',['e'=>$id]).
+   $html.='<section class="surface setup">'.post('desk-login',['e'=>$id]).
     in('PIN della postazione','pin','','password',true,'inputmode=numeric maxlength=4 pattern="[0-9]{4}" autofocus').
     button('Entra al desk').'</form><p>'.a('desk-account','Usa il tuo account',['e'=>$id]).'</p></section>';
   }else{
