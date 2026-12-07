@@ -41,9 +41,7 @@ function portalAreaNavigation(?array $staff): string {
   ]:[],
   'desk'=>in_array($route,['desk-login','desk-account'],true)?[]:($event?[
    ['desk-fast','Scansiona QR',$event],
-   ['desk','Cerca partecipante',$event,'#desk-search'],
-   ['desk','Nuovo arrivo',$event,'#desk-arrival'],
-   ['desk-queue','Stampa e postazioni',$event],
+   ['desk','Registra Attendee',$event+['vista'=>'registrazione']],
   ]:(standard()?[['desk-index','Postazioni']]:[])),
   'sponsor'=>standard()?array_values(array_filter([
    ['sponsor-index','Eventi sponsor'],
@@ -57,10 +55,9 @@ function portalAreaNavigation(?array $staff): string {
  foreach($items as $item){
   [$destination,$label]=$item;
   $active=$route===$destination||($destination==='desk-fast'&&$route==='desk-scan')||
-   ($destination==='desk-queue'&&in_array($route,['desk-batches','badge'],true));
-  $current=$active&&!isset($item[3])?' aria-current=page':'';
-  $html.='<a href="'.h(url($destination,$item[2]??[]).($item[3]??'')).'"'.
-   ($destination==='desk-fast'?' class=desk-primary-nav':'').$current.'>'.h($label).'</a>';
+   ($destination==='desk'&&$route==='desk-arrival');
+  $html.='<a href="'.h(url($destination,$item[2]??[])).'"'.
+   ($active?' aria-current=page':'').'>'.h($label).'</a>';
  }
  return $html.'</nav></div>';
 }

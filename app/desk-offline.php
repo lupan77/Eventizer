@@ -4,9 +4,7 @@ defined('AMV') || exit;
 
 function deskFast(array $event): void {
  $id=(int)$event['id'];$params=['e'=>$id];
- $body=heading('Scansiona QR',$event['title']).'<div class=toolbar>'.
-  '<a class="button secondary" href="'.h(url('desk',$params)).'#desk-search">Cerca partecipante</a>'.
-  '<a class="button secondary" href="'.h(url('desk',$params)).'#desk-arrival">Nuovo arrivo</a></div>'.
+ $body=heading('Scansiona QR',$event['title']).
   '<section class="surface setup desk-scan" id=desk-offline data-sync="'.h(url('desk-sync',$params)).
   '" data-scope="'.h(portalBase().':'.$id.':'.me()['id']).'">'.csrf().
   '<p>Sincronizza prima di iniziare. Tieni aperta questa pagina: ogni QR riconosciuto viene messo in coda senza ulteriore conferma.</p>'.
@@ -22,7 +20,7 @@ function deskFast(array $event): void {
   '<p id=desk-scan-result role=status></p><ul id=desk-sync-results class=list aria-live=polite></ul>'.
   '<noscript><p>Per la scansione rapida è necessario JavaScript.</p></noscript></section>';
  foreach(['desk-offline.js?v=2','jsqr.js','scanner.js?v=3'] as $script)$body.='<script defer src="'.h(asset($script)).'"></script>';
- page('Scansione rapida',$body);
+ page('Scansiona QR',$body);
 }
 
 function deskSync(int $id): never {

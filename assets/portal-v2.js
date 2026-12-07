@@ -195,6 +195,9 @@ if(siteSearch){
 
 const search=document.querySelector("#desk-search");
 if(search){
+    if(search.dataset.mobileScan&&!location.hash&&matchMedia("(max-width: 760px)").matches){
+        location.replace(search.dataset.mobileScan);
+    }
     let timer,controller;
     const status=document.querySelector("#search-status");
     const url=()=>new URL(search.action+"?"+new URLSearchParams(new FormData(search)),location.href);

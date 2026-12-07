@@ -147,7 +147,7 @@ function reception(string $r,bool $p): void {
    page('Conferma arrivo oltre capienza',heading('Conferma arrivo oltre capienza',$event['title']).
     '<section class="surface setup"><p class=alert role=alert>Presenti: '.$present.' su '.$capacity.
     '. Registrare questo arrivo supererà la capienza prevista.</p><p>'.h($first.' '.$last).'</p>'.$form.
-    '<div class=booking-actions>'.a('desk','Annulla',['e'=>$id],'button secondary').
+    '<div class=booking-actions>'.a('desk','Annulla',['e'=>$id,'vista'=>'registrazione'],'button secondary').
     button('Conferma arrivo oltre capienza','danger').'</div></form></section>');return;
   }
   flash('Partecipante salvato e ingresso registrato.');amvRedirect('desk',['e'=>$id,'q'=>$email]);
@@ -222,7 +222,7 @@ function deskView(array $e,int $id): void {
   if(standard()&&flag(me()['admin']))$results.=$action('desk-share',flag($x['sharing'])?'Revoca condivisione':'Registra condivisione');
   $results.='</div></li>';
  }
- $params=['e'=>$id,'size'=>$size,'q'=>$q]+$filters;
+ $params=['e'=>$id,'vista'=>'registrazione','size'=>$size,'q'=>$q]+$filters;
  if($list)$results.='</ul>';
  if($pages>1)$results.='<nav class=pagination aria-label="Pagine del desk">'.
   ($page>1?a('desk','Precedente',$params+['p'=>$page-1],'pager'):'').'<span>Pagina '.$page.' di '.$pages.'</span>'.
@@ -238,21 +238,23 @@ function deskView(array $e,int $id): void {
   return $html.'</select></label>';
  };
  $categories=['participant'=>registrationBadgeLabel('participant')]+EVENT_REGISTRATION_KINDS;
- $html=heading('Accoglienza',$e['title']).'<div class=toolbar>'.
-  a('desk-fast','Scansiona QR',['e'=>$id],'button').
-  '<a class="button secondary" href="#desk-search">Cerca partecipante</a>'.
-  '<a class="button secondary" href="#desk-arrival">Nuovo arrivo</a></div>'.deskLiveMarkup($id,$count).
-  '<form class="surface searchbar desk-searchbar" id=desk-search method=get action="'.h(url('desk',['e'=>$id])).'">'.
+ $defaultScan=array_diff_key($_GET,array_flip(['e','r']))===[]?
+  ' data-mobile-scan="'.h(url('desk-fast',['e'=>$id])).'"':'';
+ $html=heading('Accoglienza',$e['title']).deskLiveMarkup($id,$count).
+  '<section class=surface aria-labelledby=desk-search-heading><h2 id=desk-search-heading>Cerca partecipante</h2>'.
+  '<form class="searchbar desk-searchbar" id=desk-search method=get action="'.h(url('desk',['e'=>$id])).'"'.$defaultScan.'>'.
+  '<input type=hidden name=vista value=registrazione>'.
   in('Nome, email, azienda o QR','q',$q,'search',false,'autocomplete=off').
-  $filterSelect('Categoria','categoria',$categories).$filterSelect('Stato','stato',DESK_STATUSES).$select.button('Cerca').'</form><p id=search-status role=status></p>'.
-  '<div class="layout desk-arrival-layout"><section class=surface id=desk-arrival><h2>Nuovo arrivo</h2>'.post('desk-arrival',['e'=>$id]).
+  $filterSelect('Categoria','categoria',$categories).$filterSelect('Stato','stato',DESK_STATUSES).$select.button('Cerca').'</form></section><p id=search-status role=status></p>'.
+  '<div class="layout desk-arrival-layout">'.$results.'<section class=surface id=desk-arrival><h2>Nuovo arrivo</h2>'.post('desk-arrival',['e'=>$id]).
   '<input type=hidden name=request value="'.bin2hex(random_bytes(16)).'"><div class=split>'.in('Nome','first').in('Cognome','last').'</div>'.
   in('Email','email','','email').in('Azienda','company','','text',false).in('Ruolo','job','','text',false).
   check('Informativa mostrata','privacy',true).
   '<p class=muted>Mostra l’informativa. Usa «Registra con condivisione» solo dopo un sì esplicito del partecipante alla condivisione con gli sponsor.</p>'.
   '<div class=row><button type=submit hidden disabled></button>'. // Enter in a field must not grant consent.
   '<button type=submit name=arrival_sharing value=yes>Registra con condivisione</button>'.
-  '<button type=submit class=secondary name=arrival_sharing value=no>Registra senza condivisione</button></div></form></section>'.$results.'</div>';
+  '<button type=submit class=secondary name=arrival_sharing value=no>Registra senza condivisione</button></div></form></section></div>'.
+  '<div class=toolbar>'.a('desk-queue','Stampa e postazioni',['e'=>$id],'button secondary').'</div>';
  page('Accoglienza',$html);
 }
 function badgePlan(int $id): ?array {
@@ -273,7 +275,7 @@ function badgeBatches(int $id,array $event,bool $p): void {
   amvRedirect('desk-batches',['e'=>$id]);
  }
  $plan=badgePlan($id);
- $body=heading('Lotti di stampa',$event['title']).'<div class=toolbar>'.a('desk','Torna al desk',['e'=>$id]).'</div><div class=layout>'.
+ $body=heading('Lotti di stampa',$event['title']).'<div class=toolbar>'.a('desk-queue','Stampa e postazioni',['e'=>$id]).'</div><div class=layout>'.
   '<section class=surface><h2>Blocchi numerati</h2>';
  if(!$plan||!$plan['blocks'])$body.='<p>Nessun blocco disponibile.</p>';
  foreach($plan['blocks']??[] as $i=>$keys){
@@ -289,7 +291,7 @@ function badgeBatches(int $id,array $event,bool $p): void {
 function printBadges(array $e,array $people,int $id,int $block): void {
  $title=$block?'Badge · blocco '.$block:'Etichette badge';
  $html=heading($title,$e['title']).'<div class="toolbar no-print"><button type=button id=print-page>Stampa o salva PDF</button>'.
-  a('desk','Torna al desk',['e'=>$id]).'<p>100 × 62 mm, orizzontale, scala 100%, senza margini o intestazioni.</p></div><div class=labels>';
+  a('desk-queue','Stampa e postazioni',['e'=>$id]).'<p>100 × 62 mm, orizzontale, scala 100%, senza margini o intestazioni.</p></div><div class=labels>';
  foreach($people as $x){
   $category=registrationBadgeLabel($x['registration_kind']);
   $html.='<article class=label-card><span class=label-brand>'.h($e['title']).'</span><div class=label-content><div><strong>'.
