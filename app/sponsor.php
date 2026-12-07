@@ -3,12 +3,13 @@ declare(strict_types=1);
 defined('AMV') || exit;
 
 const SPONSOR_EXPORTS=[
- 'contacts'=>'CSV dei contatti dello stand','registrants'=>'CSV degli iscritti presenti','present'=>'CSV di tutti i presenti',
+ 'contacts'=>'CSV dei contatti dello stand','registrants'=>'CSV degli iscritti','present'=>'CSV dei soli presenti',
 ];
 const SPONSOR_FOLLOW_UP=['pending'=>'Da ricontattare','in_progress'=>'In corso','completed'=>'Completato'];
-const SPONSOR_SHAREABLE='p.sharing AND p.eligible AND p.checked_in IS NOT NULL
+const SPONSOR_CONSENT='p.sharing AND p.eligible
  AND NOT EXISTS(SELECT 1 FROM portal_accounts a
   WHERE a.identity_email=lower(btrim(p.email)) AND NOT a.test_only AND a.email_unverified)';
+const SPONSOR_SHAREABLE=SPONSOR_CONSENT.' AND p.checked_in IS NOT NULL';
 const STAND_CONTACTS=' FROM contacts c JOIN people p ON p.event_id=c.event_id AND p.id=c.person_id
  LEFT JOIN contact_assignments ca ON ca.sponsor_id=c.sponsor_id AND ca.person_id=c.person_id
  LEFT JOIN users assignee ON assignee.id=ca.user_id AND assignee.active AND NOT assignee.test_only
@@ -237,7 +238,8 @@ function stand(string $r,bool $p): void {
   $data=match($kind){
    'contacts'=>rows($select.',c.notes,c.tags,assignee.name AS assignee,c.follow_up'.STAND_CONTACTS.
     ' ORDER BY p.last_name,p.first_name,p.id',[$sid,$eid]),
-   'registrants'=>rows($select.' FROM people p WHERE p.event_id=? AND p.registered AND '.SPONSOR_SHAREABLE.' ORDER BY p.last_name,p.first_name,p.id',[$eid]),
+   'registrants'=>rows($select.' FROM people p WHERE p.event_id=? AND p.registered
+    AND (p.checked_in IS NOT NULL OR p.sharing_registrants) AND '.SPONSOR_CONSENT.' ORDER BY p.last_name,p.first_name,p.id',[$eid]),
    'present'=>rows($select.' FROM people p WHERE p.event_id=? AND '.SPONSOR_SHAREABLE.' ORDER BY p.last_name,p.first_name,p.id',[$eid]),
   };
   $user=me();
@@ -262,16 +264,33 @@ function stand(string $r,bool $p): void {
  }
  $title=flag($s['has_logo'])?'<div class="page-head sponsor-heading"><p>'.h($s['title']).'</p><h1><img class=sponsor-logo src="'.
   h(url('stand-logo',['e'=>$eid,'s'=>$sid])).'" alt="'.h($s['name']).'"></h1></div>':heading($s['name'],$s['title']);
- page('Area sponsor',$title.'<div class="layout stand-layout">'.standScanner($params,'Apri fotocamera',$downloads).
-  '<div class=stand-workspace>'.standAddressBook($params).standSummary($params).'</div></div>');
+ $tab=standTab();
+ $content=match($tab){
+  'rubrica'=>standAddressBook($params,$downloads),
+  'riepilogo'=>standSummary($params),
+  default=>standScanner($params,'Apri fotocamera'),
+ };
+ page('Area sponsor',$title.standTabs($params,$tab).$content);
 }
 
-function standScanner(array $params,string $label,string $downloads=''): string {
- return '<section class=surface aria-labelledby=stand-scan-title><h2 id=stand-scan-title>Scansiona badge</h2>'.
+function standTab(): string {
+ $tab=$_GET['scheda']??(isset($_GET['q'])||isset($_GET['pagina'])?'rubrica':'scansiona');
+ return in_array($tab,['rubrica','riepilogo'],true)?$tab:'scansiona';
+}
+
+function standTabs(array $params,string $active): string {
+ $html='<nav class=section-tabs aria-label="Sezioni dello stand">';
+ foreach(['scansiona'=>'Scansiona','rubrica'=>'Rubrica','riepilogo'=>'Riepilogo'] as $tab=>$label)
+  $html.='<a href="'.h(url('stand',$params+['scheda'=>$tab])).'"'.($tab===$active?' aria-current=page':'').'>'.h($label).'</a>';
+ return $html.'</nav>';
+}
+
+function standScanner(array $params,string $label): string {
+ return '<section class="surface setup" aria-labelledby=stand-scan-title><h2 id=stand-scan-title>Scansiona badge</h2>'.
   '<button type=button id=camera-start>'.h($label).'</button><video id=camera-video hidden playsinline muted></video><p id=camera-status role=status></p>'.
   post('stand-capture',$params).in('Codice badge','code','','text',true,
    'id=badge-code maxlength=32 autocomplete=off autocapitalize=none spellcheck=false data-submit-scan data-no-autofocus').
-  button('Verifica contatto').'</form>'.($downloads===''?'':'<hr>'.$downloads).
+  button('Verifica contatto').'</form>'.
   '<script defer src="'.h(asset('jsqr.js')).'"></script><script defer src="'.h(asset('scanner.js').'?v=3').'"></script></section>';
 }
 
@@ -300,7 +319,7 @@ function standCapture(array $stand,array $params): void {
  page('Conferma contatto',heading('Conferma contatto',$stand['name']).'<section class=surface><p>'.
   h($person['first_name'].' '.$person['last_name']).'</p>'.post('stand-capture',$params).
   '<input type=hidden name=code value="'.h($code).'"><input type=hidden name=confirm value=1>'.
-  button('Registra contatto').'</form><p>'.a('stand','Torna alla rubrica',$params).'</p></section>');
+  button('Registra contatto').'</form><p>'.a('stand','Torna alla rubrica',$params+['scheda'=>'rubrica']).'</p></section>');
 }
 
 function standTeam(int $sid): array {
@@ -344,15 +363,15 @@ function standContact(array $stand,array $params,bool $saving): void {
    page('Scheda da verificare',heading('Scheda da verificare',$stand['name']).'<section class=surface>'.
     '<p>Un collega ha aggiornato la scheda o il contatto non è più disponibile. Le modifiche non sono state salvate. Copia la bozza prima di ricaricare.</p><pre>'.
     h('Stato: '.SPONSOR_FOLLOW_UP[$status]."\nTag: ".$tags."\nNota: ".$notes).'</pre>'.
-    a('stand-contact','Ricarica scheda',$detail,'button secondary').' '.a('stand','Torna alla rubrica',$params).'</section>');
+    a('stand-contact','Ricarica scheda',$detail,'button secondary').' '.a('stand','Torna alla rubrica',$params+['scheda'=>'rubrica']).'</section>');
    return;
   }
   flash('Scheda contatto aggiornata.');
   amvRedirect('stand-contact',$detail);
  }
  $name=$contact['first_name'].' '.$contact['last_name'];
- $html=heading($name,$stand['name']).'<p>'.a('stand','Torna alla rubrica',$params).'</p><div class="layout stand-layout">'.
-  standScanner($params,'Scansiona un altro badge').'<section class=surface><h2>Scheda contatto</h2><p>'.
+ $html=heading($name,$stand['name']).standTabs($params,'rubrica').'<div class=stand-workspace>'.
+  '<section class=surface><h2>Scheda contatto</h2><p>'.
   h(implode(' · ',array_filter([$contact['company'],$contact['job'],$contact['email']]))).'</p>'.
   post('stand-contact',$detail).'<input type=hidden name=revision value="'.h($contact['revision']).'">'.
   '<div class=split><label>Stato<select name=follow_up>';
@@ -365,7 +384,7 @@ function standContact(array $stand,array $params,bool $saving): void {
  $html.='</select></label></div>'.in('Tag (separati da virgole)','tags',$contact['tags'],'text',false,
   'maxlength=340 placeholder="Demo, Partnership"').'<p class=muted>Fino a 10 tag, di massimo 32 caratteri ciascuno.</p>'.
   '<label>Nota privata dello stand<textarea name=notes maxlength=2000>'.h($contact['notes']).'</textarea></label>'.
-  button('Salva scheda').'</form></section></div>';
+  button('Salva scheda').'</form></section>'.standScanner($params,'Scansiona un altro badge').'</div>';
  page('Scheda contatto',$html);
 }
 
@@ -383,7 +402,7 @@ function standTags(string $value): string {
  return implode(', ',$tags);
 }
 
-function standAddressBook(array $params): string {
+function standAddressBook(array $params,string $downloads): string {
  $term=$_GET['q']??'';
  if(!is_string($term)||!preg_match('//u',$term)||str_contains($term,"\0")||mb_strlen($term)>120)
   throw new DomainException('Inserisci un termine di ricerca di massimo 120 caratteri.');
@@ -394,10 +413,11 @@ function standAddressBook(array $params): string {
   ($term===''?'':" AND EXISTS (SELECT 1 FROM (VALUES (concat_ws(' ',p.first_name,p.last_name)),
    (concat_ws(' ',p.last_name,p.first_name)),(p.company)) AS matches(label) WHERE strpos(lower(label),lower(?))>0)").
   ' ORDER BY c.captured DESC,c.person_id DESC LIMIT 51 OFFSET ?',[$params['s'],$params['e'],...array_values($search),($page-1)*50]);
- $html='<section class=surface><h2>Rubrica dello stand</h2><form method=get action="'.h(url('stand',$params)).
-  '" class=stand-search>'.in('Cerca per nome o azienda','q',$term,'search',false,'maxlength=120').
+ $html='<section class=surface><h2>Rubrica dello stand</h2><div class=row>'.$downloads.
+  '</div><form method=get action="'.h(url('stand',$params)).
+  '" class=stand-search><input type=hidden name=scheda value=rubrica>'.in('Cerca per nome o azienda','q',$term,'search',false,'maxlength=120').
   button('Cerca','secondary').'</form>';
- if($search)$html.='<p>'.a('stand','Azzera ricerca',$params).'</p>';
+ if($search)$html.='<p>'.a('stand','Azzera ricerca',$params+['scheda'=>'rubrica']).'</p>';
  if(!$found)$html.='<p class=muted>'.($search?'Nessun contatto corrisponde alla ricerca.':'Nessun contatto in questa pagina.').'</p>';
  else{
   $html.='<ul class=list>';
@@ -411,9 +431,9 @@ function standAddressBook(array $params): string {
  }
  if($page>1||count($found)>50){
   $html.='<nav class="row pagination" aria-label="Pagine della rubrica">'.
-   ($page>1?a('stand','Precedente',$params+$search+['pagina'=>$page-1],'button secondary'):'').
+   ($page>1?a('stand','Precedente',$params+$search+['scheda'=>'rubrica','pagina'=>$page-1],'button secondary'):'').
    '<span>Pagina '.h($page).'</span>'.
-   (count($found)>50?a('stand','Successiva',$params+$search+['pagina'=>$page+1],'button secondary'):'').'</nav>';
+   (count($found)>50?a('stand','Successiva',$params+$search+['scheda'=>'rubrica','pagina'=>$page+1],'button secondary'):'').'</nav>';
  }
  return $html.'</section>';
 }

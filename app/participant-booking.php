@@ -50,7 +50,7 @@ function participantCancel(int $eventId,array $account,bool $isPost): void {
    if(!is_string($token)||!hash_equals(participantCancellationToken($eventId,$account,$bookings),$token))return 'stale';
    $ids=array_column($bookings,'id');
    $marks=implode(',',array_fill(0,count($ids),'?'));
-   $cancelled=one("UPDATE people SET eligible=false,sharing=false,registration_answers='{}',cancelled_at=statement_timestamp()
+   $cancelled=one("UPDATE people SET eligible=false,sharing=false,sharing_registrants=false,registration_answers='{}',cancelled_at=statement_timestamp()
     WHERE event_id=? AND id IN ($marks) RETURNING id,cancelled_at",[$eventId,...$ids]);
    if(!$cancelled)throw new DomainException('Iscrizione non più disponibile.');
    queueCancellationNotices($current,$account,$cancelled);
@@ -96,10 +96,10 @@ function participantSponsorPreference(array $event,array $account,bool $isPost):
   $enabled=(int)$choice;
   if($enabled&&$unverified)throw new DomainException('Verifica la tua email prima di autorizzare la condivisione con gli sponsor.');
   [$owner,$args]=participantBookingOwner($account['identity_email']);
-  $updated=query('UPDATE people p SET sharing=? FROM events e WHERE e.id=? AND e.id=p.event_id
+  $updated=query('UPDATE people p SET sharing=?,sharing_registrants=? FROM events e WHERE e.id=? AND e.id=p.event_id
    AND e.test_only=? AND p.eligible AND p.registered AND '.$owner.'
    AND (NOT CAST(? AS boolean) OR (e.sponsors_open AND EXISTS(SELECT 1 FROM sponsors s WHERE s.event_id=e.id AND s.active)))',
-   [$enabled,$id,(int)$test,...$args,$enabled])->rowCount();
+   [$enabled,$enabled,$id,(int)$test,...$args,$enabled])->rowCount();
   if(!$updated)error(404,'Preferenza non disponibile per questo evento.');
   flash($enabled?'Condivisione con gli sponsor attivata.':'Condivisione con gli sponsor revocata.');
   if($enabled||flag($event['sponsors_open']))amvRedirect('participant-sharing',$params);
@@ -107,14 +107,15 @@ function participantSponsorPreference(array $event,array $account,bool $isPost):
  }
  $enabled=flag($event['sharing_enabled']);
  $body=heading('Dati per gli sponsor',$event['title']).'<section class="surface setup">'.
-  '<p>Se autorizzi la condivisione, gli sponsor di questo evento potranno ricevere nome, cognome, azienda, ruolo ed email dopo il check-in, per contattarti in relazione all’evento.</p>'.
+  '<p>Se autorizzi la condivisione, gli sponsor di questo evento potranno ricevere nome, cognome, azienda, ruolo ed email per contattarti in relazione all’evento, anche se non fai check-in.</p>'.
   ($sponsors?'<p><strong>Sponsor attivi</strong><br>'.h(implode(', ',array_column($sponsors,'name'))).'</p>':'').
   '<p>'.($unverified?'I dati non sono disponibili agli sponsor finché la tua email non è verificata.':
-   ($enabled?'Condivisione attiva.':'Condivisione disattivata.')).'</p>';
+   ($enabled?(!flag($event['sharing_registrants_enabled'])?'Condivisione attiva solo in caso di presenza. Puoi estenderla anche se non partecipi.':'Condivisione attiva anche senza check-in.'):'Condivisione disattivata.')).'</p>';
  if($enabled||(!$unverified&&$sponsors&&flag($event['sponsors_open']))){
   $body.=post('participant-sharing',$params).'<div class=booking-actions>'.
    a('participant-sponsor-preferences','Torna alle preferenze',[],'button secondary').
-   ($enabled?'<button name=sharing value=0>Revoca condivisione</button>':'<button name=sharing value=1>Autorizza condivisione</button>').
+   ($enabled?'<button name=sharing value=0>Revoca condivisione</button>':'').
+   (!$enabled||!flag($event['sharing_registrants_enabled'])?'<button name=sharing value=1>Autorizza condivisione</button>':'').
    '</div></form>';
  }else $body.=a('participant-sponsor-preferences','Torna alle preferenze',[],'button secondary');
  page('Dati per gli sponsor',$body.'</section>',['noindex'=>true]);

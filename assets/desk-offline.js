@@ -6,6 +6,7 @@
     const submit = desk.querySelector("#desk-queue-scan");
     const retry = desk.querySelector("#desk-retry");
     const network = desk.querySelector("#desk-network");
+    const state = desk.querySelector("#desk-state");
     const pending = desk.querySelector("#desk-pending");
     const scanResult = desk.querySelector("#desk-scan-result");
     const results = desk.querySelector("#desk-sync-results");
@@ -21,7 +22,7 @@
     const MAX_AGE = 12 * 60 * 60 * 1000;
     let roster = new Map();
     const accepted = new Set();
-    let syncedAt = 0, syncing = false, blocked = false, station;
+    let syncedAt = 0, syncing = false, blocked = false, station, connected = false, attention = false;
     try {
         station = localStorage.getItem(stationKey) || uuid();
         localStorage.setItem(stationKey, station);
@@ -47,10 +48,12 @@
         } else if (desk.querySelector("#camera-video").hidden) {
             camera.disabled = submit.disabled = input.disabled = false;
         }
-        pending.textContent = `Postazione ${station.slice(0, 8)} · ${queue().length} scansioni in attesa su questo browser.`;
+        state.textContent = !ready() || attention ? "Da verificare" : connected ? "Online" : "Offline — in coda";
+        pending.textContent = `Postazione ${station.slice(0, 8)} · ${queue().length} in attesa`;
     }
 
     function showOutcome(outcome) {
+        if (outcome !== "recorded") attention = true;
         const item = document.createElement("li");
         item.textContent = labels[outcome];
         results.prepend(item);
@@ -97,7 +100,9 @@
                 if (waiting.length <= scans.length) break;
             }
             network.textContent = `Connessa. Ultimo elenco biglietti: ${new Date(syncedAt).toLocaleTimeString("it-IT")}.`;
+            connected = true;
         } catch {
+            connected = false;
             network.textContent = ready()
                 ? "Sincronizzazione non disponibile. Puoi scansionare i biglietti già sincronizzati."
                 : "Sincronizzazione non disponibile; serve una connessione per caricare l’elenco dei biglietti.";
@@ -141,9 +146,13 @@
         }
         if (window.matchMedia("(pointer:fine)").matches) input.focus({preventScroll:true});
     });
-    retry.addEventListener("click", () => void sync(true));
+    retry.addEventListener("click", () => {
+        attention = false;
+        void sync(true);
+    });
     window.addEventListener("online", () => void sync(true));
     window.addEventListener("offline", () => {
+        connected = false;
         network.textContent = ready() ? "Offline: i biglietti già sincronizzati vanno in coda." : "Offline: nessun elenco valido.";
         refreshControls();
     });

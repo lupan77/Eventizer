@@ -62,33 +62,45 @@ function eventEditor(int $id,bool $saving): void {
  $event=$id?adminScopedEvent($id):[];
  if($saving)saveEventEditor($id);
  $GLOBALS['event_assets']=true;
- $body=heading($id?$event['title']:'Nuovo evento','Amministrazione').'<div class="toolbar event-editor-toolbar">'.a('admin','Torna agli eventi');
- if($id)$body.=a('admin-event-preview','Anteprima pubblica',['e'=>$id],'button secondary');
- if($id&&publicEventVisible($event))$body.=a('event','Apri pagina pubblica',['e'=>$id]);
- if($id&&!flag($event['archived']))$body.=a('admin-sponsors','Sponsor',['e'=>$id]).
-  a('admin-agenda','Agenda Sessionize',['e'=>$id]).
-  (flag($event['desk_open'])?a('desk','Apri desk',['e'=>$id]):'').a('admin-desk-stations','Postazioni Desk',['e'=>$id]).
-  (flag($event['sponsors_open'])?a('sponsor-event','Link sponsor',['e'=>$id]):'');
- $body.='</div>';
+ $body=heading($id?$event['title']:'Nuovo evento','Amministrazione').
+  '<div class="toolbar event-editor-toolbar">'.a('admin','Torna agli eventi').'</div>';
+ $archived=$id&&flag($event['archived']);
+ $editable=!$id||(!$archived&&!flag($event['test_only']));
+ $tab=adminEventTab($_GET['scheda']??null);
  if($id){
+  $params=['e'=>$id];
+  $body.='<div data-event-editor-tabs="'.h($tab).'">';
+  $body.='<div data-event-panel=pubblicazione><div class="toolbar event-editor-toolbar">'.
+   a('admin-event-preview','Anteprima pubblica',$params,'button secondary').
+   (publicEventVisible($event)?a('event','Apri pagina pubblica',$params):'').'</div>'.
+   eventPublicationChecklist($event).'</div>';
   $overview=adminEventOverview($id)[0]??null;
-  $body.=eventPublicationChecklist($event);
-  if($overview)$body.='<section class="surface event-maintenance"><h2>Iscrizioni e presenze</h2>'.
+  if($overview)$body.='<section class="surface event-maintenance" data-event-panel=iscrizioni><h2>Iscrizioni e presenze</h2>'.
    adminRosterLinks($overview).'<div class=row>'.a('admin-event-report','Report evento',['e'=>$id],'button secondary').
    a('admin-event-waitlist','Gestisci lista d’attesa',['e'=>$id],'button secondary').
    a('admin-registrations-csv','Scarica CSV completo iscritti',['e'=>$id],'button secondary').
    (!flag($event['archived'])&&!flag($event['test_only'])?a('admin-campaign','Scrivi agli iscritti',['e'=>$id],'button secondary'):'').
    '</div></section>';
-  $body.=adminRegistrationLinks($event);
+  $body.='<div data-event-panel=iscrizioni>'.adminRegistrationLinks($event).'</div>'.
+   '<section class="surface event-maintenance" data-event-panel=agenda><h2>Programma</h2>'.
+   a('admin-agenda','Anteprima e sincronizzazione',$params,'button secondary').'</section>'.
+   '<section class="surface event-maintenance" data-event-panel=desk><h2>Postazioni</h2><div class=row>'.
+   (flag($event['desk_open'])&&!$archived&&!flag($event['test_only'])?a('desk','Apri Desk',$params,'button'):'').
+   a('admin-desk-stations','Monitora postazioni',$params,'button secondary').'</div></section>'.
+   '<section class="surface event-maintenance" data-event-panel=sponsor><h2>Stand sponsor</h2><div class=row>'.
+   ($archived?'<p>Ripristina l’evento per gestire gli stand.</p>':a('admin-sponsors','Gestisci sponsor',$params,'button secondary')).
+   (flag($event['sponsors_open'])&&!$archived&&!flag($event['test_only'])?a('sponsor-event','Link sponsor',$params):'').
+   '</div></section>';
+  if(!$editable)$body.='<p class=muted>Le impostazioni di questo evento non sono modificabili.</p>';
  }
- if(!$id||!flag($event['archived'])){
+ if($editable){
   $date=fn($v)=>$v?(new DateTimeImmutable($v))->setTimezone(new DateTimeZone('Europe/Rome'))->format('Y-m-d\TH:i'):'';
   $body.='<form class="event-editor" method=post enctype="multipart/form-data" action="'.h(url('admin-event',$id?['e'=>$id]:[])).'">'.csrf().
-   '<section class=surface><h2>Informazioni</h2><div class=split>'.
+   '<input type=hidden name=editor_tab value="'.h($tab).'"><section class=surface data-event-panel=panoramica><h2>Informazioni</h2><div class=split>'.
    in('Nome evento','title',$event['title']??'','text',true,'maxlength=160').
    in('Nome univoco nell’URL','slug',$event['slug']??'','text',true,'maxlength=90 pattern="[a-z0-9]+(-[a-z0-9]+)*" autocomplete=off').
    '</div><p class=muted>'.h(PRODUCT_URL).'/eventi/<span data-slug-preview>'.h($event['slug']??'nome-evento').'</span></p>'.
-   eventRichEditor($event).'</section><section class=surface><h2>SEO e tag</h2><div class=split>'.
+   eventRichEditor($event).'</section><section class=surface data-event-panel=pubblicazione><h2>SEO e tag</h2><div class=split>'.
    in('Titolo SEO (facoltativo)','seo_title',$event['seo_title']??'','text',false,'maxlength=180').
    in('Descrizione SEO (facoltativa)','seo_description',$event['seo_description']??'','text',false,'maxlength=450').
    '</div><label>Tag dell’evento, uno per riga<textarea name=public_tags rows=3 maxlength=1800>'.
@@ -99,14 +111,14 @@ function eventEditor(int $id,bool $saving): void {
   $body.='<label>Immagine per le condivisioni<input type=file name=social_image accept="image/jpeg,image/png,image/webp"></label>'.
    '<p class=muted>JPG, PNG o WebP fino a 4 MB. Formato consigliato 1200 × 630 pixel. Se omessa, viene usata l’immagine di intestazione o quella del portale.</p>'.
    in('Testo alternativo dell’immagine social','social_alt',$social['alt']??'','text',false,'maxlength=180').
-   '</div></section><section class=surface><h2>Immagine di intestazione</h2>';
+   '</div></section><section class=surface data-event-panel=pubblicazione><h2>Immagine di intestazione</h2>';
   if($id&&eventHasCover($event)){
    $body.='<img class=event-cover-preview src="'.h(url('admin-cover-preview',['e'=>$id])).'" alt="Intestazione attuale">'.
     check('Rimuovi l’immagine attuale','remove_cover');
   }
   $body.='<label>Immagine orizzontale<input type=file name=cover accept="image/jpeg,image/png,image/webp" aria-describedby=event-cover-help></label>'.
    '<p class=muted id=event-cover-help>Dimensioni consigliate: 1200 × 400 pixel (rapporto 3:1). JPG, PNG o WebP fino a 4 MB.</p></section>'.
-   adminRegistrationFields($event).'<section class=surface><h2>Luogo e date</h2><div class=split>'.
+   '<div data-event-panel=iscrizioni>'.adminRegistrationFields($event).'</div><section class=surface data-event-panel=panoramica><h2>Luogo e date</h2><div class=split>'.
    in('Località per eventi in presenza','locality',$event['locality']??'','text',false,'maxlength=120 placeholder=Treviso').
    in('Nome della sede (facoltativo)','venue',$event['venue']??'','text',false,'maxlength=180').'</div>'.
    in('Indirizzo','address',$event['address']??'','text',false,'maxlength=220 autocomplete=street-address').
@@ -115,19 +127,14 @@ function eventEditor(int $id,bool $saving): void {
    '<p class=muted>Lascia il campo vuoto per ricavare la mappa dall’indirizzo. Per scegliere un punto preciso incolla l’URL o il codice da Condividi → Incorpora una mappa.</p><div class=split>'.
    in('Inizio, ora italiana','start',$date($event['start_at']??null),'datetime-local').
    in('Fine, ora italiana','end',$date($event['end_at']??null),'datetime-local').'</div></section>'.
-   '<section class=surface><h2>Agenda Sessionize</h2>'.
+   '<section class=surface data-event-panel=agenda><h2>Agenda Sessionize</h2>'.
    in('ID o URL della vista JSON All data','sessionize',$event['sessionize_id']??'','text',false,'maxlength=120').
    ($id&&!empty($event['sessionize_id'])?'<p>'.a('admin-agenda','Apri anteprima e sincronizzazione',['e'=>$id]).'</p>':'').'</section>'.
-   '<section class=surface><h2>Pubblicazione e operatività</h2><div class=split>'.
+   '<section class=surface data-event-panel=iscrizioni><h2>Disponibilità delle iscrizioni</h2><div class=split>'.
    in('Apertura iscrizioni, ora italiana','registrations_open',$date($event['registrations_open_at']??null),'datetime-local',false).
    in('Chiusura iscrizioni, ora italiana','registrations_close',$date($event['registrations_close_at']??null),'datetime-local',false).
    '</div><p class=muted>Con le date vuote, ci si può iscrivere dalla pubblicazione fino alla fine dell’evento.</p><div class=split>'.
-   in('Capienza','capacity',(string)($event['capacity']??500),'number',true,'min=1 max=100000').
-   in('Tentativi PIN per due minuti','pin_limit',(string)($event['pin_limit']??5),'number',true,'min=1 max=30').'</div>'.
-   check('Pubblica nel catalogo','published',flag($event['published']??false)).
-   check('Metti in evidenza nella home','featured',flag($event['featured']??false)).
-   check('Abilita Desk','desk_open',flag($event['desk_open']??false)).
-   check('Abilita Area Sponsor','sponsors_open',flag($event['sponsors_open']??false)).
+   in('Capienza','capacity',(string)($event['capacity']??500),'number',true,'min=1 max=100000').'</div>'.
    check('Abilita lista d’attesa alla capienza massima','waitlist_enabled',flag($event['waitlist_enabled']??false)).
    in('Ore per confermare un posto riservato','waitlist_offer_hours',(string)($event['waitlist_offer_hours']??24),'number',true,'min=1 max=168').
    '<p class=muted>Per le nuove offerte, la scadenza non supera la chiusura delle iscrizioni o l’inizio dell’evento.</p>'.
@@ -135,18 +142,25 @@ function eventEditor(int $id,bool $saving): void {
    '<p class=muted>Se non scrivi un messaggio, viene usato il testo standard. Data, sede, link utili e biglietto QR restano automatici.</p>'.
    emailEditor('reminder_body','Testo del promemoria automatico (facoltativo)',$event['reminder_body']??'').
    check('Chiedi un feedback ai presenti dopo l’evento','feedback_enabled',flag($event['feedback_enabled']??false)).
-   '<input type=hidden name=event_operations value=1><div class=event-save>'.button('Salva evento').'</div></section></form>';
+   '</section><section class=surface data-event-panel=desk><h2>Impostazioni Desk</h2>'.
+   check('Abilita Desk','desk_open',flag($event['desk_open']??false)).
+   in('Tentativi PIN per due minuti','pin_limit',(string)($event['pin_limit']??5),'number',true,'min=1 max=30').
+   '</section><section class=surface data-event-panel=sponsor><h2>Area Sponsor</h2>'.
+   check('Abilita Area Sponsor','sponsors_open',flag($event['sponsors_open']??false)).
+   '</section><section class=surface data-event-panel=pubblicazione><h2>Visibilità</h2>'.
+   check('Pubblica nel catalogo','published',flag($event['published']??false)).
+   check('Metti in evidenza nella home','featured',flag($event['featured']??false)).
+   '</section><input type=hidden name=event_operations value=1><div class=event-save>'.button('Salva evento').'</div></form>';
  }
  if($id){
-  $archived=flag($event['archived']);
-  $body.='<section class="surface event-maintenance"><h2>Gestione evento</h2>'.post('admin-archive',['e'=>$id]).
+  $body.='<section class="surface event-maintenance" data-event-panel=pubblicazione><h2>Gestione evento</h2>'.post('admin-archive',['e'=>$id]).
    '<input type=hidden name=archived value="'.($archived?'0':'1').'">'.button($archived?'Ripristina evento':'Archivia evento','secondary').'</form>'.
    post('admin-duplicate',['e'=>$id]).button('Duplica come bozza','secondary').'</form>';
   if($archived)$body.=post('admin-delete',['e'=>$id]).
    '<p>L’eliminazione di iscritti, presenze, badge e contatti è definitiva.</p>'.
    in('Digita il nome univoco dell’evento: '.$event['slug'],'confirm_slug','','text',true,'maxlength=90 autocomplete=off').
    button('Elimina definitivamente','danger').'</form>';
-  $body.='</section>';
+  $body.='</section></div>';
  }
  page('Evento',$body);
 }
@@ -302,7 +316,7 @@ function saveEventEditor(int $id): never {
   return $id;
  });
  flash('Evento salvato.');
- amvRedirect('admin-event',['e'=>$id]);
+ amvRedirect('admin-event',['e'=>$id,'scheda'=>adminEventTab($_POST['editor_tab']??null)]);
 }
 
 function publicEventPage(array $event,bool $preview=false): void {
@@ -323,9 +337,10 @@ function publicEventPage(array $event,bool $preview=false): void {
   '<h1>'.h($event['title']).'</h1><p class=event-intro-location>'.h($where).'</p>'.
   '<p class=event-dates><time datetime="'.h(date(DATE_ATOM,strtotime($event['start_at']))).'">'.h(formatEventTime($event['start_at'])).'</time>'.
   ' <span aria-hidden=true>–</span> <time datetime="'.h(date(DATE_ATOM,strtotime($event['end_at']))).'">'.h(formatEventTime($event['end_at'])).'</time></p>'.
-  '<div class=toolbar>'.$cta.'<a class="button secondary" href=#agenda>Agenda</a>'.
-  ($preview?'':'<a class="button secondary" href=#condividi>Condividi</a>'.
-   a('calendar','Aggiungi al calendario',['e'=>$id],'button secondary')).'</div>'.
+  '<div class="toolbar event-main-actions"><div class=event-main-cta>'.$cta.'</div>'.
+  '<nav class=event-secondary-actions aria-label="Strumenti dell’evento"><a class="button secondary" href=#agenda>Agenda</a>'.
+  ($preview?'':a('calendar','Calendario',['e'=>$id],'button secondary').
+   '<a class="button secondary" href=#condividi>Condividi</a>').'</nav></div>'.
   (!$preview&&eventRegistrationStatus($event)==='open'&&eventRegistrationMessage($event)!==''?
    '<p>'.h(eventRegistrationMessage($event)).'</p>':'').'</header>'.
   ($description!==''?'<section class="surface event-description"><h2>Informazioni sull’evento</h2><div class=event-prose>'.$description.'</div></section>':'').
@@ -384,7 +399,7 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
     WHERE event_id=? AND portal_account_id IS NULL AND lower(btrim(email))=?',
     [$id,$account['identity_email']])['time'];
    query('UPDATE people SET eligible=true,registered=true,cancelled_at=NULL,portal_account_id=?,first_name=?,
-    last_name=?,company=?,job=?,badge=?,sharing=false,
+    last_name=?,company=?,job=?,badge=?,sharing=false,sharing_registrants=false,
     checked_in=coalesce(checked_in,CAST(? AS timestamptz)),
     badge_pdf=CASE WHEN checked_in IS NULL THEN NULL ELSE badge_pdf END,
     print_owner=CASE WHEN checked_in IS NULL THEN NULL ELSE print_owner END,

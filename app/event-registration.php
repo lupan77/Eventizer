@@ -141,5 +141,5 @@ function generateEventRegistrationLink(int $id): never {
   audit('generato link iscrizione '.$kind,$id);
  });
  flash('Link di iscrizione aggiornato.');
- amvRedirect('admin-event',['e'=>$id]);
+ amvRedirect('admin-event',['e'=>$id,'scheda'=>'iscrizioni']);
 }

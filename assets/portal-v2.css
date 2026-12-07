@@ -61,9 +61,9 @@ button:hover,.button:hover{background:#a5efff}
  position:absolute;
  z-index:-1;
  inset:0;
- background:linear-gradient(90deg,#06162bf2 3%,#071a32dc 25%,#07213c82 47%,#12263a08 76%);
+ background:linear-gradient(90deg,#06162bf5,#071a32df 46%,#07213c22 85%);
 }
-.banner-copy { padding:clamp(1.45rem,5vw,4rem); max-width:100%; overflow-wrap:anywhere; }
+.banner-copy { padding:clamp(1.45rem,5vw,4rem); max-width:min(100%,44rem); overflow-wrap:anywhere; }
 .banner-copy .kicker { font-size:.8rem; letter-spacing:.14em; }
 .banner-copy :is(h1,h2) {
  margin:.55rem 0 1.4rem;
@@ -140,14 +140,14 @@ button:hover,.button:hover{background:#a5efff}
  .catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .catalog-banner{aspect-ratio:auto;min-height:20rem}
  .catalog-banner img{object-position:67% 50%}
- .catalog-banner::after{background:linear-gradient(90deg,#06162be9,#071a3299 55%,#07213c13)}
+ .catalog-banner::after{background:linear-gradient(90deg,#06162bf5,#071a32c7 70%,#07213c85)}
 }
 @media(max-width:410px){
  .catalog-grid{grid-template-columns:1fr}
  .catalog-banner{min-height:19rem}
  .catalog-banner img{object-position:61% 50%}
  .banner-copy{align-self:end}
- .catalog-banner::after{background:linear-gradient(0deg,#06162bf0 0%,#071a32a0 47%,#07213c13)}
+ .catalog-banner::after{background:linear-gradient(0deg,#06162bf5,#071a32b8 75%,#07213c80)}
  .portal-header .top{column-gap:4px}
  .portal-header .top a:not(.brand){padding:.35rem .5rem}
 }
@@ -164,6 +164,24 @@ html { scrollbar-gutter:stable both-edges; }
 .area-subnav nav{display:flex;flex-wrap:wrap;gap:.3rem .6rem;padding-block:.4rem}
 .area-subnav a{border-radius:8px;color:#c2d9ec;padding:.35rem .55rem;text-decoration:none;font-size:.88rem}
 .area-subnav a:hover,.area-subnav a[aria-current=page]{background:#183950;color:var(--ink)}
+.area-subnav .desk-primary-nav{border:1px solid var(--cyan);font-weight:700}
+.section-tabs{display:flex;flex-wrap:wrap;gap:.5rem;margin-block:1rem}
+.section-tabs a{border:1px solid var(--line);border-radius:.65rem;padding:.55rem .8rem;color:var(--ink);text-decoration:none}
+.section-tabs a:is(:hover,[aria-current=page]){background:#183950;border-color:var(--cyan)}
+[data-event-panel]+[data-event-panel],[data-event-editor-tabs] .event-save{margin-top:1rem}
+.desk-scan-state{position:sticky;top:.5rem;z-index:1;display:flex;align-items:center;flex-wrap:wrap;gap:.4rem .85rem;padding:.65rem .85rem;border:1px solid var(--line);border-radius:.65rem;background:var(--surface)}
+.desk-scan-state strong{color:var(--cyan)}
+.identity-previews{margin-bottom:1.25rem}
+.identity-browser,.identity-mobile{padding:.75rem;border:1px solid var(--line);border-radius:.75rem;overflow-wrap:anywhere}
+.identity-browser>span,.identity-mobile>p{display:flex;align-items:center;gap:.5rem;margin:0 0 .5rem}
+.identity-mobile{max-width:18rem}
+.identity-mobile>p{margin:.5rem 0 0}
+.event-secondary-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+@media(max-width:600px){
+ .event-main-actions{align-items:stretch;flex-direction:column}
+ .event-main-cta>.button{width:100%;justify-content:center}
+ .identity-previews,.identity-previews+.split,.stand-workspace .split{grid-template-columns:1fr}
+}
 .portal-header .top {
  display:grid;
  grid-template-columns:minmax(0,1fr) min(31vw,19rem) minmax(0,1fr);
@@ -470,11 +488,9 @@ article>.roster-links{margin-bottom:.8rem}
 .sponsor-logo{display:block;width:auto;height:auto;max-width:min(100%,16rem);max-height:5rem;object-fit:contain}
 .sponsor-heading .sponsor-logo{max-height:7rem}
 .stand-workspace{display:grid;gap:18px;min-width:0}
-.stand-layout .surface{min-width:0;overflow-wrap:anywhere}
+.stand-workspace .surface{min-width:0;overflow-wrap:anywhere}
 .stand-search{display:flex;align-items:end;flex-wrap:wrap;gap:.65rem;margin-bottom:.8rem}
 .stand-search label{flex:1 1 12rem;margin:0}
-@media(min-width:761px){.stand-layout{grid-template-columns:minmax(265px,1fr) minmax(0,1.7fr)}}
-@media(max-width:600px){.stand-layout .split{grid-template-columns:1fr;gap:0}}
 .event-checklist{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.8rem;margin:.9rem 0 0}
 .event-checklist dt{font-weight:750}
 .event-checklist dd{margin:0;color:var(--muted)}

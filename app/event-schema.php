@@ -240,5 +240,14 @@ CREATE INDEX desk_scan_recent_duplicates ON desk_scan_receipts(event_id,received
 SQL);
   });
  }
+ $consentCheck="SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='people'::regclass
+  AND attname='sharing_registrants' AND NOT attisdropped";
+ if(!one($consentCheck)){
+  atomic(function()use($consentCheck){
+   query("SET LOCAL lock_timeout='4s'");
+   query('SELECT pg_advisory_xact_lock(68170433)');
+   if(!one($consentCheck))query('ALTER TABLE people ADD COLUMN sharing_registrants boolean NOT NULL DEFAULT false');
+  });
+ }
  $ready=true;
 }

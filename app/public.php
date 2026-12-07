@@ -157,8 +157,7 @@ function homeBannerMarkup(): string {
  }
  return $multiple?$html.'</div><div class=banner-controls hidden>'.
   '<button type=button class=secondary data-banner-step="-1" aria-label="Variante precedente">‹</button>'.
-  $dots.'<button type=button class=secondary data-banner-step="1" aria-label="Variante successiva">›</button>'.
-  '<button type=button class=secondary data-banner-toggle>Pausa</button></div></section>':$html;
+  $dots.'<button type=button class=secondary data-banner-step="1" aria-label="Variante successiva">›</button></div></section>':$html;
 }
 
 function publicCatalog(string $route): void {

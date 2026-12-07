@@ -40,13 +40,14 @@ function portalAreaNavigation(?array $staff): string {
    ['admin-campaigns','Comunicazioni'],['admin-mail','Servizio email'],
   ]:[],
   'desk'=>in_array($route,['desk-login','desk-account'],true)?[]:($event?[
-   ['desk','Accoglienza',$event],['desk-scan','Scansiona QR',$event],['desk-queue','Coda di stampa',$event],
-   ['desk-batches','Lotti di stampa',$event],
+   ['desk-fast','Scansiona QR',$event],
+   ['desk','Cerca partecipante',$event,'#desk-search'],
+   ['desk','Nuovo arrivo',$event,'#desk-arrival'],
+   ['desk-queue','Stampa e postazioni',$event],
   ]:(standard()?[['desk-index','Postazioni']]:[])),
   'sponsor'=>standard()?array_values(array_filter([
    ['sponsor-index','Eventi sponsor'],
    $event?['sponsor-event','Stand dell’evento',$event]:null,
-   str_starts_with($route,'stand')&&id('s')?['stand','Rubrica dello stand',$event+['s'=>id('s')]]:null,
   ])):[],
   default=>[],
  };
@@ -55,8 +56,37 @@ function portalAreaNavigation(?array $staff): string {
  $html='<div class=area-subnav><nav class=wrap aria-label="Navigazione '.h($labels[$area]).'">';
  foreach($items as $item){
   [$destination,$label]=$item;
-  $current=$route===$destination?' aria-current=page':'';
-  $html.='<a href="'.h(url($destination,$item[2]??[])).'"'.$current.'>'.h($label).'</a>';
+  $active=$route===$destination||($destination==='desk-fast'&&$route==='desk-scan')||
+   ($destination==='desk-queue'&&in_array($route,['desk-batches','badge'],true));
+  $current=$active&&!isset($item[3])?' aria-current=page':'';
+  $html.='<a href="'.h(url($destination,$item[2]??[]).($item[3]??'')).'"'.
+   ($destination==='desk-fast'?' class=desk-primary-nav':'').$current.'>'.h($label).'</a>';
  }
  return $html.'</nav></div>';
+}
+
+function adminEventTab(mixed $tab): string {
+ return in_array($tab,['iscrizioni','agenda','desk','sponsor','pubblicazione'],true)?$tab:'panoramica';
+}
+
+function adminEventNavigation(?array $staff): string {
+ global $area,$route;
+ $id=id('e');
+ if($area!=='admin'||!$id||!$staff||!standard()||!flag($staff['admin']))return '';
+ $active=match($route){
+  'admin-event'=>adminEventTab($_GET['scheda']??null),
+  'admin-registrations','admin-attendance','admin-participants','admin-registration-links','admin-event-waitlist','admin-event-report'=>'iscrizioni',
+  'admin-agenda'=>'agenda',
+  'admin-desk-stations'=>'desk',
+  'admin-sponsors','admin-sponsor-edit','admin-sponsor-log'=>'sponsor',
+  'admin-event-preview','admin-archive','admin-delete'=>'pubblicazione',
+  default=>null,
+ };
+ if($active===null)return '';
+ $html='<nav class=section-tabs aria-label="Sezioni dell’evento" data-admin-event-tabs>';
+ foreach(['panoramica'=>'Panoramica','iscrizioni'=>'Iscrizioni','agenda'=>'Agenda','desk'=>'Desk',
+  'sponsor'=>'Sponsor','pubblicazione'=>'Pubblicazione'] as $tab=>$label)
+  $html.='<a href="'.h(url('admin-event',['e'=>$id,'scheda'=>$tab])).'" data-event-tab='.$tab.
+   ($tab===$active?' aria-current=page':'').'>'.h($label).'</a>';
+ return $html.'</nav>';
 }

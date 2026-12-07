@@ -84,15 +84,20 @@ function participantSessionIsTest(): bool {
  return !empty($_SESSION['participant']['test_mode'])||!empty($_SESSION['participant']['test_event']);
 }
 
-function participantEvents(string $address,int $eventId=0): array {
+function participantEvents(string $address,int $eventId=0,bool $history=false): array {
  $where=$eventId?' AND e.id=?':'';
  [$owner,$parameters]=participantBookingOwner($address);
+ $scope=$history?"((NOT e.test_only AND $owner) OR (e.test_only AND EXISTS(
+  SELECT 1 FROM portal_accounts linked JOIN portal_accounts verified ON verified.identity_email=linked.identity_email
+  WHERE linked.id=p.portal_account_id AND verified.identity_email=? AND NOT verified.test_only
+   AND NOT verified.email_unverified AND verified.verified_at IS NOT NULL)))":"NOT e.test_only AND $owner";
+ if($history)$parameters[]=$address;
  if($eventId)$parameters[]=$eventId;
  return rows("SELECT e.*,bool_or(p.checked_in IS NOT NULL) AS attended,bool_or(p.sharing) AS sharing_enabled,
+  bool_or(p.sharing AND p.sharing_registrants) AS sharing_registrants_enabled,
   (array_agg(p.registration_kind ORDER BY (p.portal_account_id IS NOT NULL) DESC,p.id))[1] AS registration_kind
   FROM events e JOIN people p ON p.event_id=e.id
-  WHERE NOT e.test_only
-   AND p.eligible AND p.registered AND ".$owner.$where."
+  WHERE p.eligible AND p.registered AND ".$scope.$where."
   GROUP BY e.id ORDER BY (e.end_at>=clock_timestamp()) DESC,
    CASE WHEN e.end_at>=clock_timestamp() THEN e.start_at END, e.start_at DESC",$parameters);
 }
@@ -385,7 +390,7 @@ function participantPortal(string $route,bool $isPost): void {
  }
  if($route==='participant-home'){
   if($isPost)amvRedirect('participant-profile');
-  $items=participantEvents($identity);
+  $items=participantEvents($identity,0,true);
   page('I miei eventi','<div class=participant-area><div class=participant-area-header><h1>I miei eventi</h1></div>'.
    participantEventList($items).eventWaitlistSummary($identity).'</div>');
   return;
@@ -433,7 +438,13 @@ function participantPortal(string $route,bool $isPost): void {
  if($route==='participant-event'){
   $eventId=id('e');
   if(!$eventId)error(404,'Evento non disponibile.');
-  $event=participantEvents($identity,$eventId)[0]??error(404,'L’evento non è disponibile per questo account.');
+  $event=participantEvents($identity,$eventId,true)[0]??error(404,'L’evento non è disponibile per questo account.');
+  if(flag($event['test_only'])){
+   page('Iscrizione storica',heading($event['title'],'Iscrizione storica di prova').'<section class=surface><p>'.
+    h(formatEventTime($event['start_at'])).'</p><p>Questa iscrizione è consultabile nello storico. Non genera un biglietto operativo.</p>'.
+    a('participant-home','Torna a I miei eventi').'</section>',['noindex'=>true]);
+   return;
+  }
   participantBookingPage($event,$identity,flag($event['test_only']));
   return;
  }

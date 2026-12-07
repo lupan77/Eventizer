@@ -62,7 +62,7 @@ function saveHomeBanner(): void {
 function homeBannerEditor(array $settings): string {
  $selected=id('slot')?:1;
  $html='<section class="surface appearance-banners"><h2>Testata della home</h2>'.
-  '<p>Attiva fino a cinque varianti. Saranno mostrate in ordine numerico; con una sola variante la testata resta fissa. '.
+  '<p>Attiva fino a cinque varianti. La prima resta visibile finché il visitatore non sceglie di scorrere. '.
   'Se non attivi alcuna variante, viene mostrata la testata predefinita. Salva una variante alla volta.</p>'.
   '<p class=muted>Immagini JPG, PNG o WebP fino a 4 MB, da 600 × 180 a 4000 × 2200 pixel. '.
   'Consigliato: circa 1800 × 570 pixel, con il soggetto principale a destra. Senza caricamento viene usata l’immagine predefinita.</p>';
@@ -112,7 +112,7 @@ function manageAppearance(bool $isPost): void {
   }elseif($action==='home-banner'){
    saveHomeBanner();
    flash('Variante della testata salvata.');
-   header('Location: '.url('admin-appearance',['slot'=>id('slot')]).'#testata-'.id('slot'),true,303);
+   header('Location: '.url('admin-appearance',['scheda'=>'home','slot'=>id('slot')]).'#testata-'.id('slot'),true,303);
    exit;
   }elseif($action==='seo'){
    $settings=['home_seo_title'=>field('home_seo_title',180),'home_seo_description'=>field('home_seo_description',450),
@@ -127,27 +127,49 @@ function manageAppearance(bool $isPost): void {
    if(is_file(SITE_LOGO)&&!unlink(SITE_LOGO))throw new DomainException('Impossibile rimuovere il logo.');
    flash('Logo rimosso.');
   }else error(405,'Operazione non disponibile.');
-  amvRedirect('admin-appearance');
+  amvRedirect('admin-appearance',$action==='seo'||$action==='browser-title'?['scheda'=>'seo']:[]);
  }
- $body=heading('Aspetto del portale','Amministrazione').'<div class=toolbar>'.a('admin','Torna alla gestione eventi').'</div>'.
-  '<div class=layout><section class=surface><h2>Barra di navigazione</h2>'.post('admin-appearance').
+ $tab=$_GET['scheda']??(id('slot')?'home':'identita');
+ if(!in_array($tab,['home','seo'],true))$tab='identita';
+ $body=heading('Aspetto del portale','Amministrazione').'<nav class=section-tabs aria-label="Sezioni di Aspetto del portale">';
+ foreach(['identita'=>'Identità visiva','home'=>'Home','seo'=>'SEO e footer'] as $key=>$label)
+  $body.='<a href="'.h(url('admin-appearance',['scheda'=>$key])).'"'.($key===$tab?' aria-current=page':'').'>'.h($label).'</a>';
+ $body.='</nav>';
+ $settings=appearanceSettings();
+ if($tab==='home'){page('Aspetto del portale',$body.homeBannerEditor($settings));return;}
+ if($tab==='seo'){
+  $body.='<section class=surface><h2>SEO e footer pubblico</h2><h3>Titolo della scheda del browser</h3>'.
+   post('admin-appearance').'<input type=hidden name=action value=browser-title>'.
+   in('Titolo della scheda del browser','browser_title',$settings['browser_title']??'','text',false,
+    'maxlength=180 placeholder="'.h(siteTitle()).'"').
+   '<p class=muted>Se il campo è vuoto, viene usato il nome del sito. Per un evento puoi impostare il titolo in Pubblicazione.</p>'.
+   button('Salva titolo della scheda').'</form>'.
+   post('admin-appearance').'<input type=hidden name=action value=seo><div class=split>'.
+   in('Titolo SEO della home','home_seo_title',$settings['home_seo_title']??'','text',false,'maxlength=180').
+   in('Descrizione SEO della home','home_seo_description',$settings['home_seo_description']??'','text',false,'maxlength=450').
+   in('Titolo SEO del catalogo','catalog_seo_title',$settings['catalog_seo_title']??'','text',false,'maxlength=180').
+   in('Descrizione SEO del catalogo','catalog_seo_description',$settings['catalog_seo_description']??'','text',false,'maxlength=450').
+   '</div><label>Tag del footer, uno per riga<textarea name=tags rows=4 maxlength=1800>'.
+   h($settings['tags']??"Azure\nMicrosoft\nCloud\nCommunity").'</textarea></label>'.button('Salva SEO e tag').'</form></section>';
+  page('Aspetto del portale',$body);return;
+ }
+ $identity='<div class="brand brand-preview">'.siteMark().(siteShowHeading()?'<strong>'.h(siteTitle()).'</strong>':'').'</div>';
+ $icon=h(appIconUrl(192));
+ $body.='<section class=surface><h2>Identità visiva</h2><div class="split identity-previews">'.
+  '<div><h3>Anteprima desktop</h3><div class=identity-browser><span><img src="'.$icon.'" width=16 height=16 alt=""> '.
+  h(siteBrowserTitle()).'</span>'.$identity.'</div></div>'.
+  '<div><h3>Anteprima mobile</h3><div class=identity-mobile>'.$identity.
+  '<p><img src="'.$icon.'" width=48 height=48 alt="Icona app"> '.h(siteTitle()).'</p></div></div></div>'.
+  '<div class=split><div><h3>Barra di navigazione</h3>'.post('admin-appearance').
   '<input type=hidden name=action value=title><input type=hidden name=header_settings value=1>'.
   in('Titolo della testata','site_title',siteTitle(),'text',true,'maxlength=120').
   check('Mostra il titolo nella barra','show_heading',siteShowHeading()).button('Salva titolo del portale').'</form>'.
-  '<h3>Titolo della scheda del browser</h3>'.post('admin-appearance').'<input type=hidden name=action value=browser-title>'.
-  in('Titolo della scheda del browser','browser_title',appearanceSettings()['browser_title']??'','text',false,
-   'maxlength=180 placeholder="'.h(siteTitle()).'"').
-  '<p class=muted>Se il campo è vuoto, viene usato il nome del sito. Per un evento puoi impostare il titolo della scheda in SEO e tag.</p>'.
-  button('Salva titolo della scheda').'</form></section>'.
-  '<section class=surface><h2>Logo</h2><div class="brand brand-preview">'.siteMark().
-  (siteShowHeading()?'<strong>'.h(siteTitle()).'</strong>':'').'</div>'.
+  '<h3>Logo</h3>'.
   '<form method=post enctype="multipart/form-data" action="'.h(url('admin-appearance')).'">'.csrf().
   '<input type=hidden name=action value=logo><label>File del logo<input type=file name=site_logo required accept="'.BRAND_IMAGE_ACCEPT.'"></label>'.
   '<p class=muted>JPG, PNG, WebP o SVG statico fino a 2 MB. Per le immagini raster il limite è 2500 × 2500 pixel.</p>'.button('Salva logo').'</form>';
  if(is_file(SITE_LOGO))$body.=post('admin-appearance').'<input type=hidden name=action value=remove-logo>'.button('Rimuovi logo','secondary').'</form>';
- $settings=appearanceSettings();
- $body.='</section></div><section class="surface appearance-app-icon"><h2>Icona dell’app</h2>'.
-  '<img src="'.h(appIconUrl(192)).'" width=72 height=72 alt="Icona attuale di Eventizer">'.
+ $body.='</div><div class=appearance-app-icon><h3>Icona dell’app e favicon</h3>'.
   '<form method=post enctype="multipart/form-data" action="'.h(url('admin-appearance')).'"'.
   (function_exists('imagecreatefromstring')?'':' data-app-icon-form').'>'.csrf().
   '<input type=hidden name=action value=app-icon><label>File dell’icona<input type=file name=app_icon required accept="image/png"></label>'.
@@ -155,16 +177,6 @@ function manageAppearance(bool $isPost): void {
   '<p role=status data-app-icon-status hidden></p>'.button('Salva icona').'</form>';
  if(is_file(APP_ICON))$body.=post('admin-appearance').'<input type=hidden name=action value=reset-app-icon>'.
   button('Ripristina icona predefinita','secondary').'</form>';
- $body.='</section><section class="surface appearance-app-icon"><h2>Favicon della scheda del browser</h2>'.
-  '<img src="'.h(appIconUrl(192)).'" width=48 height=48 alt="Favicon attuale">'.
-  '<p class=muted>La favicon usa lo stesso PNG dell’icona dell’app e si aggiorna automaticamente quando cambi o ripristini l’icona.</p>';
- $body.='</section>'.homeBannerEditor($settings).'<section class=surface><h2>SEO e footer pubblico</h2>'.post('admin-appearance').
-  '<input type=hidden name=action value=seo><div class=split>'.
-  in('Titolo SEO della home','home_seo_title',$settings['home_seo_title']??'','text',false,'maxlength=180').
-  in('Descrizione SEO della home','home_seo_description',$settings['home_seo_description']??'','text',false,'maxlength=450').
-  in('Titolo SEO del catalogo','catalog_seo_title',$settings['catalog_seo_title']??'','text',false,'maxlength=180').
-  in('Descrizione SEO del catalogo','catalog_seo_description',$settings['catalog_seo_description']??'','text',false,'maxlength=450').
-  '</div><label>Tag del footer, uno per riga<textarea name=tags rows=4 maxlength=1800>'.
-  h($settings['tags']??"Azure\nMicrosoft\nCloud\nCommunity").'</textarea></label>'.button('Salva SEO e tag').'</form></section>';
+ $body.='<p class=muted>La favicon usa lo stesso PNG dell’icona dell’app e si aggiorna automaticamente.</p></div></div></section>';
  page('Aspetto del portale',$body);
 }

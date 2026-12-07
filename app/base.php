@@ -150,7 +150,7 @@ function page(string $title,string $body,array $meta=[]): void {
  $search=$portal?publicSearchBar($route==='catalog'?publicSearchTerm():''):'';
  $subnav=$portal?portalAreaNavigation($staff):'';
  $notice=$_SESSION['notice']??null;unset($_SESSION['notice']);
- $css=h(asset('portal-v2.css').'?v=32');$js=h(asset('portal-v2.js').'?v=10');
+ $css=h(asset('portal-v2.css').'?v=33');$js=h(asset('portal-v2.js').'?v=11');
  $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-unsubscribe','participant-enrol',
   'participant-cancel','participant-email-preference','participant-sponsor-preferences','participant-sharing','participant-real-access'],true)?
   'wrap account-entry':'wrap';
@@ -176,7 +176,7 @@ function page(string $title,string $body,array $meta=[]): void {
    '<path class=nav-menu-icon d="M3 5h14M3 10h14M3 15h14"/><path class=nav-close-icon d="m5 5 10 10M15 5 5 15"/></svg> Menu</button>'.
    $search.'<nav id=portal-navigation aria-label="Navigazione principale">'.$nav.'</nav>':'').
   '</div>'.$subnav.'</header>'.
-  '<main id=content class="'.$mainClass.'">'.($area==='public'&&http_response_code()<400?installAppInvitation():'').($notice?'<p role=status class=notice>'.h($notice).'</p>':'').$body.'</main>'.
+  '<main id=content class="'.$mainClass.'">'.adminEventNavigation($staff).($area==='public'&&http_response_code()<400?installAppInvitation():'').($notice?'<p role=status class=notice>'.h($notice).'</p>':'').$body.'</main>'.
   $footer.'</body></html>';
 }
 function heading(string $title,string $context=''): string {return '<div class=page-head>'.($context?'<p>'.h($context).'</p>':'').'<h1>'.h($title).'</h1></div>';}

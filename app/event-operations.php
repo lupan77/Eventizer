@@ -224,15 +224,27 @@ const DESK_METRIC_LABELS=[
  'claimed'=>'Badge in lavorazione', 'printed'=>'Stampe confermate', 'delivered'=>'Badge consegnati',
 ];
 
+function deskBadgeOrder(): string {
+ return '(p.delivered IS NOT NULL) DESC,(p.printed IS NOT NULL) DESC,(p.print_owner IS NOT NULL) DESC,
+  p.eligible DESC,p.checked_in DESC,(p.portal_account_id IS NOT NULL) DESC,p.id';
+}
+
+function deskBadgePeople(): string {
+ $identity=eventPersonKey();
+ return "SELECT DISTINCT ON ($identity) p.* FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
+  WHERE p.event_id=? AND p.checked_in IS NOT NULL ORDER BY $identity,".deskBadgeOrder();
+}
+
 function eventDeskMetrics(int $id): array {
  $identity=eventPersonKey();
- return array_map('intval',one("SELECT count(DISTINCT $identity) FILTER(WHERE eligible AND registered) AS registered,
-  count(DISTINCT $identity) FILTER(WHERE checked_in IS NOT NULL) AS arrivals,
-  count(*) FILTER(WHERE eligible AND checked_in IS NOT NULL AND delivered IS NULL AND print_owner IS NULL AND printed IS NULL) AS queued,
-  count(*) FILTER(WHERE eligible AND checked_in IS NOT NULL AND delivered IS NULL AND print_owner IS NOT NULL AND printed IS NULL) AS claimed,
-  count(*) FILTER(WHERE printed IS NOT NULL) AS printed,
-  count(*) FILTER(WHERE delivered IS NOT NULL) AS delivered
-  FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id WHERE p.event_id=?",[$id]));
+ return array_map('intval',one("WITH badge_people AS (".deskBadgePeople().")
+  SELECT (SELECT count(DISTINCT $identity) FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
+   WHERE p.event_id=? AND p.eligible AND p.registered) AS registered,
+   count(*) AS arrivals,
+   count(*) FILTER(WHERE delivered IS NULL AND print_owner IS NULL AND printed IS NULL) AS queued,
+   count(*) FILTER(WHERE delivered IS NULL AND print_owner IS NOT NULL AND printed IS NULL) AS claimed,
+   count(*) FILTER(WHERE printed IS NOT NULL) AS printed,
+   count(*) FILTER(WHERE delivered IS NOT NULL) AS delivered FROM badge_people",[$id,$id]));
 }
 
 function deskLive(int $id): void {

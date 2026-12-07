@@ -2,27 +2,14 @@ const bannerCarousel=document.querySelector("[data-banner-carousel]");
 if(bannerCarousel){
     const track=bannerCarousel.querySelector(".banner-track");
     const controls=bannerCarousel.querySelector(".banner-controls");
-    const toggle=controls.querySelector("[data-banner-toggle]");
     const dots=[...controls.querySelectorAll("[data-banner-dot]")];
     const slides=[...track.children];
     const reducedMotion=window.matchMedia("(prefers-reduced-motion:reduce)");
-    let paused=reducedMotion.matches, hovered=false, timer, frame;
+    let frame;
     const active=()=>Math.min(dots.length-1,Math.max(0,Math.round(track.scrollLeft/track.clientWidth)||0));
     const go=index=>track.scrollTo({left:index*track.clientWidth,behavior:reducedMotion.matches?"instant":"smooth"});
     const step=offset=>go((active()+offset+dots.length)%dots.length);
 
-    function schedule(){
-        clearTimeout(timer);
-        if(!paused&&!hovered&&!document.hidden&&!track.matches(":focus-within")){
-            timer=setTimeout(()=>{step(1);schedule();},6500);
-        }
-    }
-    function setPaused(value){
-        paused=value;
-        toggle.textContent=paused?"Avvia":"Pausa";
-        toggle.setAttribute("aria-label",paused?"Avvia lo scorrimento automatico":"Ferma lo scorrimento automatico");
-        schedule();
-    }
     function updateCurrent(){
         const current=active();
         dots.forEach((dot,index)=>{
@@ -35,26 +22,56 @@ if(bannerCarousel){
         cancelAnimationFrame(frame);
         frame=requestAnimationFrame(updateCurrent);
     },{passive:true});
-    dots.forEach((dot,index)=>dot.addEventListener("click",()=>{setPaused(true);go(index);}));
+    dots.forEach((dot,index)=>dot.addEventListener("click",()=>go(index)));
     controls.querySelectorAll("[data-banner-step]").forEach(button=>button.addEventListener("click",()=>{
-        setPaused(true);
         step(Number(button.dataset.bannerStep));
     }));
-    toggle.addEventListener("click",()=>setPaused(!paused));
-    track.addEventListener("pointerdown",()=>setPaused(true));
-    track.addEventListener("pointerenter",event=>{if(event.pointerType==="mouse"){hovered=true;schedule();}});
-    track.addEventListener("pointerleave",()=>{hovered=false;schedule();});
-    bannerCarousel.addEventListener("focusin",schedule);
-    bannerCarousel.addEventListener("focusout",()=>requestAnimationFrame(()=>{updateCurrent();schedule();}));
-    document.addEventListener("visibilitychange",schedule);
-    reducedMotion.addEventListener("change",event=>{if(event.matches)setPaused(true);});
+    bannerCarousel.addEventListener("focusout",()=>requestAnimationFrame(updateCurrent));
     controls.hidden=false;
     bannerCarousel.classList.add("is-enhanced");
     updateCurrent();
-    setPaused(paused);
 }
 
 const navToggle=document.querySelector(".nav-toggle");
+const eventEditorTabs=document.querySelector("[data-event-editor-tabs]");
+if(eventEditorTabs){
+    const tabs=[...document.querySelectorAll("[data-admin-event-tabs] [data-event-tab]")];
+    const panels=[...eventEditorTabs.querySelectorAll("[data-event-panel]")];
+    const form=eventEditorTabs.querySelector(".event-editor");
+    function show(tab){
+        panels.forEach(panel=>{panel.hidden=panel.dataset.eventPanel!==tab;});
+        tabs.forEach(link=>{
+            if(link.dataset.eventTab===tab)link.setAttribute("aria-current","page");
+            else link.removeAttribute("aria-current");
+        });
+        if(form)form.elements.editor_tab.value=tab;
+    }
+    show(eventEditorTabs.dataset.eventEditorTabs);
+    tabs.forEach(link=>link.addEventListener("click",event=>{
+        if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+        event.preventDefault();
+        if(link.getAttribute("aria-current")==="page")return;
+        history.pushState(null,"",link.href);
+        show(link.dataset.eventTab);
+    }));
+    window.addEventListener("popstate",()=>{
+        const tab=new URLSearchParams(location.search).get("scheda");
+        show(tabs.some(link=>link.dataset.eventTab===tab)?tab:"panoramica");
+    });
+    let revealing=false;
+    form?.addEventListener("invalid",event=>{
+        if(revealing)return;
+        const panel=event.target.closest("[data-event-panel]");
+        if(!panel)return;
+        revealing=true;
+        setTimeout(()=>{revealing=false;},0);
+        if(panel.hidden){
+            const link=tabs.find(link=>link.dataset.eventTab===panel.dataset.eventPanel);
+            if(link)history.replaceState(null,"",link.href);
+            show(panel.dataset.eventPanel);
+        }
+    },true);
+}
 const portalNav=document.querySelector("#portal-navigation");
 if(navToggle&&portalNav){
     const compact=window.matchMedia("(max-width:950px)");

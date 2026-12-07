@@ -97,7 +97,7 @@ function reception(string $r,bool $p): void {
   $statement=match($r){
    'desk-checkin'=>'UPDATE people SET checked_in=coalesce(checked_in,clock_timestamp()) WHERE event_id=? AND id=? AND eligible',
    'desk-deliver'=>'UPDATE people SET delivered=coalesce(delivered,clock_timestamp()) WHERE event_id=? AND id=? AND checked_in IS NOT NULL',
-   'desk-share'=>'UPDATE people SET sharing=NOT sharing WHERE event_id=? AND id=?',
+   'desk-share'=>'UPDATE people SET sharing=NOT sharing,sharing_registrants=false WHERE event_id=? AND id=?',
    'desk-reset-pdf'=>'UPDATE people SET badge_pdf=NULL WHERE event_id=? AND id=?'
   };
   if($r==='desk-share' && (!standard()||!flag(me()['admin'])))error(403,'La scelta di condivisione richiede autorizzazione amministrativa.');
@@ -153,7 +153,7 @@ function reception(string $r,bool $p): void {
  case 'badge':
   if(!$p)break;
   $person=id('person');$block=id('block');
-  if($person)$people=rows('SELECT * FROM people WHERE id=? AND event_id=? AND eligible',[$person,$id]);
+  if($person)$people=rows('SELECT * FROM people WHERE id=? AND event_id=? AND (eligible OR checked_in IS NOT NULL)',[$person,$id]);
   elseif($block){
    $plan=$_SESSION['badges'][$id]??null;
    if(!$plan||!hash_equals($plan['key'],field('plan',40))||!isset($plan['blocks'][$block-1]))error(409,'Divisione scaduta. Riapri i blocchi.');
@@ -182,8 +182,7 @@ function deskView(array $e,int $id): void {
  $roster=" FROM (SELECT DISTINCT ON ($identity) p.*$search FROM people p
   LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
   WHERE p.event_id=? AND (p.eligible OR p.checked_in IS NOT NULL)
-  ORDER BY $identity,(p.checked_in IS NOT NULL) DESC,p.eligible DESC,p.checked_in DESC,
-   (p.portal_account_id IS NOT NULL) DESC,p.id) roster";
+  ORDER BY $identity,(p.checked_in IS NOT NULL) DESC,".deskBadgeOrder().") roster";
  $where=$q!==''?' WHERE matches':' WHERE true';
  $queryParams=$q!==''?[$q,$id]:[$id];
  if(isset($filters['categoria'])){
@@ -237,15 +236,14 @@ function deskView(array $e,int $id): void {
   return $html.'</select></label>';
  };
  $categories=['participant'=>registrationBadgeLabel('participant')]+EVENT_REGISTRATION_KINDS;
- $html=heading('Accoglienza',$e['title']).deskLiveMarkup($id,$count).'<div class=toolbar>'.
-  post('badge',['e'=>$id]).button('Tutte le etichette','secondary').'</form>'.
-  a('desk-fast','Scansione rapida con coda offline',['e'=>$id],'button').
-  (standard()&&flag(me()['admin'])?a('admin-desk-stations','Monitora postazioni',['e'=>$id],'button secondary'):'').'</div>'.
-  '<section class="surface desk-camera"><h2>Check-in con QR</h2>'.deskScannerControls($id,true).'</section>'.
+ $html=heading('Accoglienza',$e['title']).'<div class=toolbar>'.
+  a('desk-fast','Scansiona QR',['e'=>$id],'button').
+  '<a class="button secondary" href="#desk-search">Cerca partecipante</a>'.
+  '<a class="button secondary" href="#desk-arrival">Nuovo arrivo</a></div>'.deskLiveMarkup($id,$count).
   '<form class="surface searchbar desk-searchbar" id=desk-search method=get action="'.h(url('desk',['e'=>$id])).'">'.
   in('Nome, email, azienda o QR','q',$q,'search',false,'autocomplete=off').
   $filterSelect('Categoria','categoria',$categories).$filterSelect('Stato','stato',DESK_STATUSES).$select.button('Cerca').'</form><p id=search-status role=status></p>'.
-  '<div class="layout desk-arrival-layout"><section class=surface><h2>Nuovo arrivo</h2>'.post('desk-arrival',['e'=>$id]).
+  '<div class="layout desk-arrival-layout"><section class=surface id=desk-arrival><h2>Nuovo arrivo</h2>'.post('desk-arrival',['e'=>$id]).
   '<input type=hidden name=request value="'.bin2hex(random_bytes(16)).'"><div class=split>'.in('Nome','first').in('Cognome','last').'</div>'.
   in('Email','email','','email').in('Azienda','company','','text',false).in('Ruolo','job','','text',false).
   check('Informativa mostrata','privacy',true).
@@ -303,10 +301,10 @@ function printQueue(int $eventId, array $event, bool $isPost): void {
   $operation=field('operation',20);
   $person=id('person');
   atomic(function()use($operation,$person,$eventId,$userId,$admin){
+   lockOpenDesk($eventId);
    if($operation==='claim'){
-    $changed=query('UPDATE people SET print_owner=? WHERE id=(SELECT id FROM people
-     WHERE event_id=? AND eligible AND checked_in IS NOT NULL AND delivered IS NULL AND print_owner IS NULL
-     ORDER BY checked_in,id LIMIT 1 FOR UPDATE SKIP LOCKED)',[$userId,$eventId])->rowCount();
+    $changed=query('UPDATE people SET print_owner=? WHERE id=(SELECT id FROM ('.deskBadgePeople().') badge_people
+     WHERE delivered IS NULL AND print_owner IS NULL AND printed IS NULL ORDER BY checked_in,id LIMIT 1)',[$userId,$eventId])->rowCount();
    }else{
     $change=match($operation){
      'printed'=>'printed=coalesce(printed,clock_timestamp())',
@@ -314,9 +312,9 @@ function printQueue(int $eventId, array $event, bool $isPost): void {
      'deliver'=>'delivered=clock_timestamp()',
      default=>throw new DomainException('Operazione di coda non disponibile.')
     };
-    $changed=query('UPDATE people SET '.$change.' WHERE event_id=? AND id=? AND eligible AND checked_in IS NOT NULL
-      AND delivered IS NULL AND print_owner IS NOT NULL AND (print_owner=? OR CAST(? AS boolean))'.
-     ($operation==='deliver'?' AND printed IS NOT NULL':''),[$eventId,$person,$userId,(int)$admin])->rowCount();
+    $changed=query('UPDATE people SET '.$change.' WHERE id=(SELECT id FROM ('.deskBadgePeople().') badge_people
+      WHERE id=? AND delivered IS NULL AND print_owner IS NOT NULL AND (print_owner=? OR CAST(? AS boolean))'.
+     ($operation==='deliver'?' AND printed IS NOT NULL':'').')',[$eventId,$person,$userId,(int)$admin])->rowCount();
    }
    if($changed)audit('coda badge '.$operation,$eventId);
    flash($changed?'Coda aggiornata.':'Nessun lavoro disponibile per questa operazione.');
@@ -324,13 +322,18 @@ function printQueue(int $eventId, array $event, bool $isPost): void {
   amvRedirect('desk-queue',['e'=>$eventId]);
  }
  $jobs=rows('SELECT p.id,p.first_name,p.last_name,p.badge_pdf,p.printed,p.print_owner,u.name AS operator
-  FROM people p LEFT JOIN users u ON u.id=p.print_owner
-  WHERE p.event_id=? AND p.checked_in IS NOT NULL AND p.eligible AND p.delivered IS NULL
+  FROM ('.deskBadgePeople().') p LEFT JOIN users u ON u.id=p.print_owner
+  WHERE p.delivered IS NULL
   ORDER BY (p.print_owner=?) DESC NULLS LAST,p.checked_in,p.id',[$eventId,$userId]);
  $action=static fn(string $operation,string $caption,int $person=0)=>post('desk-queue',['e'=>$eventId,'person'=>$person]).
   '<input type=hidden name=operation value="'.h($operation).'">'.button($caption,$operation==='claim'?'':'secondary').'</form>';
- $html=heading('Coda condivisa',$event['title']).deskLiveMarkup($eventId,eventDeskMetrics($eventId)).'<div class=toolbar>'.a('desk','Torna al desk',['e'=>$eventId]).
-  a('desk-queue','Aggiorna coda',['e'=>$eventId]).$action('claim','Prendi il prossimo badge').'</div><section class=surface>';
+ $params=['e'=>$eventId];
+ $html=heading('Stampa e postazioni',$event['title']).deskLiveMarkup($eventId,eventDeskMetrics($eventId)).'<div class=toolbar>'.
+  a('desk-batches','Lotti di stampa',$params,'button secondary').
+  post('badge',$params).button('Stampa o ristampa tutte le etichette','secondary').'</form>'.
+  ($admin?a('admin-desk-stations','Monitora postazioni',$params,'button secondary'):'').'</div>'.
+  '<section class=surface><h2>Coda condivisa</h2><div class=toolbar>'.
+  a('desk-queue','Aggiorna coda',$params).$action('claim','Prendi il prossimo badge').'</div>';
  if(!$jobs)$html.='<p>Nessun badge in attesa di consegna.</p>';
  $html.='<ul class=list>';
  foreach($jobs as $job){

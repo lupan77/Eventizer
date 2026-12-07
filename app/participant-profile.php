@@ -128,12 +128,16 @@ function participantSponsorPreferences(string $identity): void {
 
 function participantEventList(array $events): string {
  if(!$events)return '<section class=surface><p>Non risultano iscrizioni a eventi per questo account.</p></section>';
- $sections=['In programma'=>'','Conclusi'=>''];
+ $sections=['In programma'=>'','Conclusi'=>'','Storico di prova'=>''];
+ $primary=true;
  foreach($events as $event){
   routeEvent($event);
   $params=['e'=>$event['id']];
   $past=strtotime($event['end_at'])<time();
-  $key=$past?'Conclusi':'In programma';
+  $historical=flag($event['test_only']);
+  $key=$historical?'Storico di prova':($past?'Conclusi':'In programma');
+  $qrClass=$primary&&!$historical&&!$past&&!flag($event['archived'])?'button':'button secondary';
+  if($qrClass==='button')$primary=false;
   $link=url('participant-event',$params);
   $cover=publicEventVisible($event)&&eventHasCover($event)?
    '<img loading=lazy alt="" src="'.h(url('cover',$params)).'">':
@@ -142,7 +146,8 @@ function participantEventList(array $events): string {
    '<a class=participant-event-cover href="'.h($link).'" tabindex="-1" aria-hidden=true>'.$cover.'</a>'.
    '<div><p class=participant-event-date>'.h(formatEventTime($event['start_at'])).'</p>'.
    '<h3>'.a('participant-event',$event['title'],$params).'</h3><p class=muted>'.h(eventLocation($event)).'</p></div>'.
-   '<span class=pill>'.(flag($event['attended'])?'Presenza registrata':'Iscrizione confermata').'</span>'.a('participant-ticket-view','Mostra QR',$params,'button secondary').'</article></li>';
+   '<span class=pill>'.($historical?'Iscrizione storica':(flag($event['attended'])?'Presenza registrata':'Iscrizione confermata')).'</span>'.
+   ($historical?a('participant-event','Vedi storico',$params,'button secondary'):a('participant-ticket-view','Mostra QR',$params,$qrClass)).'</article></li>';
  }
  $html='';
  foreach($sections as $title=>$items){
