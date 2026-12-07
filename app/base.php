@@ -150,7 +150,7 @@ function page(string $title,string $body,array $meta=[]): void {
  $search=$portal?publicSearchBar($route==='catalog'?publicSearchTerm():''):'';
  $subnav=$portal?portalAreaNavigation($staff):'';
  $notice=$_SESSION['notice']??null;unset($_SESSION['notice']);
- $css=h(asset('portal-v2.css').'?v=26');$js=h(asset('portal-v2.js').'?v=8');
+ $css=h(asset('portal-v2.css').'?v=27');$js=h(asset('portal-v2.js').'?v=9');
  $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-unsubscribe','participant-enrol',
   'participant-cancel','participant-email-preference','participant-sponsor-preferences','participant-sharing','participant-real-access'],true)?
   'wrap account-entry':'wrap';
@@ -161,6 +161,7 @@ function page(string $title,string $body,array $meta=[]): void {
  $browserTitle=$meta['browser_title']??$title.' | '.siteBrowserTitle();
  $showHeading=!$portal||siteShowHeading();
  $extra.='<link rel=manifest href="'.h(url('app-manifest')).'">'.
+  '<link rel=icon type="image/png" href="'.h(siteFaviconUrl()).'">'.
   '<link rel=apple-touch-icon sizes=180x180 href="'.h(appIconUrl(180)).'"><meta name=theme-color content="#091522">';
  $extra.=seoHead($title,$meta);
  $footer=portalFooter($meta);

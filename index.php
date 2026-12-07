@@ -43,7 +43,7 @@ if(!$https && !(PHP_SAPI==='cli-server' && in_array($_SERVER['REMOTE_ADDR']??'',
 ini_set('display_errors','0');
 ini_set('session.use_strict_mode','1');
 [$route,$routeParams]=requestRoute();
-if(in_array($route,['app-manifest','app-icon'],true))serveAppAsset($route);
+if(in_array($route,['app-manifest','app-icon','favicon'],true))serveAppAsset($route);
 $area=routeArea($route);
 $cfg=is_file(STATE)?require STATE:null;
 if(!($cfg['complete']??false))$area='setup';

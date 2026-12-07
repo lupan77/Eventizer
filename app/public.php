@@ -5,6 +5,15 @@ defined('AMV') || exit;
 function catalog(string $r): void {
  if(in_array($r,['robots','sitemap'],true))servePublicDiscovery($r);
  if($r==='site-logo')outputBrandImage(@file_get_contents(SITE_LOGO,false,null,0,2_000_001));
+ if($r==='home-banner-image'){
+  $slot=id('slot');
+  if($slot<1||$slot>HOME_BANNER_LIMIT)error(404,'Immagine non disponibile.');
+  $banner=appearanceSettings()['home_banners'][$slot]??null;
+  $path=homeBannerImagePath($slot);
+  if(!is_file($path)||(!($banner['enabled']??false)&&(!standard()||!flag(me()['admin']??false))))
+   error(404,'Immagine non disponibile.');
+  outputPortalImage(file_get_contents($path,false,null,0,4_000_001));
+ }
  if($r==='catalog'&&($_GET['format']??null)==='suggestions')eventSuggestions();
  if(in_array($r,['home','catalog'],true)){
   publicCatalog($r);
@@ -117,6 +126,41 @@ function eventSuggestions(): never {
  exit;
 }
 
+function homeBannerMarkup(): string {
+ $saved=appearanceSettings()['home_banners']??[];
+ $slides=[];
+ for($slot=1;$slot<=HOME_BANNER_LIMIT;$slot++){
+  $banner=$saved[$slot]??($slot===1?homeBannerDefaults():null);
+  if($banner['enabled']??false)$slides[$slot]=$banner;
+ }
+ if(!$slides)$slides=[0=>homeBannerDefaults()];
+ $multiple=count($slides)>1;
+ $html=$multiple?'<section class=banner-carousel data-banner-carousel aria-label="Testata della home">'.
+  '<div class=banner-track id=home-banner-track tabindex=0 aria-label="Varianti della testata">':'';
+ $dots='';
+ foreach($slides as $slot=>$banner){
+  $first=$slot===array_key_first($slides);
+  $titleTag=$first?'h1':'h2';
+  $path=homeBannerImagePath($slot);
+  $source=$slot&&isset($saved[$slot])&&is_file($path)?
+   'src="'.h(url('home-banner-image',['slot'=>$slot,'v'=>filemtime($path)])).'"':
+   'src="'.h(asset('global-azure.jpg')).'" srcset="'.h(asset('global-azure-mobile.jpg')).' 900w, '.
+   h(asset('global-azure.jpg')).' 1800w" sizes="(max-width:760px) 100vw, 1200px"';
+  $html.='<article class=catalog-banner><img '.$source.' alt="" width=1200 height=400 '.
+   ($first?'fetchpriority=high':'loading=lazy').'>'.
+   '<div class=banner-copy><p class=kicker>'.h($banner['label']?:siteTitle()).'</p>'.
+   '<'.$titleTag.'>'.nl2br(h($banner['title']),false).'</'.$titleTag.'>'.
+   ($banner['description']!==''?'<p class=banner-description>'.nl2br(h($banner['description']),false).'</p>':'').
+   ($banner['button']!==''?a('catalog',$banner['button'],[],'button'):'').'</div></article>';
+  if($multiple)$dots.='<button type=button class=banner-dot data-banner-dot aria-label="'.h('Mostra: '.$banner['title']).'"'.
+   ($first?' aria-current=true':'').'></button>';
+ }
+ return $multiple?$html.'</div><div class=banner-controls hidden>'.
+  '<button type=button class=secondary data-banner-step="-1" aria-label="Variante precedente">‹</button>'.
+  $dots.'<button type=button class=secondary data-banner-step="1" aria-label="Variante successiva">›</button>'.
+  '<button type=button class=secondary data-banner-toggle>Pausa</button></div></section>':$html;
+}
+
 function publicCatalog(string $route): void {
  if($route==='catalog'){
   $term=publicSearchTerm();
@@ -133,11 +177,7 @@ function publicCatalog(string $route): void {
   ORDER BY CASE WHEN featured THEN 0 WHEN end_at<CURRENT_TIMESTAMP THEN 1 ELSE 2 END,
   (end_at>=CURRENT_TIMESTAMP) DESC,CASE WHEN end_at>=CURRENT_TIMESTAMP THEN start_at END,
   end_at DESC,id DESC LIMIT 4");
- $banner='<section class=catalog-banner><img src="'.h(asset('global-azure.jpg')).'" srcset="'.h(asset('global-azure-mobile.jpg')).' 900w, '.
-  h(asset('global-azure.jpg')).' 1800w" sizes="(max-width: 760px) 100vw, 1200px" alt="" fetchpriority=high width=1200 height=400>'.
-  '<div class=banner-copy><p class=kicker>'.h(siteTitle()).'</p><h1>Gli eventi della<br>nostra community.</h1>'.
-  a('catalog','I nostri eventi',[],'button').'</div></section>';
- page('Eventi',$banner.'<section id=eventi class=featured-events><h2>In evidenza</h2>'.cards($featured).'</section>',catalogSeo('home'));
+ page('Eventi',homeBannerMarkup().'<section id=eventi class=featured-events><h2>In evidenza</h2>'.cards($featured).'</section>',catalogSeo('home'));
 }
 
 function cards(array $events): string {

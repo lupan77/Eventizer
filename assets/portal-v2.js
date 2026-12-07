@@ -1,3 +1,59 @@
+const bannerCarousel=document.querySelector("[data-banner-carousel]");
+if(bannerCarousel){
+    const track=bannerCarousel.querySelector(".banner-track");
+    const controls=bannerCarousel.querySelector(".banner-controls");
+    const toggle=controls.querySelector("[data-banner-toggle]");
+    const dots=[...controls.querySelectorAll("[data-banner-dot]")];
+    const slides=[...track.children];
+    const reducedMotion=window.matchMedia("(prefers-reduced-motion:reduce)");
+    let paused=reducedMotion.matches, hovered=false, timer, frame;
+    const active=()=>Math.min(dots.length-1,Math.max(0,Math.round(track.scrollLeft/track.clientWidth)||0));
+    const go=index=>track.scrollTo({left:index*track.clientWidth,behavior:reducedMotion.matches?"instant":"smooth"});
+    const step=offset=>go((active()+offset+dots.length)%dots.length);
+
+    function schedule(){
+        clearTimeout(timer);
+        if(!paused&&!hovered&&!document.hidden&&!track.matches(":focus-within")){
+            timer=setTimeout(()=>{step(1);schedule();},6500);
+        }
+    }
+    function setPaused(value){
+        paused=value;
+        toggle.textContent=paused?"Avvia":"Pausa";
+        toggle.setAttribute("aria-label",paused?"Avvia lo scorrimento automatico":"Ferma lo scorrimento automatico");
+        schedule();
+    }
+    function updateCurrent(){
+        const current=active();
+        dots.forEach((dot,index)=>{
+            if(index===current)dot.setAttribute("aria-current","true");
+            else dot.removeAttribute("aria-current");
+            slides[index].inert=index!==current&&!slides[index].contains(document.activeElement);
+        });
+    }
+    track.addEventListener("scroll",()=>{
+        cancelAnimationFrame(frame);
+        frame=requestAnimationFrame(updateCurrent);
+    },{passive:true});
+    dots.forEach((dot,index)=>dot.addEventListener("click",()=>{setPaused(true);go(index);}));
+    controls.querySelectorAll("[data-banner-step]").forEach(button=>button.addEventListener("click",()=>{
+        setPaused(true);
+        step(Number(button.dataset.bannerStep));
+    }));
+    toggle.addEventListener("click",()=>setPaused(!paused));
+    track.addEventListener("pointerdown",()=>setPaused(true));
+    track.addEventListener("pointerenter",event=>{if(event.pointerType==="mouse"){hovered=true;schedule();}});
+    track.addEventListener("pointerleave",()=>{hovered=false;schedule();});
+    bannerCarousel.addEventListener("focusin",schedule);
+    bannerCarousel.addEventListener("focusout",()=>requestAnimationFrame(()=>{updateCurrent();schedule();}));
+    document.addEventListener("visibilitychange",schedule);
+    reducedMotion.addEventListener("change",event=>{if(event.matches)setPaused(true);});
+    controls.hidden=false;
+    bannerCarousel.classList.add("is-enhanced");
+    updateCurrent();
+    setPaused(paused);
+}
+
 const navToggle=document.querySelector(".nav-toggle");
 const portalNav=document.querySelector("#portal-navigation");
 if(navToggle&&portalNav){

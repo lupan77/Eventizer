@@ -59,7 +59,7 @@ function serveAppAsset(string $route): never {
   if($method==='GET')echo json_encode($manifest,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
   exit;
  }
- $size=id('size');
+ $size=$route==='favicon'?192:id('size');
  if(!in_array($size,APP_ICON_SIZES,true)){
   http_response_code(404);
   exit;
@@ -67,6 +67,10 @@ function serveAppAsset(string $route): never {
  $contents=is_file(APP_ICON)?require APP_ICON:[];
  $data=isset($contents[$size])?base64_decode($contents[$size],true):false;
  if(!$data)$data=file_get_contents(__DIR__.'/../assets/eventizer-'.$size.'.png');
+ if($route==='favicon'&&is_file(SITE_FAVICON)){
+  $custom=file_get_contents(SITE_FAVICON,false,null,0,2_000_001);
+  if($custom!==false&&strlen($custom)<=2_000_000)$data=$custom;
+ }
  header('Content-Type: image/png');
  header('Content-Length: '.strlen($data));
  if($method==='GET')echo $data;
