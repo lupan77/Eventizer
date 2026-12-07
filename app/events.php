@@ -111,7 +111,7 @@ function eventEditor(int $id,bool $saving): void {
    check('Rimuovi l’immagine social e in evidenza','remove_social_image');
   $body.='<label>Immagine condivisa<input type=file name=social_image accept="image/jpeg,image/png,image/webp" aria-describedby=event-social-help></label>'.
    '<p class=muted id=event-social-help>Dimensioni consigliate: 1200 × 630 pixel. JPG, PNG o WebP fino a 4 MB. '.
-   'La stessa immagine è usata per le condivisioni social, In evidenza, I miei eventi e la scheda evento da mobile. Se omessa, viene usata l’intestazione dell’evento, se disponibile.</p>'.
+   'La stessa immagine è usata per le condivisioni social, In evidenza, I nostri eventi, I miei eventi e la scheda evento da mobile. Se omessa, viene usata l’intestazione dell’evento, se disponibile.</p>'.
    in('Testo alternativo dell’immagine social','social_alt',$social['alt']??'','text',false,'maxlength=180').
    '</div></section><section class=surface data-event-panel=pubblicazione><h2>Immagine di intestazione</h2>';
   if($id&&eventHasCover($event)){

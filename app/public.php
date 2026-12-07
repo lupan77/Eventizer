@@ -108,7 +108,9 @@ function publicEventMatches(string $term,bool $suggestions=false,string $tag='')
   $args[]=$tag;
   $args[]=$tag;
  }
- return rows("SELECT id,slug,title,venue,locality,online_url,cover_present,test_only,start_at,end_at FROM events WHERE published AND NOT archived AND NOT test_only".$where."
+ $image=$suggestions?'':', (SELECT hash FROM event_social_images WHERE event_id=events.id) AS social_image_hash';
+ return rows("SELECT id,slug,title,venue,locality,online_url,cover_present,test_only,start_at,end_at".$image."
+  FROM events WHERE published AND NOT archived AND NOT test_only".$where."
   ORDER BY (end_at>=clock_timestamp()) DESC,CASE WHEN end_at>=clock_timestamp() THEN start_at END,end_at DESC,id DESC".
   ($suggestions?' LIMIT 6':''),$args);
 }
