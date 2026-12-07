@@ -101,7 +101,7 @@ Per un messaggio manuale usa **Scrivi agli iscritti** nella scheda evento, oppur
 
 | Esportazione | Cosa contiene e quando usarla |
 | --- | --- |
-| **Scarica CSV completo iscritti** | Iscrizioni attive con dati anagrafici, professionali e LinkedIn, evento, categoria e risposte facoltative. Il CSV conserva anche le colonne storiche **Preferenza pranzo** e **Note e richieste particolari**, che non sono campi del modulo attuale. |
+| **Scarica CSV completo iscritti** | Iscrizioni attive con dati anagrafici, professionali e LinkedIn, evento, categoria e risposte alle domande personalizzate. |
 | **Presenti → Esporta CSV** | Persone con check-in, compresi gli arrivi da desk; non include le risposte facoltative. |
 | **Report evento → Esporta report CSV completo** | Solo per gli amministratori: una riga per persona, compresi assenti, cancellati e ingressi al Desk senza iscrizione. Include dati anagrafici, professionali, LinkedIn, categoria, domande facoltative, origine, stato e date disponibili. |
 | **Report evento → Esporta riepilogo CSV / Esporta feedback CSV** | Il riepilogo riporta i conteggi di iscritti, presenze, annullamenti e, a evento concluso, assenze. Il CSV feedback contiene voti e commenti separatamente; il feedback va abilitato e si apre dopo l'evento per chi ha fatto check-in. |
@@ -230,6 +230,8 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
 La precedente modalità di prova del portale non è più disponibile. Gli eventi storici di prova restano consultabili in amministrazione ma non sono pubblicabili: duplicali come bozze se vuoi riusarli. I profili preesistenti di prova richiedono una verifica dell'indirizzo prima di essere riutilizzati; se esiste già un profilo ordinario con quella email, questo ha la precedenza. I vecchi ruoli operativi di prova non vengono promossi. Controlla gli amministratori e le assegnazioni già presenti prima dell'aggiornamento. Le configurazioni SMTP legacy non inviano più: seleziona Exchange Online per riprendere gli invii ordinari e verifica le comunicazioni già pianificate con SMTP.
 
 In **I miei eventi**, un account ordinario con email verificata può consultare in sola lettura anche le iscrizioni storiche di prova associate solo alla stessa email. Non vengono riattivati biglietti o funzioni operative. Dopo l'aggiornamento, ricrea i lotti di stampa eventualmente già preparati.
+
+L'aggiornamento elimina dal database i vecchi campi fissi **Preferenza pranzo** e **Note e richieste particolari**. Le risposte alle domande personalizzate restano invariate.
 
 ## Risoluzione dei problemi
 

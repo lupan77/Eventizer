@@ -138,9 +138,7 @@ SQL);
    if(one($invitesCheck)['name'])return;
    $GLOBALS['db']->exec(<<<'SQL'
 ALTER TABLE people ADD COLUMN registration_kind text NOT NULL DEFAULT 'participant'
- CHECK(registration_kind IN ('participant','sponsor','speaker','staff')),
- ADD COLUMN meal_request text NOT NULL DEFAULT '' CHECK(char_length(meal_request)<=200),
- ADD COLUMN registration_notes text NOT NULL DEFAULT '' CHECK(char_length(registration_notes)<=1000);
+ CHECK(registration_kind IN ('participant','sponsor','speaker','staff'));
 CREATE TABLE event_registration_links (
  event_id bigint NOT NULL REFERENCES events(id) ON DELETE CASCADE,
  kind text NOT NULL CHECK(kind IN ('sponsor','speaker','staff')),
@@ -259,6 +257,15 @@ SQL);
     SELECT event_id,content,encode(sha256(content),'hex') FROM event_featured_images
     ON CONFLICT(event_id) DO NOTHING");
    query('ALTER TABLE event_featured_images RENAME TO event_featured_images_legacy');
+  });
+ }
+ $legacyAnswersCheck="SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='people'::regclass
+  AND attname IN ('meal_request','registration_notes') AND NOT attisdropped LIMIT 1";
+ if(one($legacyAnswersCheck)){
+  atomic(function()use($legacyAnswersCheck){
+   query("SET LOCAL lock_timeout='4s'");
+   query('SELECT pg_advisory_xact_lock(68170433)');
+   if(one($legacyAnswersCheck))query('ALTER TABLE people DROP COLUMN IF EXISTS meal_request, DROP COLUMN IF EXISTS registration_notes');
   });
  }
  $ready=true;

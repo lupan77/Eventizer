@@ -37,7 +37,7 @@ function adminRosterSql(bool $present,bool $report=false): string {
  return "SELECT * FROM (
   SELECT DISTINCT ON ($identity) p.first_name,p.last_name,coalesce(a.identity_email,lower(btrim(p.email))) AS email,
    p.company,p.job,coalesce(a.linkedin,legacy.linkedin,'') AS linkedin,e.title AS event_name,p.id,p.registration_kind,
-   p.meal_request,p.registration_notes,p.registration_answers$status
+   p.registration_answers$status
   FROM $people p JOIN events e ON e.id=p.event_id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
   LEFT JOIN LATERAL (
    SELECT linkedin FROM portal_accounts
@@ -58,8 +58,7 @@ function exportAdminRoster(array $event,bool $present=false,bool $report=false):
   array_push($columns,'Origine','Stato','Data e ora check-in','Data e ora annullamento');
  }
  if(!$present){
-  $fields.=',meal_request,registration_notes,registration_answers';
-  array_push($columns,'Preferenza pranzo','Note e richieste particolari');
+  $fields.=',registration_answers';
   foreach($custom as $key=>$item)$columns[]='Domanda '.substr($key,6).' - '.$item['label'];
  }
  $data=query('SELECT '.$fields.' FROM ('.adminRosterSql($present,$report).') exported
@@ -134,10 +133,8 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
    '<td role=cell data-column=Categoria>'.h($present?EVENT_REGISTRATION_KINDS[$person['registration_kind']]:
     registrationBadgeLabel($person['registration_kind']));
   $answers=json_decode($person['registration_answers'],true,8,JSON_THROW_ON_ERROR);
-  if($person['meal_request']!==''||$person['registration_notes']!==''||$answers){
-   $body.='<details><summary>Richieste</summary>'.
-    ($person['meal_request']===''?'':'<p><strong>Pranzo:</strong> '.h($person['meal_request']).'</p>').
-    ($person['registration_notes']===''?'':'<p><strong>Note:</strong> '.nl2br(h($person['registration_notes']),false).'</p>');
+  if($answers){
+   $body.='<details><summary>Risposte facoltative</summary>';
    foreach($custom as $key=>$item){
     if(isset($answers[$key]))$body.='<p><strong>'.h($item['label']).':</strong> '.nl2br(h($answers[$key]),false).'</p>';
    }
