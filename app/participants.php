@@ -5,6 +5,15 @@ defined('AMV') || exit;
 function activeParticipant(): ?string {
  $identity=$_SESSION['participant']??null;
  if(!is_array($identity)||$identity['expires']<=time()||participantSessionIsTest())return null;
+ if(!array_key_exists('operator',$identity)){
+  unset($_SESSION['participant']);
+  return null;
+ }
+ $operator=$identity['operator'];
+ if($operator!==null&&(!standard()||$operator!==['id'=>$_SESSION['uid']??null,'version'=>$_SESSION['version']??null]||!me())){
+  unset($_SESSION['participant']);
+  return null;
+ }
  if(!empty($identity['unverified'])&&mailMode(participantMailSettings())==='graph')return null;
  return $identity['email'];
 }
@@ -42,16 +51,16 @@ function clearParticipantSession(): void {
   $_SESSION['participant_csrf'],$_SESSION['participant_password']);
 }
 
-function setParticipantSession(string $email,bool $unverified=false): void {
+function setParticipantSession(string $email,bool $unverified=false,?array $operator=null): void {
  clearParticipantSession();
- $_SESSION['participant']=['email'=>$email,'expires'=>time()+8*3600,'unverified'=>$unverified];
+ $_SESSION['participant']=['email'=>$email,'expires'=>time()+8*3600,'unverified'=>$unverified,'operator'=>$operator];
 }
 
 function signInPortalOperator(array $staff): void {
  $email=strtolower(trim($staff['email']));
  saveParticipantProfile($email,false,operatingName($staff['name']));
  signIn($staff);
- setParticipantSession($email);
+ setParticipantSession($email,operator:['id'=>(int)$staff['id'],'version'=>(int)$staff['version']]);
 }
 
 function continueParticipantSignIn(int $eventId,string $destination,?string $invite): never {

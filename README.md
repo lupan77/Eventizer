@@ -233,6 +233,8 @@ In **I miei eventi**, un account ordinario con email verificata può consultare 
 
 L'aggiornamento elimina dal database i vecchi campi fissi **Preferenza pranzo** e **Note e richieste particolari**. Le risposte alle domande personalizzate restano invariate.
 
+La disattivazione di un account operativo o la modifica delle sue credenziali revoca anche l'accesso partecipante ottenuto con quelle credenziali. Le sessioni partecipante aperte prima di questo aggiornamento richiedono un nuovo accesso una sola volta.
+
 ## Risoluzione dei problemi
 
 | Sintomo | Cosa controllare |
