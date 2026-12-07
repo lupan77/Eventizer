@@ -12,7 +12,10 @@ function catalog(string $r): void {
   $path=homeBannerImagePath($slot);
   if(!is_file($path)||(!($banner['enabled']??false)&&(!standard()||!flag(me()['admin']??false))))
    error(404,'Immagine non disponibile.');
-  outputPortalImage(file_get_contents($path,false,null,0,4_000_001));
+  $image=file_get_contents($path,false,null,0,PORTAL_IMAGE_LIMIT+1);
+  if($image!==false&&id('w')===900)$image=homeBannerCompactData($path,$image)?:$image;
+  if(($banner['enabled']??false)&&isPublicProduction())header('Cache-Control: public, max-age=300');
+  outputPortalImage($image);
  }
  if($r==='catalog'&&($_GET['format']??null)==='suggestions')eventSuggestions();
  if(in_array($r,['home','catalog'],true)){
@@ -142,12 +145,15 @@ function homeBannerMarkup(): string {
   $first=$slot===array_key_first($slides);
   $titleTag=$first?'h1':'h2';
   $path=homeBannerImagePath($slot);
-  $source=$slot&&isset($saved[$slot])&&is_file($path)?
-   'src="'.h(url('home-banner-image',['slot'=>$slot,'v'=>filemtime($path)])).'"':
+  $custom=$slot&&isset($saved[$slot])&&is_file($path);
+  $params=$custom?['slot'=>$slot,'v'=>filemtime($path)]:[];
+  $source=$custom?
+   'src="'.h(url('home-banner-image',$params)).'"':
    'src="'.h(asset('global-azure.jpg')).'" srcset="'.h(asset('global-azure-mobile.jpg')).' 900w, '.
    h(asset('global-azure.jpg')).' 1800w" sizes="(max-width:760px) 100vw, 1200px"';
-  $html.='<article class=catalog-banner><img '.$source.' alt="" width=1200 height=400 '.
-   ($first?'fetchpriority=high':'loading=lazy').'>'.
+  $image='<img '.$source.' alt="" width=1200 height=400 '.($first?'fetchpriority=high':'loading=lazy').'>';
+  if($custom)$image='<picture><source media="(max-width: 760px)" srcset="'.h(url('home-banner-image',$params+['w'=>900])).'">'.$image.'</picture>';
+  $html.='<article class=catalog-banner>'.$image.
    '<div class=banner-copy><p class=kicker>'.h($banner['label']?:siteTitle()).'</p>'.
    '<'.$titleTag.'>'.nl2br(h($banner['title']),false).'</'.$titleTag.'>'.
    ($banner['description']!==''?'<p class=banner-description>'.nl2br(h($banner['description']),false).'</p>':'').
@@ -190,7 +196,7 @@ function cards(array $events): string {
   $past=strtotime($e['end_at'])<time();
   $href=url('event',$params);
   $art=isset($e['social_image_hash'])?
-   '<img class=event-card-image loading=lazy decoding=async alt="" src="'.h(eventSocialImageUrl((int)$e['id'],$e['social_image_hash'])).'">':
+   '<img class=event-card-image loading=lazy decoding=async alt="" src="'.h(eventSocialImageUrl((int)$e['id'],$e['social_image_hash'],compact:true)).'">':
    (eventHasCover($e)?publicCoverMarkup((int)$e['id'],'event-card-image'):
     '<div class="event-art art-'.(crc32($e['slug'])%4).'" aria-hidden=true></div>');
   $s.='<article class="surface event-card"><a class=cover-link href="'.h($href).'" tabindex="-1" aria-hidden=true>'.$art.'</a><div class=card-content>'.

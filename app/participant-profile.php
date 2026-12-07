@@ -140,7 +140,7 @@ function participantEventList(array $events): string {
   if($qrClass==='button')$primary=false;
   $link=url('participant-event',$params);
   $image=publicEventVisible($event)?(isset($event['social_image_hash'])?
-   eventSocialImageUrl((int)$event['id'],$event['social_image_hash']):
+   eventSocialImageUrl((int)$event['id'],$event['social_image_hash'],compact:true):
    (eventHasCover($event)?url('cover',$params+['w'=>600]):null)):null;
   $cover=$image!==null?'<img loading=lazy decoding=async alt="" src="'.h($image).'">':
    '<div class="event-art art-'.(crc32($event['slug'])%4).'" aria-hidden=true></div>';

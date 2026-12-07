@@ -247,8 +247,7 @@ function saveEventEditor(int $id): never {
  if(mb_strlen($socialAlt)>180)throw new DomainException('Riduci il testo alternativo a 180 caratteri.');
  if(($_FILES['social_image']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE){
   $socialFile=uploadedPortalImage('social_image',4_000_000,400,180,5000,3500);
-  $socialImage=file_get_contents($socialFile,false,null,0,4_000_001);
-  if(!$socialImage||strlen($socialImage)>4_000_000)throw new DomainException('Impossibile leggere l’immagine social.');
+  $socialImage=portalImageContents($socialFile);
   if($removeSocial)throw new DomainException('Scegli se sostituire o rimuovere l’immagine social.');
  }
  if($remove&&$contents!==null)throw new DomainException('Scegli se sostituire o rimuovere l’immagine.');
@@ -329,7 +328,7 @@ function publicEventPage(array $event,bool $preview=false): void {
   '<img class=event-header-image src="'.h(url('admin-cover-preview',['e'=>$id])).'" alt="">':
   publicCoverMarkup($id,'event-header-image','',true);
  if($social){
-  $socialUrl=h($preview?url('admin-social-preview',['e'=>$id]):eventSocialImageUrl($id,$social['hash']));
+  $socialUrl=h($preview?url('admin-social-preview',['e'=>$id,'w'=>800]):eventSocialImageUrl($id,$social['hash'],compact:true));
   $cover=$cover?
    '<picture><source media="(max-width: 760px)" srcset="'.$socialUrl.'">'.$cover.'</picture>':
    '<img class="event-header-image event-header-mobile-only" src="'.$socialUrl.'" alt="'.h($social['alt']).'" loading=lazy decoding=async>';

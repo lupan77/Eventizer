@@ -33,6 +33,32 @@ function homeBannerImagePath(int $slot): string {
  return STORAGE.'/home-banner-'.$slot.'.image';
 }
 
+function withHomeBannerImageLock(int $slot,callable $action): mixed {
+ $lock=fopen(homeBannerImagePath($slot).'.lock','c');
+ if($lock===false)throw new DomainException('Impossibile accedere all’immagine della testata.');
+ try{
+  if(!flock($lock,LOCK_EX))throw new DomainException('Impossibile bloccare l’immagine della testata.');
+  return $action();
+ }finally{fclose($lock);}
+}
+
+function storeHomeBannerImage(int $slot,string $contents): bool {
+ [$main,$small,$optimized]=optimizePortalImage($contents,1800,900);
+ $path=homeBannerImagePath($slot);
+ // Associate the compact file with the exact main image, even across interrupted replacements.
+ if($optimized)storePortalImageFile($path.'.compact',hash('sha256',$main,true).($small??''));
+ storePortalImageFile($path,$main);
+ return $optimized;
+}
+
+function homeBannerCompactData(string $path,string $main): ?string {
+ if(!is_file($path.'.compact'))return null;
+ $compact=file_get_contents($path.'.compact',false,null,0,PORTAL_IMAGE_LIMIT+33);
+ if($compact===false||strlen($compact)>PORTAL_IMAGE_LIMIT+32||hash('sha256',$main,true)!==substr($compact,0,32))
+  return null;
+ return substr($compact,32);
+}
+
 function homeBannerDefaults(): array {
  return ['enabled'=>true,'label'=>'','title'=>"Gli eventi della\nnostra community.",'description'=>'','button'=>'I nostri eventi'];
 }
@@ -52,8 +78,14 @@ function saveHomeBanner(): void {
  $remove=isset($_POST['remove_banner_image']);
  $replacement=($_FILES['banner_image']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE;
  if($replacement&&$remove)throw new DomainException('Scegli se sostituire o rimuovere l’immagine.');
- if($replacement)savePortalImage(uploadedPortalImage('banner_image',4_000_000,600,180,4000,2200),$path);
- if($remove&&is_file($path)&&!unlink($path))throw new DomainException('Impossibile rimuovere l’immagine della variante.');
+ if($replacement){
+  $contents=portalImageContents(uploadedPortalImage('banner_image',4_000_000,600,180,4000,2200));
+  withHomeBannerImageLock($slot,fn()=>storeHomeBannerImage($slot,$contents));
+ }
+ if($remove)withHomeBannerImageLock($slot,function()use($path){
+  foreach([$path,$path.'.compact'] as $file)
+   if(is_file($file)&&!unlink($file))throw new DomainException('Impossibile rimuovere l’immagine della variante.');
+ });
  $settings=appearanceSettings();
  $settings['home_banners'][$slot]=$banner;
  setupWrite($settings,APPEARANCE_SETTINGS);

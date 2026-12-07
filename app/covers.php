@@ -7,6 +7,7 @@ function coverPath(int $eventId): string {
 }
 
 const PORTAL_IMAGE_TYPES=[IMAGETYPE_JPEG,IMAGETYPE_PNG,IMAGETYPE_WEBP];
+const PORTAL_IMAGE_LIMIT=4_000_000;
 
 function uploadedPortalImage(string $field,int $bytes,int $minW,int $minH,int $maxW,int $maxH): string {
  $file=$_FILES[$field]??null;
@@ -54,38 +55,102 @@ function publicCoverMarkup(int $eventId,string $class,string $alt='',bool $impor
   '" alt="'.h($alt).'" '.($important?'fetchpriority=high':'loading=lazy decoding=async').'>';
 }
 
-function resizePublicCover(string $contents,int $width): string {
- if(!$width||!function_exists('imagecreatefromstring'))return $contents;
- $size=getimagesizefromstring($contents);
- if(!$size||$size[0]<=$width||$size[0]*$size[1]>8_000_000)return $contents;
- $original=@imagecreatefromstring($contents);
- if(!$original)return $contents;
- $small=imagescale($original,$width,max(1,(int)round($size[1]*$width/$size[0])));
- if(!$small)return $contents;
- imagesavealpha($small,true);
+function portalImageContents(string $path): string {
+ $contents=file_get_contents($path,false,null,0,PORTAL_IMAGE_LIMIT+1);
+ if($contents===false||strlen($contents)>PORTAL_IMAGE_LIMIT||!portalImageInfo($contents))
+  throw new DomainException('Impossibile leggere l’immagine.');
+ return $contents;
+}
+
+function portalImageInfo(string $contents): array|false {
+ $size=@getimagesizefromstring($contents);
+ return $size&&in_array($size[2],PORTAL_IMAGE_TYPES,true)?$size:false;
+}
+
+function orientPortalJpeg(GdImage $image,string $contents): GdImage {
+ if(!function_exists('exif_read_data'))return $image;
+ $stream=fopen('php://memory','w+b');
+ fwrite($stream,$contents);
+ rewind($stream);
+ $orientation=(int)(@exif_read_data($stream)['Orientation']??1);
+ fclose($stream);
+ if(in_array($orientation,[2,4,5,7],true))imageflip($image,$orientation===4?IMG_FLIP_VERTICAL:IMG_FLIP_HORIZONTAL);
+ $angle=match($orientation){3=>180,5,8=>90,6,7=>-90,default=>0};
+ return $angle?(imagerotate($image,$angle,0)?:$image):$image;
+}
+
+function encodePortalVariant(GdImage $image,int $type,int $width): ?string {
+ if(imagesx($image)>$width){
+  $image=imagescale($image,$width,max(1,(int)round(imagesy($image)*$width/imagesx($image))));
+  if(!$image)return null;
+ }
+ imagesavealpha($image,true);
  ob_start();
- $ok=match(true){
-  function_exists('imagewebp')=>imagewebp($small,null,82),
-  $size[2]===IMAGETYPE_JPEG&&function_exists('imagejpeg')=>imagejpeg($small,null,82),
-  $size[2]===IMAGETYPE_PNG&&function_exists('imagepng')=>imagepng($small,null,6),
+ $ok=match($type){
+  IMAGETYPE_WEBP=>function_exists('imagewebp')&&imagewebp($image,null,82),
+  IMAGETYPE_JPEG=>function_exists('imagejpeg')&&imagejpeg($image,null,86),
+  IMAGETYPE_PNG=>function_exists('imagepng')&&imagepng($image,null,6),
   default=>false,
  };
  $variant=ob_get_clean();
- return $ok&&is_string($variant)&&strlen($variant)<strlen($contents)?$variant:$contents;
+ return $ok&&is_string($variant)&&$variant!==''&&strlen($variant)<=PORTAL_IMAGE_LIMIT?$variant:null;
 }
 
-function storeEventCover(int $id,?string $contents): void {
+function socialPortalImageType(int $type,string $contents): int {
+ if($type!==IMAGETYPE_WEBP)return $type;
+ // Extended and lossless WebP store their alpha flag in the first chunk.
+ $alpha=match(substr($contents,12,4)){
+  'VP8X'=>isset($contents[20])&&(ord($contents[20])&0x10)!==0,
+  'VP8L'=>isset($contents[24])&&(ord($contents[24])&0x10)!==0,
+  default=>false,
+ };
+ return $alpha?IMAGETYPE_PNG:IMAGETYPE_JPEG;
+}
+
+/** @return array{string, ?string, bool} */
+function optimizePortalImage(string $contents,int $width,int $smallWidth,bool $social=false): array {
+ $size=portalImageInfo($contents);
+ if(!$size)throw new DomainException('Formato immagine non valido.');
+ $limit=ini_parse_quantity((string)ini_get('memory_limit'));
+ $pixels=$size[0]*$size[1];
+ if(!function_exists('imagecreatefromstring')||$pixels>18_000_000||
+  ($limit>0&&memory_get_usage(true)+$pixels*12+16_000_000>$limit))return [$contents,null,false];
+ $image=@imagecreatefromstring($contents);
+ if(!$image)return [$contents,null,false];
+ if($size[2]===IMAGETYPE_JPEG)$image=orientPortalJpeg($image,$contents);
+ $webType=function_exists('imagewebp')?IMAGETYPE_WEBP:$size[2];
+ $mainType=$social?socialPortalImageType($size[2],$contents):$webType;
+ $main=encodePortalVariant($image,$mainType,$width);
+ if($main===null||(($size[2]!==IMAGETYPE_WEBP||!$social)&&strlen($main)>=strlen($contents)))$main=$contents;
+ $small=encodePortalVariant($image,$webType,$smallWidth);
+ return [$main,$small!==null&&strlen($small)<strlen($main)?$small:null,true];
+}
+
+function storePortalImageFile(string $path,string $contents): void {
+ $tmp=tempnam(dirname($path),'image-');
+ if($tmp===false)throw new DomainException('La cartella storage deve essere scrivibile.');
+ try{
+  if(file_put_contents($tmp,$contents)!==strlen($contents)||!rename($tmp,$path))
+   throw new DomainException('Impossibile salvare l’immagine.');
+ }finally{if(is_file($tmp))unlink($tmp);}
+}
+
+function storeEventCover(int $id,?string $contents): bool {
+ $optimized=false;
  if($contents===null)query('DELETE FROM event_headers WHERE event_id=?',[$id]);
- else query("INSERT INTO event_headers(event_id,content) VALUES(?,decode(?,'base64'))
-  ON CONFLICT(event_id) DO UPDATE SET content=excluded.content",[$id,base64_encode($contents)]);
+ else{
+  [$main,$small,$optimized]=optimizePortalImage($contents,1200,600);
+  query("INSERT INTO event_headers(event_id,content,compact,optimized) VALUES(?,decode(?,'base64'),decode(?,'base64'),?)
+   ON CONFLICT(event_id) DO UPDATE SET content=excluded.content,compact=excluded.compact,optimized=excluded.optimized",
+   [$id,base64_encode($main),$small===null?null:base64_encode($small),(int)$optimized]);
+ }
  query('UPDATE events SET cover_present=? WHERE id=?',[(int)($contents!==null),$id]);
+ return $optimized;
 }
 
 function eventCoverUpload(): string {
  $file=uploadedPortalImage('cover',4_000_000,400,180,5000,3500);
- $contents=file_get_contents($file,false,null,0,4_000_001);
- if(!$contents||strlen($contents)>4_000_000)throw new DomainException('Impossibile leggere l’immagine.');
- return $contents;
+ return portalImageContents($file);
 }
 
 function serveEventCover(array $event): never {
@@ -100,13 +165,12 @@ function publicCover(int $eventId): never {
  if(!publicEventVisible($event)||!eventHasCover($event))error(404,'Copertina non disponibile.');
  if($event['cover_present']===null)$contents=@file_get_contents(coverPath($eventId),false,null,0,4_000_001);
  else{
-  $image=one("SELECT encode(content,'base64') AS image FROM event_headers WHERE event_id=?",[$eventId]);
+  $column=id('w')===600?'coalesce(compact,content)':'content';
+  $image=one("SELECT encode($column,'base64') AS image FROM event_headers WHERE event_id=?",[$eventId]);
   $contents=$image?base64_decode($image['image'],true):false;
  }
  if(flag($event['test_only']))header('X-Robots-Tag: noindex, nofollow');
  elseif(isPublicProduction())header('Cache-Control: public, max-age=300');
- $width=id('w');
- if($contents&&in_array($width,[600,1200],true))$contents=resizePublicCover($contents,$width);
  outputPortalImage($contents);
 }
 

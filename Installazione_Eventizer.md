@@ -21,7 +21,7 @@ Il pacchetto contiene PHP, stili e script. La configurazione e le tabelle sono g
 - Il server web deve servire PHP e indicare a PHP che la richiesta è HTTPS. Su Nginx, verifica che il blocco FastCGI passi `HTTPS` (per esempio con `fastcgi_param HTTPS $https;` se il parametro non è già incluso).
 - La cartella `storage/` deve essere scrivibile dall’utente di PHP-FPM. Limita la scrittura a quella cartella. Per copertine fino a 4 MB, adegua i limiti di caricamento di PHP e del server web se sono inferiori.
 - La VM applicativa deve raggiungere PostgreSQL su TCP 5432 e può effettuare richieste HTTPS in uscita alle due integrazioni. Per lo scanner da smartphone serve un certificato web riconosciuto dal dispositivo e il permesso per la fotocamera. La funzione **Scansiona QR** accetta anche un lettore 2D configurato come tastiera e il codice inserito manualmente.
-- PHP GD è facoltativo. Con il supporto ai formati immagine attivo, genera varianti ridotte delle copertine. Il portale usa la copertina originale se il formato o GD non sono disponibili.
+- Per ottimizzare copertine, immagini social e testate abilita PHP GD con JPEG, PNG e WebP sia in PHP-FPM sia nella CLI (`php-gd` nei repository standard). Per rispettare l’orientamento dei JPEG da fotocamera abilita anche EXIF. Senza GD il caricamento resta disponibile, ma il file non viene ottimizzato.
 
 ### Apache su Red Hat
 
@@ -170,6 +170,18 @@ Le risposte sono disponibili agli amministratori nella voce **Richieste** dell�
 ### Immagine social e in evidenza
 
 In **Amministrazione → Evento → Pubblicazione → SEO - Immagine in evidenza** carica un JPG, PNG o WebP fino a 4 MB e impostane il testo alternativo. Le dimensioni consigliate sono **1200 × 630 pixel**. Lo stesso file viene usato per le anteprime dei link e, senza ritagli, nelle schede **In evidenza**, **I miei eventi** e nel dettaglio evento su mobile. Su desktop il dettaglio conserva l’intestazione dedicata. Se manca l’immagine social, su mobile viene mostrata l’intestazione senza ritagli, se disponibile. Il servizio che riceve il link decide come mostrare l’anteprima social. All’aggiornamento, una vecchia immagine dedicata a **In evidenza** viene recuperata se l’evento non ha già un’immagine social.
+
+### Ottimizza le immagini già caricate
+
+I nuovi caricamenti vengono elaborati al salvataggio. Il portale prepara varianti compatte fino a 600 px per le copertine, 800 px per le immagini social nelle schede e 900 px per le testate della home su mobile. Usa WebP quando disponibile e conserva JPEG o PNG per le anteprime social quando la conversione è possibile. Il ridimensionamento non ingrandisce né ritaglia l’immagine e non sostituisce un file web con uno più pesante.
+
+Dopo l’aggiornamento, esegui una volta questo comando per recuperare anche lo storico. Fai prima un backup di PostgreSQL e `storage/`. Usa lo stesso utente di PHP-FPM, adattando utente e percorso:
+
+```bash
+sudo -u www-data /usr/bin/php /var/www/eventizer/app/optimize-images.php
+```
+
+Il comando include gli eventi archiviati, le copertine storiche su file e tutte le testate personalizzate. È ripetibile: salta le immagini già elaborate e segnala quelle che ha mantenuto senza ottimizzare. Non serve pianificarlo in cron. I backup conservano gli originali sostituiti.
 
 Nella pagina evento, **Condividi** apre i pulsanti per LinkedIn, WhatsApp e Telegram e l’opzione **Copia link**.
 

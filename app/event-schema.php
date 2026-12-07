@@ -268,5 +268,17 @@ SQL);
    if(one($legacyAnswersCheck))query('ALTER TABLE people DROP COLUMN IF EXISTS meal_request, DROP COLUMN IF EXISTS registration_notes');
   });
  }
+ $imageVariantsCheck="SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='event_social_images'::regclass
+  AND attname='optimized' AND NOT attisdropped";
+ if(!one($imageVariantsCheck)){
+  atomic(function()use($imageVariantsCheck){
+   query("SET LOCAL lock_timeout='4s'");
+   query('SELECT pg_advisory_xact_lock(68170433)');
+   if(one($imageVariantsCheck))return;
+   foreach(['event_headers','event_social_images'] as $table)
+    query("ALTER TABLE $table ADD COLUMN compact bytea CHECK(octet_length(compact) BETWEEN 1 AND 4000000),
+     ADD COLUMN optimized boolean NOT NULL DEFAULT false");
+  });
+ }
  $ready=true;
 }

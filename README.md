@@ -134,6 +134,8 @@ La **favicon** della scheda del browser usa lo stesso PNG da **192 × 192 px** d
 
 In **Home → Testata della home** puoi salvare fino a cinque varianti, ciascuna con immagine, occhiello, titolo, descrizione facoltativa e testo del pulsante del catalogo. Carica JPG, PNG o WebP fino a 4 MB (consigliato **1800 × 570 px**, con il soggetto a destra); senza immagine viene usato lo sfondo originale. Salva ogni variante separatamente. La prima variante attiva rimane in vista finché il visitatore non scorre manualmente. Se il server rifiuta immagini valide prima del caricamento, controlla `upload_max_filesize`, `post_max_size` e il limite del server web.
 
+Con PHP GD, Eventizer ottimizza al caricamento le copertine, le immagini social e le testate personalizzate. Per applicare lo stesso trattamento ai file esistenti senza ricaricarli, segui la [procedura per le immagini già caricate](Installazione_Eventizer.md#ottimizza-le-immagini-già-caricate).
+
 Sul dominio di produzione verifica che `/robots.txt` punti a `/sitemap.xml`, che gli eventi pubblicati compaiano nella sitemap e che le pagine abbiano URL canonici e anteprime social coerenti. Le funzioni di indicizzazione sono pensate per `eventizer.it`, non per le istanze di collaudo.
 
 ## Installazione

@@ -6,23 +6,32 @@ function eventSocialImage(int $id): ?array {
  return one('SELECT hash,alt FROM event_social_images WHERE event_id=?',[$id]);
 }
 
-function eventSocialImageUrl(int $id,string $hash,bool $absolute=false): string {
+function eventSocialImageUrl(int $id,string $hash,bool $absolute=false,bool $compact=false): string {
  $params=['e'=>$id,'v'=>substr($hash,0,12)];
+ if($compact)$params['w']=800;
  return $absolute?productionUrl('social-image',$params):url('social-image',$params);
 }
 
-function saveEventSocialImage(int $id,?string $image,bool $remove,string $alt): void {
+function saveEventSocialImage(int $id,?string $image,bool $remove,string $alt): bool {
+ $optimized=false;
  if($remove)query('DELETE FROM event_social_images WHERE event_id=?',[$id]);
- elseif($image!==null)query("INSERT INTO event_social_images(event_id,content,hash,alt) VALUES(?,decode(?,'base64'),?,?)
-  ON CONFLICT(event_id) DO UPDATE SET content=excluded.content,hash=excluded.hash,alt=excluded.alt",
-  [$id,base64_encode($image),hash('sha256',$image),$alt]);
+ elseif($image!==null){
+  [$main,$small,$optimized]=optimizePortalImage($image,1200,800,true);
+  query("INSERT INTO event_social_images(event_id,content,hash,alt,compact,optimized)
+   VALUES(?,decode(?,'base64'),?,?,decode(?,'base64'),?)
+   ON CONFLICT(event_id) DO UPDATE SET content=excluded.content,hash=excluded.hash,alt=excluded.alt,
+   compact=excluded.compact,optimized=excluded.optimized",
+   [$id,base64_encode($main),hash('sha256',$main),$alt,$small===null?null:base64_encode($small),(int)$optimized]);
+ }
  else query('UPDATE event_social_images SET alt=? WHERE event_id=? AND alt<>?',[$alt,$id,$alt]);
+ return $optimized;
 }
 
 function serveEventSocialImage(int $id,bool $preview=false): never {
  $event=event($id);
  if(!$preview&&!publicEventVisible($event))error(404,'Immagine non disponibile.');
- $image=one("SELECT encode(content,'base64') AS content FROM event_social_images WHERE event_id=?",[$id]);
+ $column=id('w')===800?'coalesce(compact,content)':'content';
+ $image=one("SELECT encode($column,'base64') AS content FROM event_social_images WHERE event_id=?",[$id]);
  if(!$preview&&isPublicProduction()&&!flag($event['test_only']))header('Cache-Control: public, max-age=300');
  if($image)outputPortalImage(base64_decode($image['content'],true));
  error(404,'Immagine non disponibile.');
