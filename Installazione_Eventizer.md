@@ -207,7 +207,7 @@ Nel dettaglio dell’iscrizione, scegli **Annulla iscrizione**, spunta la confer
 
 Eventizer accoda notifiche operative per i destinatari idonei. Con il servizio su **Disattivata** non vengono spedite. Gli account creati senza verifica non ricevono notifiche all’indirizzo non verificato.
 
-Se il profilo non contiene nome o cognome, il modulo chiede di completare i dati anagrafici. Altrimenti riusa il profilo esistente senza richiedere di nuovo gli stessi dati. Le domande personalizzate, invece, valgono solo per l’evento a cui ti stai iscrivendo.
+Se il profilo non contiene nome o cognome, il modulo chiede di completare i dati anagrafici. Altrimenti riusa il profilo esistente senza richiedere di nuovo gli stessi dati. Le domande personalizzate vengono mostrate solo quando si può confermare l’iscrizione, non durante la creazione del profilo o l’ingresso in lista d’attesa.
 
 In fondo a **Profilo** trovi **Aggiornamento Eventi**. La pagina successiva mostra lo stato della preferenza e permette di disattivare o riattivare gli aggiornamenti.
 
@@ -258,7 +258,7 @@ L’operatore dello stand può scaricare durante l’evento **CSV dei contatti d
 ## Primo test
 
 1. Su un'istanza di collaudo separata, crea un evento con dati fittizi, abilita desk e sponsor e pubblicalo nel catalogo.
-2. Con l’invio disattivato, apri **Iscriviti**, inserisci un indirizzo fittizio e completa profilo, password e domande dell’evento senza codice. Cerca poi il nominativo al desk.
+2. Con l’invio disattivato, apri **Iscriviti**, inserisci un indirizzo fittizio e completa profilo e password senza codice. Al ritorno all’evento, compila le domande e conferma l’iscrizione; cerca poi il nominativo al desk.
 3. Aggiungi un endpoint Sessionize **All data**. Usa **Agenda Sessionize → Aggiorna da Sessionize** e prova il filtro tra due o più sale.
 4. Registra un arrivo al desk, prepara la sua etichetta e salvala in PDF o stampala dal browser su formato orizzontale 100 × 62 mm. Controlla la coda da un secondo account. La conferma della stampa fisica è esplicita nella coda.
 5. Con un utente sponsor collegato allo stand, scansiona il QR, conferma il contatto, aggiungi una nota e verifica il CSV. Prova lo stesso account su un altro stand. Per il CSV di tutti i presenti occorrono abilitazione dello stand, pubblicazione dell’export da parte dell’admin, termine dell’evento e autorizzazione alla condivisione per ciascun record.

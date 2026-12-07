@@ -2,12 +2,8 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-function rosterPersonKey(): string {
- return "coalesce('email:'||a.identity_email,'email:'||nullif(lower(btrim(p.email)),''),'persona:'||p.id)";
-}
-
 function adminEventOverview(?int $eventId=null): array {
- $identity=rosterPersonKey();
+ $identity=eventPersonKey();
  return rows("SELECT e.id,e.title,e.start_at,e.venue,e.published,e.archived,e.test_only,
   count(DISTINCT $identity) FILTER (WHERE p.eligible AND p.registered) AS registrations,
   count(DISTINCT $identity) FILTER (WHERE p.checked_in IS NOT NULL) AS arrivals
@@ -38,9 +34,9 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
  $total=(int)$overview[$present?'arrivals':'registrations'];
  $pages=max(1,(int)ceil($total/50));
  $page=min(id('pagina')?:1,$pages);
- $identity=rosterPersonKey();
+ $identity=eventPersonKey();
  $where=$present?'p.checked_in IS NOT NULL':'p.eligible AND p.registered';
- $preference=$present?'p.checked_in DESC NULLS LAST,(p.portal_account_id IS NOT NULL) DESC':
+ $preference=$present?'p.eligible DESC,p.checked_in DESC,(p.portal_account_id IS NOT NULL) DESC':
   '(a.test_only=e.test_only) DESC NULLS LAST,(a.email=a.identity_email) DESC NULLS LAST';
  $sql="SELECT * FROM (
   SELECT DISTINCT ON ($identity) p.first_name,p.last_name,coalesce(a.identity_email,lower(btrim(p.email))) AS email,

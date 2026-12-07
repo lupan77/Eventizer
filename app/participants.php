@@ -143,20 +143,13 @@ function createUnverifiedParticipant(string $address,array $profile,string $hash
  });
 }
 
-function completeParticipantSignIn(string $address,?array $registration=null,bool $unverified=false): never {
+function completeParticipantSignIn(string $address,bool $unverified=false): never {
  $eventId=(int)($_SESSION['participant_return_event']??0);
  $destination=$_SESSION['participant_return_route']??'participant-enrol';
  $invite=$_SESSION['participant_return_invite']??null;
  clearStaffSession();
  session_regenerate_id(true);
  setParticipantSession($address,$unverified);
- if($registration!==null&&$destination==='participant-enrol'&&$eventId===$registration['event']&&$invite===$registration['invite']){
-  $account=portalAccount($address,false)??throw new DomainException('Profilo non disponibile.');
-  if(bookEvent($eventId,$account,$registration['profile'],true,$invite,$registration['answers'])){
-   flash('Iscrizione confermata.');
-   amvRedirect('participant-event',['e'=>$eventId]);
-  }
- }
  continueParticipantSignIn($eventId,$destination,$invite);
 }
 
@@ -206,13 +199,11 @@ function participantEntry(string $route,bool $isPost): void {
   $job=$register?field('job',160):'';
   $linkedin=$register?linkedinProfileUrl(field('linkedin',512)):'';
   $profile=['first_name'=>$first,'last_name'=>$last,'company'=>$company,'job'=>$job,'linkedin'=>$linkedin];
-  $registration=$register&&$event?['profile'=>$profile,'answers'=>submittedEventAnswers($event),
-   'event'=>(int)$event['id'],'invite'=>$invite]:null;
   if($direct){
    createUnverifiedParticipant($address,$profile,makePassword('password'));
-   completeParticipantSignIn($address,$registration,true);
+   completeParticipantSignIn($address,true);
   }
-  sendParticipantCode($settings,$address,$profile+['register'=>$register,'registration'=>$registration]);
+  sendParticipantCode($settings,$address,$profile+['register'=>$register]);
  }
  $intro=$register?'Inserisci nome, cognome e email per creare un account '.PRODUCT_NAME.'.':
   'Inserisci la tua email per continuare.';
@@ -225,8 +216,7 @@ function participantEntry(string $route,bool $isPost): void {
   post($route).($register&&$event?'<input type=hidden name=signup_context value="'.h($signupContext).'">':'').
   $fields.in('Email','email',$prefill,'email',true,'autocomplete=email').$optional.
   ($register&&$direct?in('Password, almeno 8 caratteri','password','','password',true,'autocomplete=new-password minlength=8'):'').
-  ($register&&$event?eventRegistrationExtraFields($event):'').
-  button($register?($direct?($event?'Conferma iscrizione':'Crea account'):'Ricevi il codice'):'Continua').'</form>'.$accountActions.'</section>');
+  button($register?($direct?'Crea account':'Ricevi il codice'):'Continua').'</form>'.$accountActions.'</section>');
 }
 
 function sendParticipantCode(array $settings,string $address,array $context): never {
@@ -286,7 +276,7 @@ function participantStaffAccess(bool $isPost): void {
      unset($_SESSION['participant_password']);
      sendParticipantCode($settings,$address,['verify_account'=>(int)$account['id']]);
     }
-    completeParticipantSignIn($address,null,flag($account['email_unverified']));
+    completeParticipantSignIn($address,flag($account['email_unverified']));
    }
   }
   http_response_code(403);
@@ -330,7 +320,7 @@ function verifyParticipantCode(bool $isPost): void {
     return true;
    });
    if(!$allowed)participantPasswordStep($address);
-   completeParticipantSignIn($address,$challenge['registration']??null);
+   completeParticipantSignIn($address);
   }
   http_response_code(403);
   $message='<p role=alert class=alert>Codice non valido o scaduto.</p>';

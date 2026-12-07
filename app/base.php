@@ -40,6 +40,9 @@ function query(string $sql,array $args=[]): PDOStatement {
 }
 function one(string $sql,array $args=[]): ?array {return query($sql,$args)->fetch()?:null;}
 function rows(string $sql,array $args=[]): array {return query($sql,$args)->fetchAll();}
+function eventPersonKey(): string {
+ return "coalesce('email:'||nullif(a.identity_email,''),'email:'||nullif(lower(btrim(p.email)),''),'persona:'||p.id)";
+}
 function flag(mixed $v): bool {return $v===true || $v===1 || $v==='1' || $v==='t';}
 function atomic(callable $fn): mixed {
  global $db;$db->beginTransaction();

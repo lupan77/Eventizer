@@ -14,11 +14,13 @@ function participantCancellationToken(int $eventId,array $account,array $booking
   $_SESSION[csrfSessionKey()]);
 }
 
-function queueCancellationNotices(array $event,array $account): void {
+function queueCancellationNotices(array $event,array $account,array $cancelled): void {
  $address=$account['email'];
  $eventDetails=$event['title']."\n".formatEventTime($event['start_at']);
  enqueuePortalMail('live','cancellation',$address,'Iscrizione annullata | Eventizer',
-  "La tua iscrizione è stata annullata.\n\n".$eventDetails,null);
+  "La tua iscrizione è stata annullata.\n\n".$eventDetails,time()+86400,
+  cancellation:['event_id'=>$event['id'],'account_id'=>$account['id'],'person_id'=>$cancelled['id'],
+   'cancelled_at'=>$cancelled['cancelled_at']]);
  $name=trim($account['first_name'].' '.$account['last_name']);
  $participant=$name===''?$address:$name.' <'.$address.'>';
  if(mailMode(participantMailSettings())!=='graph')return;
@@ -48,9 +50,10 @@ function participantCancel(int $eventId,array $account,bool $isPost): void {
    if(!is_string($token)||!hash_equals(participantCancellationToken($eventId,$account,$bookings),$token))return 'stale';
    $ids=array_column($bookings,'id');
    $marks=implode(',',array_fill(0,count($ids),'?'));
-   query("UPDATE people SET eligible=false,sharing=false,registration_answers='{}',cancelled_at=clock_timestamp()
-    WHERE event_id=? AND id IN ($marks)",[$eventId,...$ids]);
-   queueCancellationNotices($current,$account);
+   $cancelled=one("UPDATE people SET eligible=false,sharing=false,registration_answers='{}',cancelled_at=statement_timestamp()
+    WHERE event_id=? AND id IN ($marks) RETURNING id,cancelled_at",[$eventId,...$ids]);
+   if(!$cancelled)throw new DomainException('Iscrizione non più disponibile.');
+   queueCancellationNotices($current,$account,$cancelled);
    promoteWaitlist($current);
    audit('iscrizione annullata dal partecipante',$eventId);
    return 'cancelled';

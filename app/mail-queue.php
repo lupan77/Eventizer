@@ -58,11 +58,12 @@ function queuePortalMail(array $settings,string $kind,string $recipient,string $
  return enqueuePortalMail($mode,$kind,$recipient,$subject,$body,$expires);
 }
 
-function enqueuePortalMail(string $mode,string $kind,string $recipient,string $subject,string $body,?int $expires,array $ticket=[],array $offer=[],array $links=[],string $formatted=''): int {
+function enqueuePortalMail(string $mode,string $kind,string $recipient,string $subject,string $body,?int $expires,array $ticket=[],array $offer=[],array $links=[],string $formatted='',array $cancellation=[]): int {
  ensureMailQueue();
  $content=['subject'=>$subject,'body'=>$body];
  if($ticket)$content['ticket']=$ticket;
  if($offer)$content['offer']=$offer;
+ if($cancellation)$content['cancellation']=$cancellation;
  if($links)$content['links']=$links;
  if($formatted!=='')$content['formatted']=$formatted;
  $payload=sealMailData(json_encode($content,JSON_THROW_ON_ERROR),'message');
@@ -70,6 +71,16 @@ function enqueuePortalMail(string $mode,string $kind,string $recipient,string $s
  $row=one('INSERT INTO mail_outbox(transport,kind,recipient,payload,state,expires_at)
   VALUES(?,?,?,?,?,coalesce(to_timestamp(?),\'infinity\'::timestamptz)) RETURNING id',[$mode,$kind,$recipient,$payload,$state,$expires]);
  return (int)$row['id'];
+}
+
+function cancellationNoticeCurrent(array $cancellation): bool {
+ return one('SELECT 1 FROM people cancelled JOIN portal_accounts owner ON owner.id=?
+  WHERE cancelled.event_id=? AND cancelled.id=? AND cancelled.cancelled_at=?
+   AND NOT owner.test_only AND NOT EXISTS (
+    SELECT 1 FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
+    WHERE p.event_id=cancelled.event_id AND p.eligible AND p.registered
+    AND '.eventPersonKey()."='email:'||owner.identity_email)",
+  [$cancellation['account_id'],$cancellation['event_id'],$cancellation['person_id'],$cancellation['cancelled_at']])!==null;
 }
 
 function expireQueuedMail(): void {
@@ -114,6 +125,10 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null): ?a
    one('SELECT 1 FROM portal_accounts WHERE identity_email=lower(btrim(?)) AND NOT test_only AND email_unverified',[$row['recipient']])){
    $state='expired';
    $detail='Indirizzo email non ancora verificato.';
+  }elseif($row['kind']==='cancellation'&&!$adminAlert&&
+   (!isset($message['cancellation'])||!cancellationNoticeCurrent($message['cancellation']))){
+   $state='expired';
+   $detail='Annullamento non più verificabile o iscrizione ripristinata.';
   }elseif($offer&&!waitlistOfferValid($offer)){
    $state='expired';
    $detail='Offerta della lista d’attesa scaduta o ritirata.';

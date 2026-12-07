@@ -12,8 +12,18 @@ function waitlistOpen(array $event): bool {
 }
 
 function eventFilled(int $id,int $exceptPerson=0): int {
- return (int)one('SELECT count(*) AS total FROM people WHERE event_id=?
-  AND ((eligible AND registered) OR checked_in IS NOT NULL) AND id<>?',[$id,$exceptPerson])['total'];
+ $identity=eventPersonKey();
+ return (int)one("SELECT count(DISTINCT $identity) AS total FROM people p
+  LEFT JOIN portal_accounts a ON a.id=p.portal_account_id WHERE p.event_id=?
+  AND ((p.eligible AND p.registered) OR p.checked_in IS NOT NULL)
+  AND $identity IS DISTINCT FROM (SELECT $identity FROM people p
+   LEFT JOIN portal_accounts a ON a.id=p.portal_account_id WHERE p.id=?)",[$id,$exceptPerson])['total'];
+}
+
+function eventPresent(int $id): int {
+ return (int)one('SELECT count(DISTINCT '.eventPersonKey().') AS total
+  FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
+  WHERE p.event_id=? AND p.checked_in IS NOT NULL',[$id])['total'];
 }
 
 function queueEventAdminAlert(array $event,string $subject,string $message): void {
@@ -215,12 +225,14 @@ const DESK_METRIC_LABELS=[
 ];
 
 function eventDeskMetrics(int $id): array {
- return array_map('intval',one('SELECT count(*) FILTER(WHERE eligible AND registered) AS registered,
-  count(*) FILTER(WHERE checked_in IS NOT NULL) AS arrivals,
+ $identity=eventPersonKey();
+ return array_map('intval',one("SELECT count(DISTINCT $identity) FILTER(WHERE eligible AND registered) AS registered,
+  count(DISTINCT $identity) FILTER(WHERE checked_in IS NOT NULL) AS arrivals,
   count(*) FILTER(WHERE eligible AND checked_in IS NOT NULL AND delivered IS NULL AND print_owner IS NULL AND printed IS NULL) AS queued,
   count(*) FILTER(WHERE eligible AND checked_in IS NOT NULL AND delivered IS NULL AND print_owner IS NOT NULL AND printed IS NULL) AS claimed,
   count(*) FILTER(WHERE printed IS NOT NULL) AS printed,
-  count(*) FILTER(WHERE delivered IS NOT NULL) AS delivered FROM people WHERE event_id=?',[$id]));
+  count(*) FILTER(WHERE delivered IS NOT NULL) AS delivered
+  FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id WHERE p.event_id=?",[$id]));
 }
 
 function deskLive(int $id): void {
@@ -239,7 +251,7 @@ function adminEventReport(int $id): void {
  if(!adminEventOverview($id))error(404,'Evento non disponibile.');
  $event=event($id);
  $params=['e'=>$id];
- $identity=rosterPersonKey();
+ $identity=eventPersonKey();
  $counts=one("SELECT count(*) FILTER(WHERE confirmed) AS iscritti,
   count(*) FILTER(WHERE attended) AS presenti,
   count(*) FILTER(WHERE cancelled AND NOT confirmed) AS annullati,

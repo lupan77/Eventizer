@@ -263,9 +263,11 @@ function management(string $r,bool $p): void {
   query('UPDATE events SET archived=?,desk_open=false,pin_epoch=pin_epoch+1 WHERE id=?',[(int)(field('archived')==='1'),$e]);
   flash('Stato dell’evento aggiornato.');amvRedirect('admin-event',['e'=>$e]);
  case 'admin-delete':
-  if(!$p||!isset($_POST['confirm']))break;
-  atomic(function()use($e){
-   if(query('DELETE FROM events WHERE id=? AND archived',[$e])->rowCount()!==1)throw new DomainException('Archivia l’evento prima di eliminarlo.');
+  if(!$p)break;
+  $slug=field('confirm_slug',90);
+  atomic(function()use($e,$slug){
+   if(query('DELETE FROM events WHERE id=? AND archived AND slug=?',[$e,$slug])->rowCount()!==1)
+    throw new DomainException('Archivia l’evento e digita il suo nome univoco esatto per eliminarlo.');
    audit('evento eliminato',$e);
   });
   if(is_file(coverPath($e)))unlink(coverPath($e));

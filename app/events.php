@@ -141,7 +141,9 @@ function eventEditor(int $id,bool $saving): void {
   $body.='<section class="surface event-maintenance"><h2>Gestione evento</h2>'.post('admin-archive',['e'=>$id]).
    '<input type=hidden name=archived value="'.($archived?'0':'1').'">'.button($archived?'Ripristina evento':'Archivia evento','secondary').'</form>'.
    post('admin-duplicate',['e'=>$id]).button('Duplica come bozza','secondary').'</form>';
-  if($archived)$body.=post('admin-delete',['e'=>$id]).check('Confermo l’eliminazione definitiva di iscritti, presenze, badge e contatti','confirm').
+  if($archived)$body.=post('admin-delete',['e'=>$id]).
+   '<p>L’eliminazione di iscritti, presenze, badge e contatti è definitiva.</p>'.
+   in('Digita il nome univoco dell’evento: '.$event['slug'],'confirm_slug','','text',true,'maxlength=90 autocomplete=off').
    button('Elimina definitivamente','danger').'</form>';
   $body.='</section>';
  }
@@ -348,9 +350,9 @@ function eventBookingAction(array $event): string {
  return a('participant-enrol',$full&&waitlistOpen($event)?'Lista d’attesa':'Iscriviti',['e'=>$id],'button');
 }
 
-function bookEvent(int $id,array $account,array $details,bool $selfService,?string $invite=null,?array $submitted=null): bool {
+function bookEvent(int $id,array $account,array $details,bool $selfService,?string $invite=null): bool {
  ensureMailQueue();
- return atomic(function()use($id,$account,$details,$selfService,$invite,$submitted){
+ return atomic(function()use($id,$account,$details,$selfService,$invite){
   $event=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$id]);
   if(!$event||flag($event['archived'])||flag($event['test_only'])!==flag($account['test_only']))
    throw new DomainException('Scegli un evento compatibile con il tipo di account.');
@@ -359,28 +361,34 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
   $kind=eventRegistrationKind($id,$invite);
   $person=one('SELECT id,portal_account_id,registered,eligible,cancelled_at FROM people WHERE event_id=? AND (eligible OR cancelled_at IS NOT NULL) AND
    (portal_account_id=? OR (NOT CAST(? AS boolean) AND portal_account_id IS NULL AND lower(btrim(email))=?))
-   ORDER BY eligible DESC,registered DESC,(portal_account_id IS NOT NULL) DESC,id LIMIT 1 FOR UPDATE',
+   ORDER BY (portal_account_id IS NOT NULL) DESC,eligible DESC,registered DESC,id LIMIT 1 FOR UPDATE',
    [$id,$account['id'],(int)flag($account['email_unverified']),$account['identity_email']]);
   $active=$person&&flag($person['eligible'])&&flag($person['registered']);
   if($active&&(int)$person['portal_account_id']===(int)$account['id'])return true;
-  $answers=$selfService&&!$active?($submitted??submittedEventAnswers($event)):null;
-  if($answers!==null&&!hash_equals(eventRegistrationFieldVersion(configurableRegistrationFields($event)),$answers['version']))
-   throw new DomainException('Le domande di iscrizione sono cambiate. Riapri il modulo prima di confermare.');
   if(!$active&&$kind==='participant'){
    promoteWaitlist($event);
    if(($selfService||waitlistOpen($event))&&!waitlistMayBook($event,$account,$person))return false;
   }
-  $inviteOverCapacity=!$active&&$kind!=='participant'&&
-   eventFilled($id,(int)($person['id']??0))+(waitlistOpen($event)?waitlistHolds($id,(int)$account['id']):0)>=(int)$event['capacity'];
+  $answers=$selfService&&!$active?submittedEventAnswers($event):null;
+  $inviteOverCapacity=false;
+  if(!$active&&$kind!=='participant'){
+   $filled=eventFilled($id,(int)($person['id']??0));
+   $inviteOverCapacity=(!$person||$filled===eventFilled($id))&&
+    $filled+(waitlistOpen($event)?waitlistHolds($id,(int)$account['id']):0)>=(int)$event['capacity'];
+  }
   [$first,$last,$company,$job]=[$details['first_name'],$details['last_name'],$details['company'],$details['job']];
   if($person&&$person['cancelled_at']!==null){
+   $arrival=flag($account['email_unverified'])?null:one('SELECT min(checked_in) AS time FROM people
+    WHERE event_id=? AND portal_account_id IS NULL AND lower(btrim(email))=?',
+    [$id,$account['identity_email']])['time'];
    query('UPDATE people SET eligible=true,registered=true,cancelled_at=NULL,portal_account_id=?,first_name=?,
     last_name=?,company=?,job=?,badge=?,sharing=false,
+    checked_in=coalesce(checked_in,CAST(? AS timestamptz)),
     badge_pdf=CASE WHEN checked_in IS NULL THEN NULL ELSE badge_pdf END,
     print_owner=CASE WHEN checked_in IS NULL THEN NULL ELSE print_owner END,
     printed=CASE WHEN checked_in IS NULL THEN NULL ELSE printed END,
     delivered=CASE WHEN checked_in IS NULL THEN NULL ELSE delivered END WHERE id=?',
-    [$account['id'],$first,$last,$company,$job,bin2hex(random_bytes(16)),$person['id']]);
+    [$account['id'],$first,$last,$company,$job,bin2hex(random_bytes(16)),$arrival,$person['id']]);
   }elseif($person&&$selfService){
    query('UPDATE people SET portal_account_id=?,registered=true,first_name=?,last_name=?,company=?,job=? WHERE id=?',
     [$account['id'],$first,$last,$company,$job,$person['id']]);

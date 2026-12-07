@@ -125,9 +125,13 @@ function reception(string $r,bool $p): void {
   $warning=atomic(function()use($id,$first,$last,$email,$key,$sharing,$company,$job,$confirmed){
    $locked=lockOpenDesk($id);
    if(one('SELECT id FROM people WHERE event_id=? AND walkin_request=?',[$id,$key]))return null;
-   if(one('SELECT id FROM people WHERE event_id=? AND lower(email)=? AND eligible LIMIT 1',[$id,$email]))
-    throw new DomainException('Esiste già un iscritto con questa email. Cercalo nel desk.');
-   $present=(int)one('SELECT count(*) AS total FROM people WHERE event_id=? AND checked_in IS NOT NULL',[$id])['total'];
+   $existing=one('SELECT p.checked_in FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
+    WHERE p.event_id=? AND '.eventPersonKey()."='email:'||? AND (p.eligible OR p.checked_in IS NOT NULL)
+    ORDER BY p.checked_in DESC NULLS LAST LIMIT 1",[$id,$email]);
+   if($existing)throw new DomainException($existing['checked_in']!==null?
+    'Questa persona risulta già presente. Cerca il suo nominativo nel desk.':
+    'Esiste già un iscritto con questa email. Cercalo nel desk.');
+   $present=eventPresent($id);
    if(!$confirmed&&$present>=(int)$locked['capacity'])return [$present,(int)$locked['capacity']];
    query('INSERT INTO people(event_id,first_name,last_name,email,company,job,badge,walkin_request,checked_in,sharing)
      VALUES(?,?,?,?,?,?,?,?,clock_timestamp(),?)',
@@ -174,12 +178,16 @@ function deskView(array $e,int $id): void {
  $value=$_GET['q']??'';$q=is_string($value)?substr(trim($value),0,200):'';
  $filters=deskFilterParams();
  $size=in_array(id('size'),[50,100,150],true)?id('size'):50;$page=max(1,id('p'));
- $where=' WHERE event_id=? AND (eligible OR checked_in IS NOT NULL)';
- $queryParams=[$id];
- if($q!==''){
-  $where.=" AND strpos(lower(concat_ws(' ',first_name,last_name,email,company,job,badge)),lower(?))>0";
-  $queryParams[]=$q;
- }
+ $identity=eventPersonKey();
+ $search=$q!==''?",bool_or(strpos(lower(concat_ws(' ',p.first_name,p.last_name,p.email,p.company,p.job,p.badge,a.identity_email)),lower(?))>0)
+  OVER (PARTITION BY $identity) AS matches":'';
+ $roster=" FROM (SELECT DISTINCT ON ($identity) p.*$search FROM people p
+  LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
+  WHERE p.event_id=? AND (p.eligible OR p.checked_in IS NOT NULL)
+  ORDER BY $identity,(p.checked_in IS NOT NULL) DESC,p.eligible DESC,p.checked_in DESC,
+   (p.portal_account_id IS NOT NULL) DESC,p.id) roster";
+ $where=$q!==''?' WHERE matches':' WHERE true';
+ $queryParams=$q!==''?[$q,$id]:[$id];
  if(isset($filters['categoria'])){
   $where.=' AND registration_kind=?';
   $queryParams[]=$filters['categoria'];
@@ -191,10 +199,10 @@ function deskView(array $e,int $id): void {
   default=>'',
  };
  $searching=$q!==''||$filters!==[];
- $total=$searching?(int)one('SELECT count(*) AS n FROM people'.$where,$queryParams)['n']:0;
+ $total=$searching?(int)one('SELECT count(*) AS n'.$roster.$where,$queryParams)['n']:0;
  $pages=max(1,(int)ceil($total/$size));$page=min($pages,$page);$offset=($page-1)*$size;
- $list=$total?rows('SELECT id,first_name,last_name,email,company,job,registration_kind,checked_in,badge_pdf,delivered,sharing,eligible FROM people'.
-  $where.' ORDER BY last_name,first_name,id LIMIT '.$size.' OFFSET '.$offset,$queryParams):[];
+ $list=$total?rows('SELECT id,first_name,last_name,email,company,job,registration_kind,checked_in,badge_pdf,delivered,sharing,eligible'.
+  $roster.$where.' ORDER BY last_name,first_name,id LIMIT '.$size.' OFFSET '.$offset,$queryParams):[];
  $results='<section id=desk-results class=surface><div class=section-head><h2>Partecipanti</h2>'.
   ($searching?'<span class=pill>'.$total.($total===1?' risultato':' risultati').'</span>':'').'</div>';
  if($list)$results.='<ul class=list>';

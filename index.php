@@ -58,8 +58,11 @@ $isPost=$_SERVER['REQUEST_METHOD']==='POST';
 try{
  if(!in_array($_SERVER['REQUEST_METHOD'],['GET','POST'],true))error(405,'Metodo non supportato.');
  $csrf=$_SESSION[csrfSessionKey()]??null;
- if($isPost && (!is_string($_POST['csrf']??null) || !is_string($csrf) || !hash_equals($csrf,$_POST['csrf'])))
-  error(400,'Modulo scaduto. Ricarica la pagina.');
+ if($isPost && (!is_string($_POST['csrf']??null) || !is_string($csrf) || !hash_equals($csrf,$_POST['csrf']))){
+  http_response_code(400);
+  header('Content-Type: text/plain; charset=UTF-8');
+  exit('Modulo scaduto. Ricarica la pagina.');
+ }
  if(!($cfg['complete']??false))initialize();
  if($route==='setup')amvRedirect('admin-login');
  $db=db($cfg);$db->exec('SET search_path TO amv_web, pg_catalog');
