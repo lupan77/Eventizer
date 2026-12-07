@@ -465,6 +465,7 @@ article>.roster-links{margin-bottom:.8rem}
 .desk-metrics>div{background:var(--surface);border:1px solid #26465d;border-radius:.8rem;padding:.8rem}
 .desk-metrics dt{color:var(--muted);font-size:.875rem}
 .desk-metrics dd{margin:.2rem 0 0;font-size:1.4rem;font-weight:800}
+.event-report-metrics>div{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center}
 .desk-metrics[data-desk-live]>div{padding:.4rem .65rem}
 .desk-metrics[data-desk-live] dt,.desk-metrics[data-desk-live] dd{line-height:1.2}
 .desk-metrics[data-desk-live] dd{margin-top:.1rem}

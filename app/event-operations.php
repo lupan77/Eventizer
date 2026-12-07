@@ -260,8 +260,8 @@ function deskLiveMarkup(int $id,array $count): string {
 }
 
 function adminEventReport(int $id): void {
- if(!adminEventOverview($id))error(404,'Evento non disponibile.');
- $event=event($id);
+ $event=adminScopedEvent($id);
+ if(id('csv')===3)exportAdminRoster($event,report:true);
  $params=['e'=>$id];
  $identity=eventPersonKey();
  $counts=one("SELECT count(*) FILTER(WHERE confirmed) AS iscritti,
@@ -287,13 +287,16 @@ function adminEventReport(int $id): void {
   csv('report-evento.csv',['Evento',...array_keys($export)],[[$event['title'],...array_values($export)]]);
  }
  $labels=['iscritti'=>'Iscritti confermati','presenti'=>'Presenti','annullati'=>'Iscrizioni annullate',
-  'assenti'=>'Iscritti assenti','ingressi_desk'=>'Presenti senza iscrizione attiva',
+  'assenti'=>'Iscritti assenti','ingressi_desk'=>'Presenti non iscritti',
   'in_attesa'=>'In lista d’attesa','posti_riservati'=>'Posti riservati','risposte'=>'Risposte al questionario','media'=>'Valutazione media su 5'];
  $body=heading('Report evento',$event['title']).'<div class=toolbar>'.a('admin-event','Torna all’evento',$params).
-  a('admin-event-report','Esporta report CSV',$params+['csv'=>1],'button secondary').'</div>'.
-  '<dl class=desk-metrics>';
+  a('admin-event-report','Esporta report CSV completo',$params+['csv'=>3],'button').
+  a('admin-event-report','Esporta riepilogo CSV',$params+['csv'=>1],'button secondary').'</div>'.
+  '<dl class="desk-metrics event-report-metrics">';
  foreach($counts+$feedback as $field=>$value)$body.='<div><dt>'.h($labels[$field]).'</dt><dd>'.h($value??'—').'</dd></div>';
- $body.='</dl>';
+ $body.='</dl><p class=muted>Il report completo include assenti, cancellati e ingressi al Desk senza iscrizione. È riservato all’uso amministrativo. '.
+  'Le risposte eliminate all’annullamento non sono recuperabili.'.
+  ($ended?'':' Prima della fine dell’evento, Assente indica che il check-in non è ancora registrato.').'</p>';
  if((int)$feedback['risposte']>0){
   $body.='<section class=surface><div class=section-head><h2>Feedback dei partecipanti</h2>'.
    a('admin-event-report','Esporta feedback CSV',$params+['csv'=>2],'button secondary').'</div><ul class=list>';

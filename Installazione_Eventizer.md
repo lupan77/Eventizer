@@ -197,7 +197,7 @@ In **Iscritti**, l’amministratore può usare **Reinvia biglietto** accanto all
 
 ### Report e feedback
 
-Nella scheda amministrativa apri **Report evento** per vedere iscritti, presenti, annullamenti e, dopo l’evento, assenti. Puoi scaricare il report CSV. Attiva il feedback nella scheda dell’evento per permettere agli iscritti con check-in registrato di lasciare un voto da 1 a 5 e un commento dopo la conclusione. I risultati si vedono nel report, con un CSV dedicato alle risposte.
+Nella scheda amministrativa apri **Report evento** per vedere iscritti, presenti, annullamenti e, dopo l’evento, assenti. **Esporta report CSV completo** scarica i dati degli iscritti, inclusi assenti e cancellati, e di chi è entrato dal Desk senza iscrizione. Include risposte facoltative ancora conservate, origine, stato e date di check-in e annullamento. Il file è riservato agli amministratori e distinto dagli export sponsor. **Esporta riepilogo CSV** scarica solo i conteggi. Attiva il feedback nella scheda dell’evento per permettere agli iscritti con check-in registrato di lasciare un voto da 1 a 5 e un commento dopo la conclusione. I risultati si vedono nel report, con un CSV dedicato alle risposte.
 
 ## I miei eventi e profilo
 

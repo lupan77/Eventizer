@@ -22,8 +22,68 @@ function adminRosterLinks(array $item): string {
   a('admin-participants',$present.($present===1?' presente':' presenti'),$params,'button secondary').'</div>';
 }
 
+function adminRosterSql(bool $present,bool $report=false): string {
+ $identity=eventPersonKey();
+ $people=$report?"(SELECT p.*,min(p.checked_in) OVER(PARTITION BY $identity) AS arrival
+  FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id WHERE p.event_id=?)":'people';
+ $where=$report?'(p.registered OR p.checked_in IS NOT NULL)':($present?'p.checked_in IS NOT NULL':'p.eligible AND p.registered');
+ if(!$report)$where='p.event_id=? AND '.$where;
+ $accountOrder='(a.test_only=e.test_only) DESC NULLS LAST,(a.email=a.identity_email) DESC NULLS LAST';
+ $preference=$report?'p.registered DESC,p.eligible DESC,p.cancelled_at DESC NULLS LAST,'.$accountOrder:
+  ($present?'p.eligible DESC,p.checked_in DESC,(p.portal_account_id IS NOT NULL) DESC':$accountOrder);
+ $status=$report?",CASE WHEN p.registered THEN 'Iscrizione' ELSE 'Desk' END AS origin,
+  CASE WHEN p.registered AND NOT p.eligible THEN 'Cancellato' WHEN p.arrival IS NOT NULL THEN 'Presente'
+  ELSE 'Assente' END AS status,p.arrival,CASE WHEN p.registered AND NOT p.eligible THEN p.cancelled_at END AS cancellation":'';
+ return "SELECT * FROM (
+  SELECT DISTINCT ON ($identity) p.first_name,p.last_name,coalesce(a.identity_email,lower(btrim(p.email))) AS email,
+   p.company,p.job,coalesce(a.linkedin,legacy.linkedin,'') AS linkedin,e.title AS event_name,p.id,p.registration_kind,
+   p.meal_request,p.registration_notes,p.registration_answers$status
+  FROM $people p JOIN events e ON e.id=p.event_id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
+  LEFT JOIN LATERAL (
+   SELECT linkedin FROM portal_accounts
+   WHERE a.id IS NULL AND identity_email=lower(btrim(p.email)) AND test_only=e.test_only ORDER BY id LIMIT 1
+  ) legacy ON true
+  WHERE $where
+  ORDER BY $identity,$preference,p.id
+ ) roster ORDER BY lower(last_name),lower(first_name),id";
+}
+
+function exportAdminRoster(array $event,bool $present=false,bool $report=false): never {
+ $id=(int)$event['id'];
+ $custom=$present?[]:array_filter(registrationFields($event),'is_array');
+ $fields='first_name,last_name,email,company,job,linkedin,event_name,registration_kind';
+ $columns=['Nome','Cognome','Email','Azienda','Ruolo','URL LinkedIn','Nome evento','Categoria'];
+ if($report){
+  $fields.=',origin,status,arrival,cancellation';
+  array_push($columns,'Origine','Stato','Data e ora check-in','Data e ora annullamento');
+ }
+ if(!$present){
+  $fields.=',meal_request,registration_notes,registration_answers';
+  array_push($columns,'Preferenza pranzo','Note e richieste particolari');
+  foreach($custom as $key=>$item)$columns[]='Domanda '.substr($key,6).' - '.$item['label'];
+ }
+ $data=query('SELECT '.$fields.' FROM ('.adminRosterSql($present,$report).') exported
+  ORDER BY lower(last_name),lower(first_name),id',[$id]);
+ audit($report?'export report completo evento':($present?'export presenze':'export iscritti'),$id);
+ $exportRows=(function()use($data,$custom,$present,$report){
+  foreach($data as $row){
+   $row['registration_kind']=EVENT_REGISTRATION_KINDS[$row['registration_kind']];
+   if($report)foreach(['arrival','cancellation'] as $date)
+    $row[$date]=$row[$date]===null?'':formatEventTime($row[$date]);
+   if(!$present){
+    $answers=json_decode($row['registration_answers'],true,8,JSON_THROW_ON_ERROR);
+    unset($row['registration_answers']);
+    foreach($custom as $key=>$item)$row[$key]=$answers[$key]??'';
+   }
+   yield $row;
+  }
+ })();
+ csv($report?'report-completo-evento.csv':(($present?'presenti':'iscritti').'.csv'),$columns,$exportRows);
+}
+
 function adminEventRoster(int $id,bool $present,bool $export): void {
  $event=adminScopedEvent($id);
+ if($export)exportAdminRoster($event,$present);
  $overview=adminEventOverview($id)[0]??error(404,'Evento non disponibile.');
  $custom=array_filter(registrationFields($event),'is_array');
  $params=['e'=>$id];
@@ -34,48 +94,7 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
  $total=(int)$overview[$present?'arrivals':'registrations'];
  $pages=max(1,(int)ceil($total/50));
  $page=min(id('pagina')?:1,$pages);
- $identity=eventPersonKey();
- $where=$present?'p.checked_in IS NOT NULL':'p.eligible AND p.registered';
- $preference=$present?'p.eligible DESC,p.checked_in DESC,(p.portal_account_id IS NOT NULL) DESC':
-  '(a.test_only=e.test_only) DESC NULLS LAST,(a.email=a.identity_email) DESC NULLS LAST';
- $sql="SELECT * FROM (
-  SELECT DISTINCT ON ($identity) p.first_name,p.last_name,coalesce(a.identity_email,lower(btrim(p.email))) AS email,
-   p.company,p.job,coalesce(a.linkedin,legacy.linkedin,'') AS linkedin,e.title AS event_name,p.id,p.registration_kind,
-   p.meal_request,p.registration_notes,p.registration_answers
-  FROM people p JOIN events e ON e.id=p.event_id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
-  LEFT JOIN LATERAL (
-   SELECT linkedin FROM portal_accounts
-   WHERE a.id IS NULL AND identity_email=lower(btrim(p.email)) AND test_only=e.test_only ORDER BY id LIMIT 1
-  ) legacy ON true
-  WHERE p.event_id=? AND $where
-  ORDER BY $identity,$preference,p.id
- ) roster ORDER BY lower(last_name),lower(first_name),id";
- if($export){
-  audit($present?'export presenze':'export iscritti',$id);
-  $fields='first_name,last_name,email,company,job,linkedin,event_name,registration_kind';
-  $columns=['Nome','Cognome','Email','Azienda','Ruolo','URL LinkedIn','Nome evento','Categoria'];
-  if(!$present){
-   $fields.=',meal_request,registration_notes,registration_answers';
-   $columns[]='Preferenza pranzo';
-   $columns[]='Note e richieste particolari';
-   foreach($custom as $key=>$item)$columns[]='Domanda '.substr($key,6).' - '.$item['label'];
-  }
-  $data=query('SELECT '.$fields.' FROM ('.$sql.') exported
-   ORDER BY lower(last_name),lower(first_name),id',[$id]);
-  $exportRows=(function()use($data,$custom,$present){
-   foreach($data as $row){
-    $row['registration_kind']=EVENT_REGISTRATION_KINDS[$row['registration_kind']];
-    if(!$present){
-     $answers=json_decode($row['registration_answers'],true,8,JSON_THROW_ON_ERROR);
-     unset($row['registration_answers']);
-     foreach($custom as $key=>$item)$row[$key]=$answers[$key]??'';
-    }
-    yield $row;
-   }
-  })();
-  csv(($present?'presenti':'iscritti').'.csv',$columns,$exportRows);
- }
- $people=rows($sql.' LIMIT 50 OFFSET ?',[$id,($page-1)*50]);
+ $people=rows(adminRosterSql($present).' LIMIT 50 OFFSET ?',[$id,($page-1)*50]);
  $delivery=[];
  if(!$present&&$people){
   ensureMailQueue();
