@@ -47,7 +47,7 @@ function participantCancel(int $eventId,array $account,bool $isPost): void {
    if(!is_string($token)||!hash_equals(participantCancellationToken($eventId,$account,$bookings),$token))return 'stale';
    $ids=array_column($bookings,'id');
    $marks=implode(',',array_fill(0,count($ids),'?'));
-   query("UPDATE people SET eligible=false,sharing=false,cancelled_at=clock_timestamp()
+   query("UPDATE people SET eligible=false,sharing=false,registration_answers='{}',cancelled_at=clock_timestamp()
     WHERE event_id=? AND id IN ($marks)",[$eventId,...$ids]);
    queueCancellationNotices($current,$account);
    promoteWaitlist($current);

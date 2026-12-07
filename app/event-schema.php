@@ -170,5 +170,15 @@ SQL);
    query('ALTER TABLE events ADD COLUMN IF NOT EXISTS reminder_body text NOT NULL DEFAULT \'\'');
   });
  }
+ $offerCheck="SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='events'::regclass AND attname='waitlist_offer_hours' AND NOT attisdropped";
+ if(!one($offerCheck)){
+  atomic(function()use($offerCheck){
+   query("SET LOCAL lock_timeout='4s'");
+   query('SELECT pg_advisory_xact_lock(68170433)');
+   if(one($offerCheck))return;
+   query('ALTER TABLE events ADD COLUMN waitlist_offer_hours smallint NOT NULL DEFAULT 24 CHECK(waitlist_offer_hours BETWEEN 1 AND 168)');
+   query('ALTER TABLE event_waitlist ADD COLUMN manual_offer boolean NOT NULL DEFAULT false, ADD COLUMN priority bigint NOT NULL DEFAULT 0');
+  });
+ }
  $ready=true;
 }

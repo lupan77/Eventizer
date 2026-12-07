@@ -16,6 +16,34 @@ function eventFilled(int $id,int $exceptPerson=0): int {
   AND ((eligible AND registered) OR checked_in IS NOT NULL) AND id<>?',[$id,$exceptPerson])['total'];
 }
 
+function queueEventAdminAlert(array $event,string $subject,string $message): void {
+ if(mailMode(participantMailSettings())!=='graph')return;
+ foreach(rows('SELECT DISTINCT identity_email AS email FROM users WHERE admin AND active AND NOT test_only') as $admin)
+  enqueuePortalMail('live','admin-alert',$admin['email'],$subject.' | '.$event['title'],
+   $message."\n\nEvento: ".$event['title'],time()+86400);
+}
+
+function waitlistOfferExpiry(array $event): int {
+ return min(strtotime($event['start_at']),strtotime($event['registrations_close_at']??$event['end_at']),
+  time()+3600*(int)$event['waitlist_offer_hours']);
+}
+
+function waitlistCanNotify(array $account): bool {
+ return !flag($account['email_unverified'])&&mailMode(participantMailSettings())==='graph';
+}
+
+// Call while holding the event row lock.
+function reserveWaitlistOffer(array $event,array $candidate,int $expires,bool $manual): bool {
+ $account=(int)$candidate['account_id'];
+ $offer=one('UPDATE event_waitlist SET offer_until=to_timestamp(?),manual_offer=?,notified_at=NULL
+  WHERE event_id=? AND account_id=? RETURNING offer_until',
+  [$expires,(int)$manual,$event['id'],$account]);
+ if(!$offer)throw new DomainException('La persona non è più in lista d’attesa.');
+ if(!waitlistCanNotify($candidate))return false;
+ queueWaitlistOffer($event,$account,$candidate['email'],$offer['offer_until']);
+ return true;
+}
+
 function waitlistEntry(int $eventId,int $accountId): ?array {
  return one('SELECT *,offer_until>clock_timestamp() AND NOT expired AS offered
   FROM event_waitlist WHERE event_id=? AND account_id=?',[$eventId,$accountId]);
@@ -33,23 +61,18 @@ function promoteWaitlist(array $event): void {
  query('UPDATE event_waitlist SET expired=true WHERE event_id=? AND NOT expired AND offer_until<=clock_timestamp()',[$id]);
  $free=(int)$event['capacity']-eventFilled($id)-waitlistHolds($id);
  if($free<=0)return;
- $candidates=rows('SELECT w.account_id,a.email FROM event_waitlist w JOIN portal_accounts a ON a.id=w.account_id
+ $candidates=rows('SELECT w.account_id,a.email,a.email_unverified FROM event_waitlist w JOIN portal_accounts a ON a.id=w.account_id
   WHERE w.event_id=? AND NOT w.expired AND w.offer_until IS NULL AND a.test_only=?
-  ORDER BY w.joined_at,w.account_id LIMIT '.min($free,25),[$id,(int)flag($event['test_only'])]);
- $expires=min(strtotime($event['start_at']),strtotime($event['registrations_close_at']??$event['end_at']),time()+86400);
+  ORDER BY w.priority,w.joined_at,w.account_id LIMIT '.min($free,25),[$id,(int)flag($event['test_only'])]);
+ $expires=waitlistOfferExpiry($event);
  if($expires<=time())return;
- foreach($candidates as $candidate){
-  $account=(int)$candidate['account_id'];
-  $offer=one('UPDATE event_waitlist SET offer_until=to_timestamp(?) WHERE event_id=? AND account_id=? RETURNING offer_until',
-   [$expires,$id,$account]);
-  queueWaitlistOffer($event,$account,$candidate['email'],$offer['offer_until']);
- }
+ foreach($candidates as $candidate)reserveWaitlistOffer($event,$candidate,$expires,false);
 }
 
 function queueWaitlistOffer(array $event,int $account,string $email,string $until): void {
  $id=(int)$event['id'];
  $expires=strtotime($until);
- $message="Si è liberato un posto per ".$event['title'].".\n\nConferma l’iscrizione entro il ".formatEventTime($until).
+ $message="Hai un posto riservato per ".$event['title'].".\n\nConferma l’iscrizione entro il ".formatEventTime($until).
   " accedendo a Eventizer.";
  if(flag($event['test_only']))throw new DomainException('Le notifiche non sono disponibili per gli eventi storici.');
  enqueuePortalMail('live','waitlist',$email,'Posto disponibile | '.$event['title'],$message,$expires,
@@ -74,11 +97,15 @@ function changeWaitlist(int $eventId,array $account,bool $join): void {
    throw new DomainException('La lista d’attesa è chiusa.');
   if(eventAccountBooking($eventId,$account))return;
   if($join){
-   query('INSERT INTO event_waitlist(event_id,account_id) VALUES(?,?)
-    ON CONFLICT(event_id,account_id) DO UPDATE SET joined_at=clock_timestamp(),expired=false,offer_until=NULL
-    WHERE event_waitlist.expired OR event_waitlist.offer_until<=clock_timestamp()',[$eventId,$account['id']]);
+   $joined=query('INSERT INTO event_waitlist(event_id,account_id,priority)
+    VALUES(?,?,(SELECT coalesce(max(priority)+1,0) FROM event_waitlist WHERE event_id=? AND NOT expired AND offer_until IS NULL))
+    ON CONFLICT(event_id,account_id) DO UPDATE SET joined_at=clock_timestamp(),expired=false,offer_until=NULL,
+     manual_offer=false,priority=excluded.priority,notified_at=NULL
+    WHERE event_waitlist.expired OR event_waitlist.offer_until<=clock_timestamp()',[$eventId,$account['id'],$eventId])->rowCount();
   }else query('DELETE FROM event_waitlist WHERE event_id=? AND account_id=?',[$eventId,$account['id']]);
   promoteWaitlist($event);
+  if($join&&$joined&&!flag(waitlistEntry($eventId,(int)$account['id'])['offered']))
+   queueEventAdminAlert($event,'Nuova persona in lista d’attesa','Una persona è entrata in lista d’attesa. Apri Gestisci lista d’attesa per consultarla.');
  });
 }
 
@@ -86,7 +113,7 @@ function waitlistMayBook(array $event,array $account,?array $person): bool {
  $id=(int)$event['id'];
  if(waitlistOpen($event)){
   $myOffer=waitlistEntry($id,(int)$account['id']);
-  if($myOffer&&flag($myOffer['offered']))return eventFilled($id,(int)($person['id']??0))<(int)$event['capacity'];
+  if($myOffer&&flag($myOffer['offered']))return true;
   $waiting=one('SELECT 1 FROM event_waitlist WHERE event_id=? AND NOT expired
    AND (offer_until IS NULL OR offer_until<=clock_timestamp()) LIMIT 1',[$id]);
   if($waiting)return false;
@@ -104,16 +131,21 @@ function waitlistPageSection(array $event,array $account,bool $canBook): string 
    post('participant-enrol',$params).'<button class=secondary name=action value=leave-waitlist>Rinuncia al posto</button></form>';
  }
  if($canBook)return '';
+ $notice=waitlistCanNotify($account)?'Se ti viene riservato un posto, il portale accoderà un avviso email. Controlla lo stato anche in I miei eventi.':
+  'Non riceverai un avviso email. Controlla la lista d’attesa in I miei eventi.';
  if($entry&&!flag($entry['expired'])&&$entry['offer_until']===null){
-  return '<p class=notice>Sei in lista d’attesa. Se si libera un posto, riceverai un’email.</p>'.
+  return '<p class=notice>Sei in lista d’attesa. '.h($notice).'</p>'.
    post('participant-enrol',$params).'<button class=secondary name=action value=leave-waitlist>Esci dalla lista d’attesa</button></form>';
  }
- return '<p class=notice>'.($entry?'La tua offerta è scaduta. Puoi rimetterti in lista.':'I posti sono esauriti. Iscriviti alla lista d’attesa per essere avvisato.').'</p>'.
+ return '<p class=notice>'.($entry?'La tua offerta è scaduta. Puoi rimetterti in lista.':'I posti sono esauriti. Puoi entrare in lista d’attesa.').' '.h($notice).'</p>'.
   post('participant-enrol',$params).'<button name=action value=join-waitlist>Entra in lista d’attesa</button></form>';
 }
 
 function eventWaitlistSummary(string $address): string {
- $items=rows('SELECT e.id,e.slug,e.title,w.offer_until,w.expired,w.offer_until>clock_timestamp() AS offered
+ $items=rows('SELECT e.id,e.slug,e.title,w.offer_until,w.expired,
+  NOT w.expired AND w.offer_until>clock_timestamp() AS offered,
+  coalesce(e.registrations_close_at,e.end_at)<=clock_timestamp() AS closed,
+  e.registrations_open_at>clock_timestamp() AS scheduled
   FROM event_waitlist w JOIN portal_accounts a ON a.id=w.account_id JOIN events e ON e.id=w.event_id
   WHERE a.identity_email=? AND NOT a.test_only AND NOT e.test_only
   AND e.waitlist_enabled AND e.published AND NOT e.archived AND e.start_at>clock_timestamp()
@@ -122,10 +154,16 @@ function eventWaitlistSummary(string $address): string {
  $html='<section class="surface event-waitlist"><h2>Lista d’attesa</h2><ul class=list>';
  foreach($items as $item){
   routeEvent($item);
-  $status=flag($item['offered'])?'Conferma entro '.formatEventTime($item['offer_until']):
-   (($item['offer_until']!==null||flag($item['expired']))?'Offerta scaduta':'In attesa');
+  $open=!flag($item['closed'])&&!flag($item['scheduled']);
+  $status=match(true){
+   flag($item['closed'])=>'Iscrizioni chiuse',
+   flag($item['scheduled'])=>'Iscrizioni non ancora aperte',
+   flag($item['offered'])=>'Conferma entro '.formatEventTime($item['offer_until']),
+   $item['offer_until']!==null||flag($item['expired'])=>'Offerta scaduta',
+   default=>'In attesa',
+  };
   $html.='<li><div><strong>'.h($item['title']).'</strong><small>'.h($status).'</small></div>'.
-   a('participant-enrol','Gestisci',['e'=>$item['id']],'button secondary').'</li>';
+   a($open?'participant-enrol':'event',$open?'Gestisci':'Vedi evento',['e'=>$item['id']],'button secondary').'</li>';
  }
  return $html.'</ul></section>';
 }

@@ -128,6 +128,8 @@ function eventEditor(int $id,bool $saving): void {
    check('Abilita Desk','desk_open',flag($event['desk_open']??false)).
    check('Abilita Area Sponsor','sponsors_open',flag($event['sponsors_open']??false)).
    check('Abilita lista d’attesa alla capienza massima','waitlist_enabled',flag($event['waitlist_enabled']??false)).
+   in('Ore per confermare un posto riservato','waitlist_offer_hours',(string)($event['waitlist_offer_hours']??24),'number',true,'min=1 max=168').
+   '<p class=muted>Per le nuove offerte, la scadenza non supera la chiusura delle iscrizioni o l’inizio dell’evento.</p>'.
    in('Promemoria automatico, giorni prima dell’evento (facoltativo)','reminder_days',(string)($event['reminder_days']??''),'number',false,'min=1 max=30').
    '<p class=muted>Se non scrivi un messaggio, viene usato il testo standard. Data, sede, link utili e biglietto QR restano automatici.</p>'.
    emailEditor('reminder_body','Testo del promemoria automatico (facoltativo)',$event['reminder_body']??'').
@@ -186,6 +188,9 @@ function saveEventEditor(int $id): never {
  $daysValue=field('reminder_days',8);
  $days=$daysValue===''?null:filter_var($daysValue,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>30]]);
  if($days===false)throw new DomainException('Imposta il promemoria da 1 a 30 giorni prima.');
+ $offerHours=isset($_POST['waitlist_offer_hours'])?filter_var(field('waitlist_offer_hours',8),FILTER_VALIDATE_INT,
+  ['options'=>['min_range'=>1,'max_range'=>168]]):null;
+ if($offerHours===false)throw new DomainException('Imposta da 1 a 168 ore per confermare un posto riservato.');
  $reminderBody=null;
  if(array_key_exists('reminder_body',$_POST)){
   $rawReminder=field('reminder_body',80000);
@@ -229,7 +234,8 @@ function saveEventEditor(int $id): never {
   if($removeSocial)throw new DomainException('Scegli se sostituire o rimuovere l’immagine social.');
  }
  if($remove&&$contents!==null)throw new DomainException('Scegli se sostituire o rimuovere l’immagine.');
- $id=atomic(function()use($id,$params,$contents,$remove,$socialImage,$removeSocial,$socialAlt,$days,$window,$reminderBody){
+ ensureMailQueue();
+ $id=atomic(function()use($id,$params,$contents,$remove,$socialImage,$removeSocial,$socialAlt,$days,$window,$reminderBody,$offerHours){
   query('SELECT pg_advisory_xact_lock(68170434)');
   if(one('SELECT 1 FROM events WHERE slug=? AND id<>? UNION ALL
     SELECT 1 FROM event_slugs_history WHERE slug=? AND event_id<>? LIMIT 1',[$params['slug'],$id,$params['slug'],$id]))
@@ -267,15 +273,25 @@ function saveEventEditor(int $id): never {
   if(field('event_operations',1)==='1'){
    $enabled=isset($_POST['waitlist_enabled']);
    $reserved=waitlistHolds($id);
-   if($enabled&&$params['published']&&$reserved&&$params['capacity']<eventFilled($id)+$reserved)
+   if($enabled&&$params['published']&&$reserved&&$params['capacity']<(int)($before['capacity']??0)&&
+    $params['capacity']<eventFilled($id)+$reserved)
     throw new DomainException('La nuova capienza deve includere i posti già riservati in lista d’attesa.');
-   query('UPDATE events SET waitlist_enabled=?,reminder_days=?,feedback_enabled=?,reminder_body=coalesce(?,reminder_body) WHERE id=?',
-    [(int)$enabled,$days,(int)isset($_POST['feedback_enabled']),$reminderBody,$id]);
+   query('UPDATE events SET waitlist_enabled=?,reminder_days=?,feedback_enabled=?,reminder_body=coalesce(?,reminder_body),
+    waitlist_offer_hours=coalesce(?,waitlist_offer_hours) WHERE id=?',
+    [(int)$enabled,$days,(int)isset($_POST['feedback_enabled']),$reminderBody,$offerHours,$id]);
    if(!$enabled||!$params['published'])query('UPDATE event_waitlist SET expired=true
     WHERE event_id=? AND offer_until IS NOT NULL AND NOT expired',[$id]);
   }
-  if($close)query('UPDATE event_waitlist SET offer_until=CAST(? AS timestamptz)
-   WHERE event_id=? AND NOT expired AND offer_until>CAST(? AS timestamptz)',[$close,$id,$close]);
+  $deadline=min(strtotime($params['start_at']),strtotime($close??$params['end_at']));
+  $shortened=rows('UPDATE event_waitlist w SET offer_until=to_timestamp(?),notified_at=NULL
+   FROM portal_accounts a WHERE w.account_id=a.id AND w.event_id=? AND NOT w.expired
+   AND w.offer_until>to_timestamp(?) RETURNING w.account_id,w.offer_until,a.email,a.email_unverified',
+   [$deadline,$id,$deadline]);
+  if($shortened&&$deadline>time()){
+   $event=one('SELECT * FROM events WHERE id=?',[$id]);
+   if(waitlistOpen($event))foreach($shortened as $offer)
+    if(waitlistCanNotify($offer))queueWaitlistOffer($event,(int)$offer['account_id'],$offer['email'],$offer['offer_until']);
+  }
   if($contents!==null||$remove)storeEventCover($id,$contents);
   if(array_key_exists('social_alt',$_POST)||$socialImage!==null||$removeSocial)saveEventSocialImage($id,$socialImage,$removeSocial,$socialAlt);
   audit('evento salvato',$id);
@@ -354,6 +370,8 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
    promoteWaitlist($event);
    if(($selfService||waitlistOpen($event))&&!waitlistMayBook($event,$account,$person))return false;
   }
+  $inviteOverCapacity=!$active&&$kind!=='participant'&&
+   eventFilled($id,(int)($person['id']??0))+(waitlistOpen($event)?waitlistHolds($id,(int)$account['id']):0)>=(int)$event['capacity'];
   [$first,$last,$company,$job]=[$details['first_name'],$details['last_name'],$details['company'],$details['job']];
   if($person&&$person['cancelled_at']!==null){
    query('UPDATE people SET eligible=true,registered=true,cancelled_at=NULL,portal_account_id=?,first_name=?,
@@ -390,6 +408,8 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
    queueRegistrationNotice($event,$account,$booking['badge']);
   }
   query('DELETE FROM event_waitlist WHERE event_id=? AND account_id=?',[$id,$account['id']]);
+  if($inviteOverCapacity)queueEventAdminAlert($event,'Iscrizione su invito oltre capienza',
+   'Una persona si è iscritta oltre capienza tramite il link '.EVENT_REGISTRATION_KINDS[$kind].'.');
   audit('account iscritto a un evento',$id);
   return true;
  });

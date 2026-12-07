@@ -13,6 +13,7 @@ function deskScan(array $event,bool $isPost): void {
    $notice='<p class=alert role=alert>Codice QR Eventizer non valido.</p>';
   }elseif(($_POST['confirm']??null)==='1'){
    [$person,$recorded]=atomic(function()use($id,$code){
+    lockOpenDesk($id);
     $person=deskScannedPerson($id,$code,true);
     if(!$person||$person['checked_in']!==null)return [$person,false];
     $person['checked_in']=one('UPDATE people SET checked_in=clock_timestamp() WHERE id=? RETURNING checked_in',[$person['id']])['checked_in'];

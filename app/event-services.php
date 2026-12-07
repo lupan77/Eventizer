@@ -87,12 +87,50 @@ function adminWaitlist(int $eventId,bool $saving): void {
   ensureMailQueue();
   $account=id('account');
   $action=field('action');
-  if(!$account||!in_array($action,['release','resend'],true))error(405,'Operazione non disponibile.');
+  if($action!=='reserve'&&(!$account||!in_array($action,['release','resend','up','down'],true)))
+   error(405,'Operazione non disponibile.');
   $message=atomic(function()use($eventId,$account,$action){
    $current=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$eventId]);
    if(!$current||flag($current['archived'])||flag($current['test_only']))
     throw new DomainException('Evento non disponibile.');
-   $entry=one("SELECT w.*,a.email,w.offer_until>clock_timestamp() AND NOT w.expired AS offered,
+   if($action==='reserve'){
+    if(!waitlistOpen($current)||($expires=waitlistOfferExpiry($current))<=time())
+     throw new DomainException('La lista d’attesa è chiusa.');
+    $selected=$_POST['accounts']??null;
+    if(!is_array($selected)||!$selected||count($selected)>50)
+     throw new DomainException('Seleziona da 1 a 50 persone in lista.');
+    foreach($selected as $candidate)
+     if(!is_string($candidate)||!filter_var($candidate,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]))
+      throw new DomainException('Selezione non valida.');
+    $selected=array_values(array_unique(array_map('intval',$selected)));
+    $marks=implode(',',array_fill(0,count($selected),'?'));
+    $candidates=rows('SELECT w.account_id,a.email,a.email_unverified FROM event_waitlist w
+     JOIN portal_accounts a ON a.id=w.account_id WHERE w.event_id=? AND NOT w.expired AND w.offer_until IS NULL
+     AND NOT a.test_only AND w.account_id IN ('.$marks.') ORDER BY w.priority,w.joined_at,w.account_id',[$eventId,...$selected]);
+    if(count($candidates)!==count($selected))throw new DomainException('La lista è cambiata. Ricarica la pagina e ripeti la selezione.');
+    $notices=0;
+    foreach($candidates as $candidate)$notices+=(int)reserveWaitlistOffer($current,$candidate,$expires,true);
+    audit('posti riservati manualmente in lista d’attesa',$eventId);
+    return 'Posti riservati: '.count($candidates).'. Avvisi email accodati: '.$notices.'.'.
+     ($notices<count($candidates)?' Le altre offerte sono visibili in I miei eventi.':'');
+   }
+   if(in_array($action,['up','down'],true)){
+    if(!waitlistOpen($current))throw new DomainException('La lista d’attesa è chiusa.');
+    $pending=array_map('intval',array_column(rows('SELECT account_id FROM event_waitlist
+     WHERE event_id=? AND NOT expired AND offer_until IS NULL ORDER BY priority,joined_at,account_id',[$eventId]),'account_id'));
+    $index=array_search($account,$pending,true);
+    if($index===false)throw new DomainException('La persona non è più in attesa.');
+    $neighbor=$index+($action==='up'?-1:1);
+    if(!isset($pending[$neighbor]))return 'La persona è già all’estremità della lista.';
+    [$pending[$index],$pending[$neighbor]]=[$pending[$neighbor],$pending[$index]];
+    query('UPDATE event_waitlist w SET priority=r.position
+     FROM jsonb_array_elements_text(CAST(? AS jsonb)) WITH ORDINALITY AS r(account,position)
+     WHERE w.event_id=? AND w.account_id=CAST(r.account AS bigint) AND w.priority<>r.position',
+     [json_encode($pending,JSON_THROW_ON_ERROR),$eventId]);
+    audit('ordine lista d’attesa aggiornato',$eventId);
+    return 'Ordine aggiornato.';
+   }
+   $entry=one("SELECT w.*,a.email,a.email_unverified,w.offer_until>clock_timestamp() AND NOT w.expired AS offered,
     w.notified_at>clock_timestamp()-interval '1 minute' AS recently_notified FROM event_waitlist w
     JOIN portal_accounts a ON a.id=w.account_id
     WHERE w.event_id=? AND w.account_id=? AND a.test_only=? FOR UPDATE OF w",
@@ -106,6 +144,7 @@ function adminWaitlist(int $eventId,bool $saving): void {
     return 'Posto liberato.';
    }
    if(!waitlistOpen($current))throw new DomainException('La lista d’attesa è chiusa.');
+   if(!waitlistCanNotify($entry))throw new DomainException('Avviso email non disponibile. Il posto riservato è visibile in I miei eventi.');
    if(flag($entry['recently_notified']))return 'Avviso già richiesto. Riprova tra un minuto.';
    queueWaitlistOffer($current,$account,$entry['email'],$entry['offer_until']);
    audit('avviso lista d’attesa reinviato',$eventId);
@@ -118,23 +157,34 @@ function adminWaitlist(int $eventId,bool $saving): void {
  $count=(int)one('SELECT count(*) AS total FROM event_waitlist WHERE event_id=?',[$eventId])['total'];
  $pages=max(1,(int)ceil($count/50));
  $page=min($page,$pages);
- $items=rows('SELECT w.*,a.first_name,a.last_name,a.email,w.offer_until>clock_timestamp() AND NOT w.expired AS offered
+ $items=rows('SELECT w.*,a.first_name,a.last_name,a.email,a.email_unverified,w.offer_until>clock_timestamp() AND NOT w.expired AS offered
   FROM event_waitlist w JOIN portal_accounts a ON a.id=w.account_id
-  WHERE event_id=? ORDER BY w.expired,w.joined_at,w.account_id LIMIT 50 OFFSET ?',[$eventId,($page-1)*50]);
+  WHERE event_id=? ORDER BY w.expired,w.offer_until IS NOT NULL,w.priority,w.joined_at,w.account_id LIMIT 50 OFFSET ?',[$eventId,($page-1)*50]);
+ $open=waitlistOpen($event);
  $html=heading('Lista d’attesa',$event['title']).'<div class=toolbar>'.a('admin-event','Torna all’evento',['e'=>$eventId]).
   '</div><section class=surface>';
  if(!$items)$html.='<p>Nessun nominativo in lista.</p>';
  else {
+  if($open)$html.='<form id=waitlist-reserve method=post action="'.h(url('admin-event-waitlist',['e'=>$eventId,'pagina'=>$page])).'">'.csrf().
+   '<p>Seleziona le persone da sbloccare. Il posto viene riservato anche oltre capienza e deve essere confermato entro la scadenza.</p>'.
+   '<button name=action value=reserve>Riserva posti selezionati</button></form>';
   $html.='<ul class=list>';
   foreach($items as $item){
    $offered=flag($item['offered']);
-   $state=$offered?'Riservato fino al '.formatEventTime($item['offer_until']):
+   $pending=!flag($item['expired'])&&$item['offer_until']===null;
+   $state=$offered?(flag($item['manual_offer'])?'Riserva manuale fino al ':'Riservato fino al ').formatEventTime($item['offer_until']):
     (flag($item['expired'])||$item['offer_until']!==null?'Offerta scaduta o ritirata':'In lista d’attesa');
    $html.='<li><div><strong>'.h(trim($item['first_name'].' '.$item['last_name'])?:$item['email']).'</strong><small>'.
     h($item['email'].' · '.$state).'</small></div>';
+   $params=['e'=>$eventId,'pagina'=>$page,'account'=>$item['account_id']];
+   if($open&&$pending){
+    $html.='<div class=row><label class=toggle><input type=checkbox form=waitlist-reserve name="accounts[]" value="'.h($item['account_id']).'"> Seleziona</label>'.
+     post('admin-event-waitlist',$params).
+     '<div class=row><button class=secondary name=action value=up>Sposta su</button>'.
+     '<button class=secondary name=action value=down>Sposta giù</button></div></form></div>';
+   }
    if($offered&&!flag($event['archived'])){
-    $params=['e'=>$eventId,'pagina'=>$page,'account'=>$item['account_id']];
-    $html.='<div class=row>'.($offered&&waitlistOpen($event)?post('admin-event-waitlist',$params).
+    $html.='<div class=row>'.($open&&waitlistCanNotify($item)?post('admin-event-waitlist',$params).
      '<button class=secondary name=action value=resend>Reinvia avviso</button></form>':'').
      '<details><summary>Libera posto</summary>'.post('admin-event-waitlist',$params).
      '<label class=toggle><input type=checkbox name=confirm value=1 required>Confermo di liberare il posto</label>'.

@@ -171,11 +171,11 @@ Nella pagina evento, **Condividi** apre i pulsanti per LinkedIn, WhatsApp e Tele
 
 ### Capienza, lista d’attesa e promemoria
 
-Nella scheda dell’evento puoi attivare la **Lista d’attesa**. Se l’evento è pieno, chi ha un account può mettersi in lista. Quando si libera un posto, il primo in lista lo può confermare entro 24 ore o prima dell’inizio dell’evento, se l’evento inizia prima. Rinunce e scadenze fanno avanzare la lista. L’iscritto può controllare lo stato da **I miei eventi**.
+Nella scheda dell’evento puoi attivare la **Lista d’attesa** e impostare la durata delle nuove offerte da 1 a 168 ore (24 di default). Quando si libera un posto, il primo in lista può confermarlo entro la scadenza indicata, comunque prima della chiusura delle iscrizioni e dell’inizio dell’evento. Rinunce e scadenze liberano il posto. Il partecipante vede stato e scadenza in **I miei eventi**; con Exchange Online viene accodata un’email se il suo indirizzo è verificato. Con invio disattivato, nessuna email viene accodata.
 
 Per attivare il **Promemoria automatico**, indica da 1 a 30 giorni di anticipo. In **Testo del promemoria automatico** puoi scrivere il messaggio dell’evento con grassetto, corsivo, sottolineatura, dimensione del testo, titoli, elenchi e link HTTPS. Se lasci il testo vuoto, viene usato il messaggio standard. Data, ora, sede, link alla mappa quando disponibile, link per annullare e QR del biglietto sono sempre aggiunti dal portale. Per inviare promemoria e offerte, mantieni attivo il worker email ogni minuto. I link usano l’indirizzo pubblico impostato in **Comunicazioni → Impostazioni** oppure `https://eventizer.it`. Se il portale è pubblicato in una sottocartella, includi il prefisso (per esempio `/web`) nell’indirizzo configurato.
 
-In **Gestisci lista d’attesa** l’admin vede le richieste, le offerte attive e le relative scadenze. Può reinviare l’avviso con la stessa scadenza oppure liberare il posto con conferma e passare alla persona successiva.
+In **Gestisci lista d’attesa**, usa **Sposta su** o **Sposta giù** per cambiare l’ordine, oppure seleziona una o più persone e premi **Riserva posti selezionati** per offrire posti anche oltre capienza. La riserva non è un’iscrizione: il partecipante deve confermare e può rispondere alle domande attive. L’admin può reinviare un avviso disponibile senza modificare la scadenza o liberare il posto con conferma. Con Exchange Online, gli admin attivi ricevono un avviso quando una persona entra in lista e quando un’iscrizione con link Sponsor, Speaker o Staff supera la capienza. I link riservati non passano dalla lista.
 
 ### Agenda Sessionize
 
@@ -201,7 +201,9 @@ Ogni nuova iscrizione genera un biglietto con QR personale. Il QR è sempre disp
 
 In **Accoglienza** scegli **Apri fotocamera** oppure seleziona il campo **Codice biglietto** e usa il lettore 2D. La ricerca dei partecipanti si può combinare con **Categoria** e **Stato**: check-in da fare, badge da ritirare o badge consegnato. I filtri funzionano anche senza digitare un nome. I contatori di iscrizioni, presenze e badge si aggiornano ogni 15 secondi mentre la pagina è visibile. Le etichette singole, i lotti e le ristampe riportano il nome dell’evento e la categoria di iscrizione sopra il QR: **Attendee**, **Speaker**, **Sponsor** o **Staff**. Gli arrivi registrati direttamente al desk riportano **Attendee**. La scansione apre la scheda, poi **Registra check-in** conferma la presenza. Se la presenza è già registrata, la scheda lo segnala e consente di aprire l’etichetta.
 
-Nel dettaglio dell’iscrizione, scegli **Annulla iscrizione**, spunta la conferma e premi **Conferma annullamento**. L’iscrizione scompare da **I miei eventi** e il biglietto viene invalidato. Il posto torna disponibile se il partecipante non ha già fatto il check-in. Se le iscrizioni sono ancora aperte, il partecipante può iscriversi di nuovo e riceve un nuovo QR.
+Per accogliere chi non è già iscritto usa **Nuovo arrivo**. Il Desk non applica la lista d’attesa né il limite delle iscrizioni. Se il nuovo check-in supera la capienza, mostra il numero di persone già presenti e richiede una conferma esplicita prima di registrare l’arrivo.
+
+Nel dettaglio dell’iscrizione, scegli **Annulla iscrizione**, spunta la conferma e premi **Conferma annullamento**. L’iscrizione scompare da **I miei eventi**, il biglietto viene invalidato e le risposte personalizzate vengono eliminate. Il posto torna disponibile se il partecipante non ha già fatto il check-in. Se le iscrizioni sono ancora aperte, il partecipante può iscriversi di nuovo, compilare le domande attive e ricevere un nuovo QR.
 
 Eventizer accoda notifiche operative per i destinatari idonei. Con il servizio su **Disattivata** non vengono spedite. Gli account creati senza verifica non ricevono notifiche all’indirizzo non verificato.
 

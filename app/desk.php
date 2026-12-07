@@ -21,6 +21,12 @@ function deskFilterParams(): array {
  return $filters;
 }
 
+function lockOpenDesk(int $id): array {
+ $event=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$id]);
+ if(!$event||!flag($event['desk_open'])||flag($event['archived']))throw new DomainException('Desk non attivo.');
+ return $event;
+}
+
 function reception(string $r,bool $p): void {
  global $cfg;
  $id=id('e');
@@ -97,7 +103,10 @@ function reception(string $r,bool $p): void {
    'desk-reset-pdf'=>'UPDATE people SET badge_pdf=NULL WHERE event_id=? AND id=?'
   };
   if($r==='desk-share' && (!standard()||!flag(me()['admin'])))error(403,'La scelta di condivisione richiede autorizzazione amministrativa.');
-  $n=query($statement,$args)->rowCount();
+  $n=$r==='desk-checkin'?atomic(function()use($id,$statement,$args){
+   lockOpenDesk($id);
+   return query($statement,$args)->rowCount();
+  }):query($statement,$args)->rowCount();
   if($n)audit($r,$id);
   flash(!$n?'Operazione non disponibile.':match($r){'desk-checkin'=>'Presenza registrata.','desk-deliver'=>'Consegna registrata.','desk-share'=>'Scelta di condivisione aggiornata.',default=>'Stato PDF azzerato.'});
   amvRedirect('desk',['e'=>$id,'q'=>isset($_POST['q'])?field('q',200):'','size'=>(id('size')?:50),'p'=>(id('p')?:1)]+deskFilterParams());
@@ -110,21 +119,33 @@ function reception(string $r,bool $p): void {
   if(!in_array($choice,['yes','no'],true))
    throw new DomainException('Indica se il partecipante ha autorizzato o rifiutato la condivisione.');
   $sharing=$choice==='yes';
-  $person=atomic(function()use($id,$first,$last,$email,$key,$sharing){
-   $locked=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$id]);
-   if($already=one('SELECT id FROM people WHERE event_id=? AND walkin_request=?',[$id,$key]))return $already;
+  $company=field('company',160);$job=field('job',160);
+  $confirmation=hash_hmac('sha256',serialize([$id,$key,$first,$last,$email,$company,$job,$choice,session_id()]),$cfg['secret']);
+  $confirmed=hash_equals($confirmation,field('arrival_confirmation',64));
+  $warning=atomic(function()use($id,$first,$last,$email,$key,$sharing,$company,$job,$confirmed){
+   $locked=lockOpenDesk($id);
+   if(one('SELECT id FROM people WHERE event_id=? AND walkin_request=?',[$id,$key]))return null;
    if(one('SELECT id FROM people WHERE event_id=? AND lower(email)=? AND eligible LIMIT 1',[$id,$email]))
     throw new DomainException('Esiste già un iscritto con questa email. Cercalo nel desk.');
-   if(!isset($_POST['overcapacity'])&&flag(one('SELECT (SELECT count(*) FROM people WHERE event_id=e.id AND delivered IS NOT NULL)>=capacity AS full FROM events e WHERE id=?',[$id])['full']))
-    throw new DomainException('Soglia di consegne raggiunta. Conferma esplicitamente se vuoi accettare il nuovo arrivo.');
-   if(!isset($_POST['overcapacity'])&&waitlistOpen($locked)&&
-    eventFilled($id)+waitlistHolds($id)>=(int)$locked['capacity'])
-    throw new DomainException('La capienza include i posti riservati in lista d’attesa. Conferma se vuoi accettare il nuovo arrivo oltre capienza.');
-   $person=one('INSERT INTO people(event_id,first_name,last_name,email,company,job,badge,walkin_request,checked_in,sharing)
-     VALUES(?,?,?,?,?,?,?,?,clock_timestamp(),?) RETURNING id',
-    [$id,$first,$last,$email,field('company',160),field('job',160),bin2hex(random_bytes(16)),$key,(int)$sharing]);
-   audit('arrivo registrato',$id);return $person;
+   $present=(int)one('SELECT count(*) AS total FROM people WHERE event_id=? AND checked_in IS NOT NULL',[$id])['total'];
+   if(!$confirmed&&$present>=(int)$locked['capacity'])return [$present,(int)$locked['capacity']];
+   query('INSERT INTO people(event_id,first_name,last_name,email,company,job,badge,walkin_request,checked_in,sharing)
+     VALUES(?,?,?,?,?,?,?,?,clock_timestamp(),?)',
+    [$id,$first,$last,$email,$company,$job,bin2hex(random_bytes(16)),$key,(int)$sharing]);
+   audit('arrivo registrato',$id);return null;
   });
+  if($warning){
+   [$present,$capacity]=$warning;
+   $form=post('desk-arrival',['e'=>$id]);
+   foreach(['first'=>$first,'last'=>$last,'email'=>$email,'company'=>$company,'job'=>$job,'request'=>$key,
+    'privacy'=>'1','arrival_sharing'=>$choice,'arrival_confirmation'=>$confirmation] as $name=>$value)
+    $form.='<input type=hidden name="'.$name.'" value="'.h($value).'">';
+   page('Conferma arrivo oltre capienza',heading('Conferma arrivo oltre capienza',$event['title']).
+    '<section class="surface setup"><p class=alert role=alert>Presenti: '.$present.' su '.$capacity.
+    '. Registrare questo arrivo supererà la capienza prevista.</p><p>'.h($first.' '.$last).'</p>'.$form.
+    '<div class=booking-actions>'.a('desk','Annulla',['e'=>$id],'button secondary').
+    button('Conferma arrivo oltre capienza','danger').'</div></form></section>');return;
+  }
   flash('Partecipante salvato e ingresso registrato.');amvRedirect('desk',['e'=>$id,'q'=>$email]);
  case 'desk-batches':badgeBatches($id,$event,$p);return;
  case 'badge':
@@ -220,7 +241,6 @@ function deskView(array $e,int $id): void {
   '<input type=hidden name=request value="'.bin2hex(random_bytes(16)).'"><div class=split>'.in('Nome','first').in('Cognome','last').'</div>'.
   in('Email','email','','email').in('Azienda','company','','text',false).in('Ruolo','job','','text',false).
   check('Informativa mostrata','privacy',true).
-  check('Accetta l’arrivo anche a soglia raggiunta','overcapacity',true).
   '<p class=muted>Mostra l’informativa. Usa «Registra con condivisione» solo dopo un sì esplicito del partecipante alla condivisione con gli sponsor.</p>'.
   '<div class=row><button type=submit hidden disabled></button>'. // Enter in a field must not grant consent.
   '<button type=submit name=arrival_sharing value=yes>Registra con condivisione</button>'.
