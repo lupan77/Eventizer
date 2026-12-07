@@ -98,19 +98,15 @@ function portalFooter(array $meta): string {
  $settings=appearanceSettings();
  $tagText=implode("\n",$meta['tags']??[])."\n".($settings['tags']??"Azure\nMicrosoft\nCloud\nCommunity");
  $tags=publicTags($tagText);
- $matches=[];
- if($tags&&isset($GLOBALS['db'])&&http_response_code()<400){
-  $matches=array_column(rows('SELECT topic FROM jsonb_array_elements_text(CAST(? AS jsonb)) tags(topic)
-   WHERE EXISTS(SELECT 1 FROM events WHERE published AND NOT archived AND NOT test_only
-   AND '.publicTagPredicate('topic').')',[json_encode($tags,JSON_THROW_ON_ERROR)]),'topic');
- }
  $items='';
  foreach($tags as $tag){
-  $href=in_array($tag,$matches,true)?url('catalog',['tag'=>$tag]):null;
-  $items.='<li>'.($href?'<a href="'.h($href).'">'.h($tag).'</a>':'<span>'.h($tag).'</span>').'</li>';
+  $hashtag=preg_replace('/[^\p{L}\p{M}\p{N}_]+/u','',$tag);
+  if($hashtag==='')continue;
+  $href='https://www.linkedin.com/search/results/content/?keywords='.rawurlencode('#'.$hashtag);
+  $items.='<li><a href="'.h($href).'" target="_blank" rel="noopener noreferrer">'.h($tag).'</a></li>';
  }
  return '<footer class="wrap portal-footer"><strong>'.h(siteTitle()).'</strong>'.
-  ($items!==''?'<ul class=footer-tags aria-label="Argomenti degli eventi">'.$items.'</ul>':'').
+  ($items!==''?'<ul class=footer-tags aria-label="Hashtag su LinkedIn (nuova scheda)">'.$items.'</ul>':'').
   '<small>© 2026 Eventizer. Made with ☁️ &amp; 🍺 by Azure Meetup Veneto</small>'.installAppLink().'</footer>';
 }
 

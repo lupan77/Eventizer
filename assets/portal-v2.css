@@ -323,8 +323,8 @@ main.account-entry { max-width:675px; }
 .profile-preference{margin:.65rem 0 0;padding-inline:.35rem;font-size:calc(.86rem - 1pt);text-align:center;color:var(--muted)}
 .portal-footer{display:flex;align-items:center;flex-direction:column;gap:.8rem;text-align:center;padding:1.6rem 0 2rem}
 .portal-footer>strong{font-size:clamp(1.05rem,3vw,1.45rem);color:var(--cyan)}
-.footer-tags{display:flex;justify-content:center;flex-wrap:wrap;gap:.5rem;list-style:none;padding:0;margin:0}
-.footer-tags :is(a,span){display:block;border:1px solid var(--line);border-radius:999px;padding:.35rem .7rem;color:var(--muted);text-decoration:none}
+.footer-tags{display:flex;justify-content:center;flex-wrap:wrap;gap:.5rem;list-style:none;padding:0;margin:0;font-size:calc(1em - 2pt)}
+.footer-tags a{display:block;border:1px solid var(--line);border-radius:999px;padding:.35rem .7rem;color:var(--muted);text-decoration:none}
 .footer-tags a:hover{color:var(--ink);border-color:var(--cyan)}
 .ticket-card{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
 .ticket-card p{margin:0;color:var(--muted)}

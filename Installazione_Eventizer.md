@@ -237,7 +237,7 @@ In **Amministrazione → Servizio email** scegli **Disattivata**. Puoi salvare b
 
 ### SEO e tag del footer
 
-In **Amministrazione → Aspetto del portale** imposta il **Titolo della scheda del browser**. Se lasci il campo vuoto, viene usato il nome del sito. Nella pagina pubblica di un evento, il **Titolo SEO** dell’evento, quando compilato, sostituisce per intero il titolo della scheda. In **SEO e footer pubblico** puoi personalizzare le anteprime social e le descrizioni della home e del catalogo, oltre ai tag comuni. La scheda evento contiene i campi SEO e i tag specifici. I tag pertinenti ai contenuti disponibili aprono il catalogo filtrato.
+In **Amministrazione → Aspetto del portale** imposta il **Titolo della scheda del browser**. Se lasci il campo vuoto, viene usato il nome del sito. Nella pagina pubblica di un evento, il **Titolo SEO** dell’evento, quando compilato, sostituisce per intero il titolo della scheda. In **SEO e footer pubblico** puoi personalizzare le anteprime social e le descrizioni della home e del catalogo, oltre ai tag comuni. La scheda evento contiene i campi SEO e i tag specifici. I tag mostrati nel footer aprono in una nuova scheda la ricerca dei post su LinkedIn (per esempio `Global Azure` cerca `#GlobalAzure`).
 
 Sul dominio definitivo `eventizer.it`, `/robots.txt` indica la posizione della sitemap pubblica `/sitemap.xml`. La sitemap contiene home, catalogo ed eventi pubblicati reali. Le schede pubbliche hanno URL canonici, anteprime social e dati strutturati. Quando si cambia lo slug di un evento, l’indirizzo precedente reindirizza alla pagina nuova. Controlla la sitemap e i dati strutturati dal dominio definitivo dopo la pubblicazione.
 

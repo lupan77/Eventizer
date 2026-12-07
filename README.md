@@ -102,7 +102,7 @@ Per acquisire un contatto, l'operatore entra nello stand assegnato, scansiona il
 
 ### 6. Personalizza il portale
 
-Da **Amministrazione → Aspetto del portale** imposta titolo, logo, visibilità del titolo in testata e metadati della home e del catalogo. Il logo accetta JPG, PNG, WebP e SVG statico fino a 2 MB. Il footer è condiviso tra le aree e può includere tag che aprono il catalogo filtrato.
+Da **Amministrazione → Aspetto del portale** imposta titolo, logo, visibilità del titolo in testata e metadati della home e del catalogo. Il logo accetta JPG, PNG, WebP e SVG statico fino a 2 MB. Il footer è condiviso tra le aree: ogni tag apre in una nuova scheda la ricerca dei post su LinkedIn per il corrispondente hashtag.
 
 Per l'app web, carica un PNG quadrato da **512 × 512 px**, fino a 2 MB; il portale prepara anche le versioni **192 × 192** e **180 × 180**. Dal footer l'utente può avviare l'installazione, oppure seguire le istruzioni per aggiungere il sito alla schermata Home. Su iPhone usa **Condividi → Aggiungi alla schermata Home** in Safari; su Android usa **Installa app** o **Aggiungi a schermata Home** nel menu del browser.
 
