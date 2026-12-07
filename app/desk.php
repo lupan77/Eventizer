@@ -265,9 +265,9 @@ function deskView(array $e,int $id): void {
   '<input type=hidden name=request value="'.bin2hex(random_bytes(16)).'"><div class=split>'.in('Nome','first').in('Cognome','last').'</div>'.
   in('Email','email','','email').in('Azienda','company','','text',false).in('Ruolo','job','','text',false).
   check('Informativa mostrata','privacy',true).
-  '<label class=toggle><input type=checkbox name=arrival_sharing value=yes> Il partecipante acconsente alla condivisione con gli sponsor</label>'.
-  button('Registra arrivo').'</form></section></div>'.
-  '<div class=toolbar>'.a('desk-queue','Stampa e postazioni',['e'=>$id],'button secondary').'</div>';
+  '<label class=toggle><input type=checkbox name=arrival_sharing value=yes checked aria-describedby=arrival-sharing-help> Il partecipante acconsente alla condivisione con gli sponsor</label>'.
+  '<p class=muted id=arrival-sharing-help>Togli la spunta se il partecipante non ha dato il consenso.</p>'.
+  button('Registra arrivo').'</form></section></div>';
  page('Accoglienza',$html);
 }
 function badgePlan(int $id): ?array {

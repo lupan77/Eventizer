@@ -42,6 +42,7 @@ function portalAreaNavigation(?array $staff): string {
   'desk'=>in_array($route,['desk-login','desk-account'],true)?[]:($event?[
    ['desk-fast','Scansiona QR',$event],
    ['desk','Registra Attendee',$event+['vista'=>'registrazione']],
+   ['desk-queue','Stampa e postazioni',$event],
   ]:(standard()?[['desk-index','Postazioni']]:[])),
   'sponsor'=>standard()?array_values(array_filter([
    ['sponsor-index','Eventi sponsor'],
@@ -55,7 +56,8 @@ function portalAreaNavigation(?array $staff): string {
  foreach($items as $item){
   [$destination,$label]=$item;
   $active=$route===$destination||($destination==='desk-fast'&&$route==='desk-scan')||
-   ($destination==='desk'&&$route==='desk-arrival');
+   ($destination==='desk'&&$route==='desk-arrival')||
+   ($destination==='desk-queue'&&in_array($route,['desk-batches','badge'],true));
   $html.='<a href="'.h(url($destination,$item[2]??[])).'"'.
    ($active?' aria-current=page':'').'>'.h($label).'</a>';
  }
