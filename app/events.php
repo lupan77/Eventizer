@@ -427,9 +427,9 @@ function eventEnrolment(int $id,?string $identity,bool $isPost): void {
  $event=event($id);
  if(!publicEventVisible($event))error(404,'Evento non disponibile.');
  $invite=$_GET['invito']??null;
- if($invite!==null&&(!is_string($invite)||!preg_match('/\A[0-9a-f]{64}\z/',$invite)))
+ if($invite!==null&&(!is_string($invite)||!preg_match('/\A(?:[A-Za-z0-9]{5}|[0-9a-f]{64})\z/',$invite)))
   error(404,'Link di invito non valido.');
- $kind=eventRegistrationKind($id,$invite);
+ $kind=eventRegistrationKind($id,$invite,true);
  $params=['e'=>$id]+($invite===null?[]:['invito'=>$invite]);
  $test=flag($event['test_only']);
  $account=$identity?participantEventAccount($identity,$test):null;

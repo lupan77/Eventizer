@@ -94,18 +94,26 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
   page($title,$body.'<p>Nessun nominativo da mostrare.</p></section>');
   return;
  }
- $body.='<div class=roster-scroll><table class=roster-table role=table><thead role=rowgroup><tr role=row>'.
-  '<th scope=col>Nome e cognome</th><th scope=col>Email</th><th scope=col>Azienda</th><th scope=col>Ruolo</th><th scope=col>LinkedIn</th><th scope=col>Categoria</th>'.
-  ($present?'':'<th scope=col>Biglietto</th>').'</tr></thead><tbody role=rowgroup>';
+ $body.='<div class=roster-scroll><table class="roster-table'.($present?'':' roster-registrations').'" role=table><thead role=rowgroup><tr role=row>'.
+  ($present?'<th scope=col>Nome e cognome</th><th scope=col>Email</th>':
+   '<th scope=col>Nome</th><th scope=col>Cognome</th><th scope=col>Mail</th>').
+  '<th scope=col>Azienda</th><th scope=col>Ruolo</th><th scope=col>LinkedIn</th><th scope=col>Categoria</th>'.
+  ($present?'':'<th scope=col>Ticket (reinvia)</th>').'</tr></thead><tbody role=rowgroup>';
+ $linkIcon='<svg viewBox="0 0 24 24" aria-hidden=true><path d="m10 14 4-4m-5 2-3 3a3 3 0 0 0 4 4l3-3m-2-8 3-3a3 3 0 0 1 4 4l-3 3"/></svg>';
+ $mailIcon='<svg viewBox="0 0 24 24" aria-hidden=true><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>';
  foreach($people as $person){
   $linkedin=$person['linkedin']!==''?
-   '<a href="'.h($person['linkedin']).'" rel="noopener noreferrer" target=_blank>Apri profilo</a>':'—';
-  $body.='<tr role=row><th scope=row role=rowheader>'.h(trim($person['first_name'].' '.$person['last_name'])).'</th>'.
-   '<td role=cell data-column=Email>'.h($person['email']?:'—').'</td>'.
+   '<a href="'.h($person['linkedin']).'" rel="noopener noreferrer" target=_blank'.
+   ($present?'>Apri profilo':' class=roster-icon aria-label="Apri profilo LinkedIn" title="Apri profilo LinkedIn">'.$linkIcon).'</a>':'—';
+  $body.='<tr role=row>'.($present?'<th scope=row role=rowheader>'.h(trim($person['first_name'].' '.$person['last_name'])).'</th>':
+   '<th scope=row role=rowheader data-column=Nome>'.h($person['first_name']?:'—').'</th>'.
+   '<td role=cell data-column=Cognome>'.h($person['last_name']?:'—').'</td>').
+   '<td role=cell data-column='.($present?'Email':'Mail').'>'.h($person['email']?:'—').'</td>'.
    '<td role=cell data-column=Azienda>'.h($person['company']?:'—').'</td>'.
    '<td role=cell data-column=Ruolo>'.h($person['job']?:'—').'</td>'.
    '<td role=cell data-column=LinkedIn>'.$linkedin.'</td>'.
-   '<td role=cell data-column=Categoria>'.h(EVENT_REGISTRATION_KINDS[$person['registration_kind']]);
+   '<td role=cell data-column=Categoria>'.h($present?EVENT_REGISTRATION_KINDS[$person['registration_kind']]:
+    registrationBadgeLabel($person['registration_kind']));
   $answers=json_decode($person['registration_answers'],true,8,JSON_THROW_ON_ERROR);
   if($person['meal_request']!==''||$person['registration_notes']!==''||$answers){
    $body.='<details><summary>Richieste</summary>'.
@@ -118,11 +126,12 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
   }
   $body.='</td>';
   if(!$present){
-   $body.='<td role=cell data-column=Biglietto>';
+   $body.='<td role=cell data-column="Ticket (reinvia)">';
    if(filter_var($person['email'],FILTER_VALIDATE_EMAIL)){
     $state=$delivery[$person['id']]??null;
     $body.=($state?'<small>'.h(mailStateLabel($state)).'</small>':'').
-     post('admin-ticket-resend',$params+['person'=>$person['id'],'pagina'=>$page]).button('Reinvia biglietto','secondary').'</form>';
+     post('admin-ticket-resend',$params+['person'=>$person['id'],'pagina'=>$page]).
+     '<button type=submit class="secondary roster-icon" aria-label="Reinvia biglietto" title="Reinvia biglietto">'.$mailIcon.'</button></form>';
    }else $body.='—';
    $body.='</td>';
   }

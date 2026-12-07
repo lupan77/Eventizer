@@ -180,5 +180,16 @@ SQL);
    query('ALTER TABLE event_waitlist ADD COLUMN manual_offer boolean NOT NULL DEFAULT false, ADD COLUMN priority bigint NOT NULL DEFAULT 0');
   });
  }
+ $shortInviteCheck="SELECT 1 FROM pg_catalog.pg_constraint WHERE conrelid='event_registration_links'::regclass
+  AND conname='event_registration_links_token_format'";
+ if(!one($shortInviteCheck)){
+  atomic(function()use($shortInviteCheck){
+   query("SET LOCAL lock_timeout='4s'");
+   query('SELECT pg_advisory_xact_lock(68170433)');
+   if(one($shortInviteCheck))return;
+   query("ALTER TABLE event_registration_links DROP CONSTRAINT event_registration_links_token_check,
+    ADD CONSTRAINT event_registration_links_token_format CHECK(token ~ '^([A-Za-z0-9]{5}|[0-9a-f]{64})$')");
+  });
+ }
  $ready=true;
 }

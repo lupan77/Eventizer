@@ -8,10 +8,6 @@ const DESK_STATUSES=[
  'delivered'=>'Badge consegnato',
 ];
 
-function deskCategoryLabel(string $kind): string {
- return $kind==='participant'?'Attendee':EVENT_REGISTRATION_KINDS[$kind];
-}
-
 function deskFilterParams(): array {
  $filters=[];
  foreach(['categoria'=>EVENT_REGISTRATION_KINDS,'stato'=>DESK_STATUSES] as $key=>$options){
@@ -210,7 +206,7 @@ function deskView(array $e,int $id): void {
  foreach($list as $x){
   $args=$opArgs+['person'=>$x['id']];
   $results.='<li><div><strong>'.h($x['first_name'].' '.$x['last_name']).'</strong><small>'.h(implode(' · ',array_filter([$x['job'],$x['company'],$x['email']]))).'</small><div class=tags>'.
-   '<span class=pill>'.h(deskCategoryLabel($x['registration_kind'])).'</span>'.
+   '<span class=pill>'.h(registrationBadgeLabel($x['registration_kind'])).'</span>'.
    ($x['checked_in']?'<span class=pill>Presente</span>':'').($x['badge_pdf']?'<span class=pill>Etichetta preparata</span>':'').($x['delivered']?'<span class=pill>Consegnato</span>':'').
    (flag($x['sharing'])?'<span class=pill>Condivisione attiva</span>':'').'</div></div><div class=row>';
   $action=function(string $r,string $label,string $class='secondary')use($args,$q){
@@ -238,7 +234,7 @@ function deskView(array $e,int $id): void {
   foreach($options as $key=>$value)$html.='<option value="'.h($key).'"'.(($filters[$name]??'')===$key?' selected':'').'>'.h($value).'</option>';
   return $html.'</select></label>';
  };
- $categories=['participant'=>deskCategoryLabel('participant')]+EVENT_REGISTRATION_KINDS;
+ $categories=['participant'=>registrationBadgeLabel('participant')]+EVENT_REGISTRATION_KINDS;
  $html=heading('Accoglienza',$e['title']).deskLiveMarkup($id,$count).'<div class=toolbar>'.
   post('badge',['e'=>$id]).button('Tutte le etichette','secondary').'</form></div>'.
   '<section class="surface desk-camera"><h2>Check-in con QR</h2>'.deskScannerControls($id,true).'</section>'.
@@ -286,7 +282,7 @@ function printBadges(array $e,array $people,int $id,int $block): void {
  $html=heading($title,$e['title']).'<div class="toolbar no-print"><button type=button id=print-page>Stampa o salva PDF</button>'.
   a('desk','Torna al desk',['e'=>$id]).'<p>100 × 62 mm, orizzontale, scala 100%, senza margini o intestazioni.</p></div><div class=labels>';
  foreach($people as $x){
-  $category=deskCategoryLabel($x['registration_kind']);
+  $category=registrationBadgeLabel($x['registration_kind']);
   $html.='<article class=label-card><span class=label-brand>'.h($e['title']).'</span><div class=label-content><div><strong>'.
    h($x['first_name'].' '.$x['last_name']).'</strong><p>'.h($x['job']).'</p><p>'.h($x['company']).'</p></div>'.
    '<div class=label-code><span class=label-category>'.h($category).'</span>'.

@@ -49,10 +49,31 @@ function saveRegistrationFields(int $eventId,array $previous): void {
  query('UPDATE events SET registration_fields=CAST(? AS jsonb) WHERE id=?',[json_encode((object)$fields,JSON_THROW_ON_ERROR),$eventId]);
 }
 
-function eventRegistrationKind(int $id,?string $invite): string {
+function registrationBadgeLabel(string $kind): string {
+ return $kind==='participant'?'Attendee':EVENT_REGISTRATION_KINDS[$kind];
+}
+
+function registrationInviteToken(): string {
+ $alphabet='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+ for($attempt=0;$attempt<10;$attempt++){
+  $token='';
+  for($i=0;$i<5;$i++)$token.=$alphabet[random_int(0,strlen($alphabet)-1)];
+  if(!one('SELECT 1 FROM event_registration_links WHERE token=?',[$token]))return $token;
+ }
+ throw new DomainException('Impossibile generare un nuovo codice di invito. Riprova.');
+}
+
+function eventRegistrationKind(int $id,?string $invite,bool $publicRequest=false): string {
  if($invite===null)return 'participant';
- return one('SELECT kind FROM event_registration_links WHERE event_id=? AND token=?',[$id,$invite])['kind']
-  ??throw new DomainException('Il link di invito non è valido per questo evento o è stato sostituito.');
+ $scope='registration-invite';
+ $source=$publicRequest&&strlen($invite)===5?$id.'|'.($_SERVER['REMOTE_ADDR']??''):null;
+ if($source!==null&&one("SELECT 1 FROM login_limits WHERE key=? AND attempts>=120
+  AND started>=clock_timestamp()-interval '10 minutes'",[hash('sha256',$scope.'|'.$source)]))
+  error(429,'Troppi tentativi. Riprova tra dieci minuti.');
+ $match=one('SELECT kind FROM event_registration_links WHERE event_id=? AND token=?',[$id,$invite]);
+ if($match)return $match['kind'];
+ if($source!==null)rateAttempt($scope,$source,120);
+ throw new DomainException('Il link di invito non è valido per questo evento o è stato sostituito.');
 }
 
 function eventRegistrationText(string $key,int $limit): string {
@@ -114,8 +135,9 @@ function generateEventRegistrationLink(int $id): never {
   $event=one('SELECT archived,test_only FROM events WHERE id=? FOR UPDATE',[$id]);
   if(!$event||flag($event['archived'])||flag($event['test_only']))
    throw new DomainException('Non è possibile generare link per questo evento.');
+  query('SELECT pg_advisory_xact_lock(68170435)');
   query('INSERT INTO event_registration_links(event_id,kind,token) VALUES(?,?,?)
-   ON CONFLICT(event_id,kind) DO UPDATE SET token=excluded.token',[$id,$kind,bin2hex(random_bytes(32))]);
+   ON CONFLICT(event_id,kind) DO UPDATE SET token=excluded.token',[$id,$kind,registrationInviteToken()]);
   audit('generato link iscrizione '.$kind,$id);
  });
  flash('Link di iscrizione aggiornato.');
