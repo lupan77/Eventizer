@@ -10,10 +10,11 @@ function deskFast(array $event): void {
   '<h1>Scansiona QR</h1><button type=button id=camera-start disabled>Apri fotocamera</button>'.
   '<video id=camera-video hidden playsinline muted></video>'.
   '<p id=camera-status role=status>Preparazione della scansione…</p>'.
+  '<form id=desk-reprint method=post hidden>'.csrf().button('Ristampa badge').'</form>'.
   '<button type=button id=desk-retry class=secondary hidden>Riprova</button>'.
   '<form hidden><input id=badge-code type=hidden data-submit-scan data-no-autofocus></form>'.
   '<noscript><p>Per usare la fotocamera è necessario JavaScript.</p></noscript></section>';
- foreach(['desk-offline.js?v=3','jsqr.js','scanner.js?v=4'] as $script)$body.='<script defer src="'.h(asset($script)).'"></script>';
+ foreach(['desk-offline.js?v=4','jsqr.js','scanner.js?v=4'] as $script)$body.='<script defer src="'.h(asset($script)).'"></script>';
  page('Scansiona QR',$body,['desk_camera'=>true]);
 }
 
@@ -49,11 +50,19 @@ function deskSync(int $id): never {
   $outcomes=[];
   foreach($scans as $scan){
    $scanKeys=[...$keys,$scan['key']];
-   $receipt=one('SELECT outcome FROM desk_scan_receipts WHERE event_id=? AND user_id=? AND station=? AND scan=?',$scanKeys);
+   $receipt=one('SELECT outcome,person_id FROM desk_scan_receipts WHERE event_id=? AND user_id=? AND station=? AND scan=?',$scanKeys);
    $outcome=$receipt?$receipt['outcome']:recordDeskQueuedScan($id,$scan);
    if(!$receipt)query('INSERT INTO desk_scan_receipts(event_id,user_id,station,scan,outcome,person_id) VALUES(?,?,?,?,?,?)',
     [...$scanKeys,$outcome,$outcome==='duplicate'?$scan['person']:null]);
-   $outcomes[]=['key'=>$scan['key'],'outcome'=>$outcome];
+   $result=['key'=>$scan['key'],'outcome'=>$outcome];
+   if($outcome==='duplicate'){
+    $source=$receipt?$receipt['person_id']:$scan['person'];
+    $badge=one('SELECT canonical.id FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
+     JOIN ('.deskBadgePeople().') canonical ON canonical.person_key='.eventPersonKey().'
+     WHERE p.event_id=? AND p.id=? AND p.eligible',[$id,$id,$source]);
+    if($badge)$result['reprint']=url('badge',['e'=>$id,'person'=>$badge['id'],'stampa'=>1]);
+   }
+   $outcomes[]=$result;
   }
   return $outcomes;
  });

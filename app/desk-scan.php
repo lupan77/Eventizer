@@ -27,7 +27,7 @@ function deskScan(array $event,bool $isPost): void {
     ($person['print_owner']?'Badge in lavorazione.':'Badge in coda di stampa.'));
    $result='<section class=surface><h2>'.h($person['first_name'].' '.$person['last_name']).'</h2>'.
     '<p role=status>'.($outcome==='recorded'?'Presenza registrata. ':'Presenza già registrata. ').$status.'</p>'.
-    deskPrintButton($id,(int)$person['id']).'</section>';
+    deskPrintButton($id,(int)$person['id'],$outcome==='duplicate').'</section>';
   }
  }
  $body=heading('Scansiona QR',$event['title']).$result.
@@ -44,6 +44,6 @@ function deskReaderForm(int $id): string {
   button('Registra QR').'</form>';
 }
 
-function deskPrintButton(int $eventId,int $person): string {
- return post('badge',['e'=>$eventId,'person'=>$person,'stampa'=>1]).button('Stampa badge').'</form>';
+function deskPrintButton(int $eventId,int $person,bool $reprint=false): string {
+ return post('badge',['e'=>$eventId,'person'=>$person,'stampa'=>1]).button($reprint?'Ristampa badge':'Stampa badge').'</form>';
 }

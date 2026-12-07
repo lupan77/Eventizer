@@ -10,6 +10,7 @@
     const retry = desk.querySelector("#desk-retry");
     const video = desk.querySelector("#camera-video");
     const scanResult = desk.querySelector("#camera-status");
+    const reprint = desk.querySelector("#desk-reprint");
     const prefix = `eventizer:desk:${desk.dataset.scope}:`;
     const operation = `${prefix}scan:`;
     const stationKey = `${prefix}station`;
@@ -21,7 +22,6 @@
     const uuid = () => crypto.randomUUID().replaceAll("-", "");
     const MAX_AGE = 12 * 60 * 60 * 1000;
     let roster = new Map();
-    const accepted = new Set();
     let syncedAt = 0, syncing = false, blocked = false, station, latestKey;
     try {
         station = localStorage.getItem(stationKey) || uuid();
@@ -63,6 +63,7 @@
                 });
                 if (response.redirected || [400, 401, 403, 404].includes(response.status)) {
                     blocked = true;
+                    reprint.hidden = true;
                     scanResult.textContent = "Sessione scaduta o postazione non disponibile. Riapri il Desk.";
                     return;
                 }
@@ -77,11 +78,14 @@
                 }
                 if (data.outcomes.length !== scans.length || data.outcomes.some(({ key, outcome }, i) =>
                     key !== scans[i].key || !Object.hasOwn(labels, outcome))) throw new Error("Invalid receipts");
-                data.outcomes.forEach(({ key, outcome }, i) => {
+                data.outcomes.forEach(({ key, outcome, reprint: printUrl }) => {
                     localStorage.removeItem(operation + key);
-                    if (outcome !== "invalid") accepted.add(scans[i].hash);
                     if (key === latestKey) {
                         scanResult.textContent = labels[outcome];
+                        if (outcome === "duplicate" && printUrl) {
+                            reprint.action = printUrl;
+                            reprint.hidden = false;
+                        }
                         latestKey = undefined;
                     }
                 });
@@ -103,8 +107,14 @@
         }
     }
 
+    camera.addEventListener("click", () => {
+       latestKey = undefined;
+       reprint.hidden = true;
+    });
     input.form.addEventListener("submit", async event => {
         event.preventDefault();
+       latestKey = undefined;
+       reprint.hidden = true;
         if (!ready()) { refreshControls(); return; }
         const badge = input.value.trim().toLowerCase();
         delete scanResult.dataset.initial;
@@ -120,13 +130,14 @@
             if (!ready()) { refreshControls(); return; }
             const person = roster.get(hash);
             const waiting = queue();
+            const queued = waiting.find(scan => scan.hash === hash);
             if (!person) {
                 scanResult.textContent = "Biglietto non disponibile su questa postazione.";
                 retry.hidden = false;
-            } else if (accepted.has(hash)) {
-                scanResult.textContent = labels.duplicate;
-            } else if (waiting.some(scan => scan.hash === hash)) {
+            } else if (queued) {
+                latestKey = queued.key;
                 scanResult.textContent = "Scansione in coda. Non ancora confermata.";
+                if (navigator.onLine) void sync();
             } else if (waiting.length >= 500) {
                 scanResult.textContent = "Coda piena: sincronizza prima di acquisire altri biglietti.";
             } else {
