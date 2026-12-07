@@ -63,7 +63,7 @@ function campaignAdmin(string $route,bool $isPost): void {
  }
  if($isPost)error(405,'Operazione non disponibile.');
  if($route==='admin-campaigns'){
-  $body=heading('Comunicazioni','Amministrazione').campaignNavigation().
+  $body=heading('Comunicazioni','Amministrazione').
    '<div class=toolbar>'.a('admin-campaign','Nuova comunicazione',[],'button').a('admin-campaign-settings','Limiti e link').a('admin-mail','Servizio email').'</div>';
   $list=rows('SELECT * FROM mail_campaigns ORDER BY id DESC');
   foreach($list as $item)$body.='<article class="surface campaign-entry"><div><strong>'.h($item['subject']).'</strong><p>'.
