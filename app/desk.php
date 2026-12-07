@@ -8,7 +8,7 @@ const DESK_STATUSES=[
  'delivered'=>'Badge consegnato',
 ];
 
-const BADGE_PLAN_VERSION=2;
+const BADGE_PLAN_VERSION=3;
 
 function deskFilterParams(): array {
  $filters=[];
@@ -160,8 +160,8 @@ function reception(string $r,bool $p): void {
    $plan=badgePlan($id);
    if(!$plan||!hash_equals($plan['key'],field('plan',40))||!isset($plan['blocks'][$block-1]))error(409,'Divisione scaduta. Riapri i blocchi.');
    $keys=$plan['blocks'][$block-1];$marks=implode(',',array_fill(0,count($keys),'?'));
-   $rows=rows('SELECT * FROM ('.deskBadgePeople(false).") badge_people WHERE id IN ($marks)",[$id,...$keys]);
-   $index=array_column($rows,null,'id');$people=[];
+   $rows=rows('SELECT * FROM ('.deskBadgePeople(false).") badge_people WHERE person_key IN ($marks)",[$id,...$keys]);
+   $index=array_column($rows,null,'person_key');$people=[];
    foreach($keys as $k)if(isset($index[$k]))$people[]=$index[$k];
   }else $people=rows('SELECT * FROM ('.deskBadgePeople(false).') badge_people ORDER BY last_name,first_name,id',[$id]);
   if(!$people)error(404,'Nessuna etichetta disponibile.');
@@ -267,7 +267,7 @@ function badgeBatches(int $id,array $event,bool $p): void {
   elseif($operation==='prepare'){
    $size=filter_var(field('size'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>500]]);
    if(!$size)throw new DomainException('Indica da 1 a 500 etichette per blocco.');
-   $people=array_column(rows('SELECT id FROM ('.deskBadgePeople(false).') badge_people ORDER BY last_name,first_name,id',[$id]),'id');
+   $people=array_column(rows('SELECT person_key FROM ('.deskBadgePeople(false).') badge_people ORDER BY last_name,first_name,id',[$id]),'person_key');
    $_SESSION['badges'][$id]=['version'=>BADGE_PLAN_VERSION,'key'=>bin2hex(random_bytes(16)),'size'=>$size,'blocks'=>array_chunk($people,$size)];
   }else error(405,'Operazione non disponibile.');
   amvRedirect('desk-batches',['e'=>$id]);

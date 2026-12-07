@@ -232,7 +232,7 @@ function deskBadgeOrder(): string {
 function deskBadgePeople(bool $arrivedOnly=true): string {
  $identity=eventPersonKey();
  $scope=$arrivedOnly?'p.checked_in IS NOT NULL':'p.eligible';
- return "SELECT DISTINCT ON ($identity) p.* FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
+ return "SELECT DISTINCT ON ($identity) p.*,$identity AS person_key FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
   WHERE p.event_id=? AND $scope ORDER BY $identity,".deskBadgeOrder();
 }
 
