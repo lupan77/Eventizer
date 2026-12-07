@@ -150,7 +150,7 @@ function page(string $title,string $body,array $meta=[]): void {
  $search=$portal?publicSearchBar($route==='catalog'?publicSearchTerm():''):'';
  $subnav=$portal?portalAreaNavigation($staff):'';
  $notice=$_SESSION['notice']??null;unset($_SESSION['notice']);
- $css=h(asset('portal-v2.css').'?v=38');$js=h(asset('portal-v2.js').'?v=13');
+ $css=h(asset('portal-v2.css').'?v=39');$js=h(asset('portal-v2.js').'?v=13');
  $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-unsubscribe','participant-enrol',
   'participant-cancel','participant-email-preference','participant-sponsor-preferences','participant-sharing','participant-real-access'],true)?
   'wrap account-entry':'wrap';

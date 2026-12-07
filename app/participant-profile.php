@@ -139,8 +139,9 @@ function participantEventList(array $events): string {
   $qrClass=$primary&&!$historical&&!$past&&!flag($event['archived'])?'button':'button secondary';
   if($qrClass==='button')$primary=false;
   $link=url('participant-event',$params);
-  $cover=publicEventVisible($event)&&eventHasCover($event)?
-   '<img loading=lazy alt="" src="'.h(url('cover',$params)).'">':
+  $featuredImage=flag($event['has_featured_image']);
+  $cover=publicEventVisible($event)&&($featuredImage||eventHasCover($event))?
+   '<img loading=lazy alt="" src="'.h(url('cover',$params+['w'=>600]+($featuredImage?['tipo'=>'evidenza']:[]))).'">':
    '<div class="event-art art-'.(crc32($event['slug'])%4).'" aria-hidden=true></div>';
   $sections[$key].='<li><article class="surface participant-event-row">'.
    '<a class=participant-event-cover href="'.h($link).'" tabindex="-1" aria-hidden=true>'.$cover.'</a>'.

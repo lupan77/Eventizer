@@ -125,7 +125,7 @@ function eventEditor(int $id,bool $saving): void {
   }
   $body.='<label>Immagine per la scheda in home<input type=file name=featured_image accept="image/jpeg,image/png,image/webp" aria-describedby=featured-image-help></label>'.
    '<p class=muted id=featured-image-help>Dimensioni richieste: 1200 × 640 pixel (rapporto 15:8). JPG, PNG o WebP fino a 4 MB. '.
-   'Usata solo nella sezione In evidenza della home. Se omessa, viene usata la copertina dell’evento, se disponibile.</p></section>'.
+   'Usata nella sezione In evidenza della home e in I miei eventi. Se omessa, viene usata la copertina dell’evento, se disponibile.</p></section>'.
    '<div data-event-panel=iscrizioni>'.adminRegistrationFields($event).'</div><section class=surface data-event-panel=panoramica><h2>Luogo e date</h2><div class=split>'.
    in('Località per eventi in presenza','locality',$event['locality']??'','text',false,'maxlength=120 placeholder=Treviso').
    in('Nome della sede (facoltativo)','venue',$event['venue']??'','text',false,'maxlength=180').'</div>'.
