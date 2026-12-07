@@ -332,9 +332,13 @@ function publicEventPage(array $event,bool $preview=false): void {
   publicCoverMarkup($id,'event-header-image','',true);
  if($social){
   $socialUrl=h($preview?url('admin-social-preview',['e'=>$id,'w'=>800]):eventSocialImageUrl($id,$social['hash'],compact:true));
-  $cover=$cover?
-   '<picture><source media="(max-width: 760px)" srcset="'.$socialUrl.'">'.$cover.'</picture>':
-   '<img class="event-header-image event-header-mobile-only" src="'.$socialUrl.'" alt="'.h($social['alt']).'" loading=lazy decoding=async>';
+  $socialAlt=h($social['alt']);
+  if($cover){
+   $cover='<picture><source media="(max-width: 760px)" srcset="'.$socialUrl.'">'.$cover.'</picture>'.
+    ($socialAlt!==''?'<span class="sr-only event-header-mobile-only" role=img aria-label="'.$socialAlt.'"></span>':'');
+  }else{
+   $cover='<img class="event-header-image event-header-mobile-only" src="'.$socialUrl.'" alt="'.$socialAlt.'" loading=lazy decoding=async>';
+  }
  }
  $where=eventLocation($event);
  $description=eventDescription($event);
