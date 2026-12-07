@@ -118,6 +118,14 @@ function eventEditor(int $id,bool $saving): void {
   }
   $body.='<label>Immagine orizzontale<input type=file name=cover accept="image/jpeg,image/png,image/webp" aria-describedby=event-cover-help></label>'.
    '<p class=muted id=event-cover-help>Dimensioni consigliate: 1200 × 400 pixel (rapporto 3:1). JPG, PNG o WebP fino a 4 MB.</p></section>'.
+   '<section class=surface data-event-panel=pubblicazione><h2>Immagine In evidenza</h2>';
+  if($id&&one('SELECT 1 FROM event_featured_images WHERE event_id=?',[$id])){
+   $body.='<img class="event-cover-preview event-featured-preview" src="'.h(url('admin-cover-preview',['e'=>$id,'tipo'=>'evidenza'])).
+    '" alt="Immagine In evidenza attuale">'.check('Rimuovi l’immagine In evidenza','remove_featured_image');
+  }
+  $body.='<label>Immagine per la scheda in home<input type=file name=featured_image accept="image/jpeg,image/png,image/webp" aria-describedby=featured-image-help></label>'.
+   '<p class=muted id=featured-image-help>Dimensioni richieste: 1200 × 640 pixel (rapporto 15:8). JPG, PNG o WebP fino a 4 MB. '.
+   'Usata solo nella sezione In evidenza della home. Se omessa, viene usata la copertina dell’evento, se disponibile.</p></section>'.
    '<div data-event-panel=iscrizioni>'.adminRegistrationFields($event).'</div><section class=surface data-event-panel=panoramica><h2>Luogo e date</h2><div class=split>'.
    in('Località per eventi in presenza','locality',$event['locality']??'','text',false,'maxlength=120 placeholder=Treviso').
    in('Nome della sede (facoltativo)','venue',$event['venue']??'','text',false,'maxlength=180').'</div>'.
@@ -240,6 +248,12 @@ function saveEventEditor(int $id): never {
  $contents=null;
  if(($_FILES['cover']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE)$contents=eventCoverUpload();
  $remove=isset($_POST['remove_cover']);
+ $featuredImage=null;
+ $removeFeatured=isset($_POST['remove_featured_image']);
+ if(($_FILES['featured_image']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE){
+  if($removeFeatured)throw new DomainException('Scegli se sostituire o rimuovere l’immagine In evidenza.');
+  $featuredImage=eventFeaturedImageUpload();
+ }
  $socialImage=null;
  $removeSocial=isset($_POST['remove_social_image']);
  $socialAlt=field('social_alt',720);
@@ -252,7 +266,7 @@ function saveEventEditor(int $id): never {
  }
  if($remove&&$contents!==null)throw new DomainException('Scegli se sostituire o rimuovere l’immagine.');
  ensureMailQueue();
- $id=atomic(function()use($id,$params,$contents,$remove,$socialImage,$removeSocial,$socialAlt,$days,$window,$reminderBody,$offerHours){
+ $id=atomic(function()use($id,$params,$contents,$remove,$featuredImage,$removeFeatured,$socialImage,$removeSocial,$socialAlt,$days,$window,$reminderBody,$offerHours){
   query('SELECT pg_advisory_xact_lock(68170434)');
   if(one('SELECT 1 FROM events WHERE slug=? AND id<>? UNION ALL
     SELECT 1 FROM event_slugs_history WHERE slug=? AND event_id<>? LIMIT 1',[$params['slug'],$id,$params['slug'],$id]))
@@ -311,6 +325,7 @@ function saveEventEditor(int $id): never {
     if(waitlistCanNotify($offer))queueWaitlistOffer($event,(int)$offer['account_id'],$offer['email'],$offer['offer_until']);
   }
   if($contents!==null||$remove)storeEventCover($id,$contents);
+  if($featuredImage!==null||$removeFeatured)storeEventFeaturedImage($id,$featuredImage);
   if(array_key_exists('social_alt',$_POST)||$socialImage!==null||$removeSocial)saveEventSocialImage($id,$socialImage,$removeSocial,$socialAlt);
   audit('evento salvato',$id);
   return $id;

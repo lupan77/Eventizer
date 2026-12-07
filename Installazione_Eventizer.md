@@ -150,7 +150,7 @@ Il worker dà precedenza ai codici di accesso e applica il tempo di attesa resti
 
 1. Apri **Amministrazione → Nuovo evento**. Inserisci il nome, il nome univoco nell’URL, la località, l’indirizzo e gli orari di inizio e fine. L’editor propone un nome univoco mentre scrivi il nome dell’evento. Puoi modificarlo prima di salvare.
 2. Scrivi la descrizione con l’editor e carica l’immagine di intestazione, consigliata a 1200 × 400 pixel (rapporto 3:1). La stessa immagine compare nella scheda del catalogo. Per la sede, il portale mostra la mappa ricavata dall’indirizzo. Per scegliere un punto preciso incolla l’URL di incorporamento o il codice fornito da **Condividi → Incorpora una mappa**. [Guida di Google Maps](https://support.google.com/maps/answer/7101463?hl=it)
-3. Configura la capienza e scegli **Pubblica nel catalogo**, **Abilita Desk** e **Abilita Area Sponsor**. Puoi anche mettere in evidenza l’evento nella home. Salva e usa **Apri pagina pubblica**. La pagina è disponibile in `/eventi/nome-univoco`.
+3. Configura la capienza e scegli **Pubblica nel catalogo**, **Abilita Desk** e **Abilita Area Sponsor**. Puoi anche mettere in evidenza l’evento nella home. In **Pubblicazione → Immagine In evidenza** carica un JPG, PNG o WebP di **1200 × 640 pixel** (15:8) fino a 4 MB per riempire la scheda senza ritagli. Se non la carichi, la home usa la copertina, se disponibile. Salva e usa **Apri pagina pubblica**. La pagina è disponibile in `/eventi/nome-univoco`.
 4. I visitatori scelgono **Iscriviti**, accedono o creano un account e tornano alla conferma dell’evento. L’iscrizione compare al desk e in **I miei eventi**, dopo il controllo della capienza.
 
 ### Anteprima e orari delle iscrizioni

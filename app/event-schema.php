@@ -249,5 +249,17 @@ SQL);
    if(!one($consentCheck))query('ALTER TABLE people ADD COLUMN sharing_registrants boolean NOT NULL DEFAULT false');
   });
  }
+ $featuredImageCheck="SELECT to_regclass('amv_web.event_featured_images') AS name";
+ if(!one($featuredImageCheck)['name']){
+  atomic(function()use($featuredImageCheck){
+   query("SET LOCAL lock_timeout='4s'");
+   query('SELECT pg_advisory_xact_lock(68170433)');
+   if(one($featuredImageCheck)['name'])return;
+   query('CREATE TABLE event_featured_images (
+    event_id bigint PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+    content bytea NOT NULL CHECK(octet_length(content) BETWEEN 1 AND 4000000)
+   )');
+  });
+ }
  $ready=true;
 }

@@ -2,6 +2,7 @@
 .event-editor > .surface+.surface{margin-top:1rem}
 .event-editor .split{align-items:end}
 .event-cover-preview{display:block;width:100%;aspect-ratio:3/1;object-fit:cover;border-radius:.9rem;margin-bottom:.75rem}
+.event-featured-preview{aspect-ratio:15/8;max-width:24rem}
 .event-save{margin-top:1rem}
 .event-editor-tools:not([hidden]){display:flex;flex-wrap:wrap;gap:.45rem;margin-bottom:.55rem;align-items:flex-start}
 .event-editor-tools button,.event-emoji summary{font:inherit;font-weight:650;font-size:.86rem;background:#173049;color:var(--ink);border:1px solid #40617d;border-radius:.5rem;padding:.38rem .63rem;min-height:2.1rem;cursor:pointer}
