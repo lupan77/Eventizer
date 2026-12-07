@@ -2,24 +2,27 @@
 
 Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni e accogliere i partecipanti. Comprende un catalogo pubblico, un'area personale, un pannello di amministrazione, un desk per check-in e badge e un'area riservata agli sponsor. È sviluppato in PHP e JavaScript e usa PostgreSQL.
 
+**Indice:** [Funzionalità](#funzionalità) · [Guida operativa](#guida-operativa) · [Installazione](#installazione) · [Aggiornamenti e backup](#aggiornamenti-e-backup) · [Risoluzione dei problemi](#risoluzione-dei-problemi) · [Guida tecnica di approfondimento](Installazione_Eventizer.md)
+
 ## Funzionalità
 
 ### Sito pubblico
 
 - **Home e catalogo:** eventi pubblicati, appuntamenti in evidenza, ricerca con suggerimenti per titolo o sede e filtri per tag.
 - **Navigazione mobile:** il pulsante **Menu** raccoglie i link disponibili per il proprio ruolo; la ricerca resta visibile anche a menu chiuso.
-- **Scheda evento:** descrizione formattata, copertina, date, indirizzo e mappa Google Maps, stato delle iscrizioni, esportazione calendario `.ics` e condivisione via link, LinkedIn, WhatsApp, Telegram o menu del dispositivo, se disponibile.
-- **Programma:** importazione in amministrazione della vista JSON **All data** di Sessionize; agenda pubblica per giorno, orario, sala e relatori, con filtri per sala o track quando disponibili. L'importazione va ripetuta quando cambia il programma.
+- **Scheda evento:** descrizione formattata, copertina, date, indirizzo e mappa Google Maps, link per partecipare online, stato delle iscrizioni ed esportazione calendario `.ics`. **Condividi** apre il riquadro con LinkedIn, WhatsApp, Telegram e **Copia link**.
+- **Programma:** importazione in amministrazione della vista JSON **All data** di Sessionize; agenda pubblica per giorno, orario, sala e relatori, con ricerca testuale e filtri per sala o track quando disponibili. Le sessioni plenarie e di servizio restano visibili con il filtro per sala o track. L'importazione va ripetuta quando cambia il programma. L'agenda con sessioni usa margini più stretti per lasciare spazio alle schede; quando è vuota mantiene l'allineamento con gli altri riquadri. I testi dell'agenda sono di un punto più piccoli.
 - **Aspetto e SEO:** logo, titolo, testi per home e catalogo, tag del footer, metadati e immagini social per evento. Sul dominio di produzione `eventizer.it` sono disponibili sitemap, URL canonici e dati strutturati per le pagine pubbliche; i vecchi slug delle schede pubbliche reindirizzano a quelli nuovi.
-- **App web:** aggiunta alla schermata Home su browser compatibili, istruzioni su iPhone e Android e icona personalizzabile.
+- **App web:** aggiunta alla schermata Home su browser compatibili, istruzioni su iPhone e Android e icona personalizzabile. Le operazioni richiedono una connessione: non è prevista una modalità offline per il desk.
 
 ### Area partecipanti
 
 - Con **Exchange Online**, gli utenti senza password usano un codice inviato alla loro email. Con **Disattivata**, su un'istanza di collaudo, i nuovi utenti scelgono una password e si registrano subito, senza codici o approvazioni. Le credenziali esistenti non cambiano. I nuovi account di collaudo verificano l'indirizzo con un codice dopo la password quando Exchange Online è attivo.
-- Iscrizione con dati precompilati e campi facoltativi per preferenze di pranzo e altre richieste. Il link pubblico rispetta orari e capienza. I link riservati per Sponsor, Speaker e Staff rispettano gli orari, ma consentono l'iscrizione anche a capienza raggiunta. Se l'evento è pieno e la lista d'attesa è attiva, il primo in coda riceve un'offerta quando si libera un posto, da confermare entro 24 ore o prima dell'inizio dell'evento.
+- **Due percorsi di accesso:** da **Iscriviti** si inserisce prima l'email. Chi ha già un account accede e risponde alle domande dell'evento; chi è nuovo compila profilo e domande nello stesso modulo. Da **Accedi** nel menu si entra senza selezionare un evento e si vedono le domande solo quando si sceglie di iscriversi. Le domande sono facoltative e le risposte sono specifiche dell'evento.
+- **Capienza e lista d'attesa:** il link pubblico rispetta orari e capienza. I link riservati per Sponsor, Speaker e Staff rispettano gli orari ma consentono l'iscrizione anche a capienza raggiunta. Con la lista abilitata, quando si libera un posto il primo in coda riceve un'offerta, che scade al primo tra 24 ore, l'inizio dell'evento e la chiusura delle iscrizioni. Lo stato è visibile nel portale anche senza email.
 - **I miei eventi:** stato di iscrizioni e lista d'attesa, biglietto personale con QR visualizzabile a schermo intero e reinviabile via email. L'annullamento invalida il biglietto e libera il posto se non è già stato registrato il check-in.
 - **La mia agenda:** salvataggio delle sessioni preferite e segnalazione di sovrapposizioni. Dopo l'evento, chi ha fatto il check-in può lasciare voto e commento se il feedback è abilitato.
-- Dal profilo, **Dati Sponsor** gestisce il consenso alla condivisione per ogni evento. La preferenza per gli aggiornamenti generali via email è separata: si gestisce da **Aggiornamento Eventi** o dal link di disiscrizione.
+- **Profilo:** aggiorna nome, cognome, azienda o community, ruolo professionale, URL LinkedIn e foto. **Dati Sponsor** gestisce il consenso per ogni evento; **Aggiornamento Eventi** controlla una preferenza separata per le comunicazioni generali, modificabile anche dal link di disiscrizione ricevuto via email.
 
 ### Amministrazione
 
@@ -33,7 +36,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 
 - **Desk:** accesso con account assegnato o PIN a quattro cifre configurato per l'evento; ricerca per nome, email, azienda o QR; scansione da fotocamera, lettore 2D in modalità tastiera o inserimento manuale. L'operatore conferma il check-in e può registrare arrivi senza iscrizione, gestire un'eccezione alla capienza e registrare la consegna del badge.
 - **Badge:** etichette singole, in lotti o ristampabili con lo stesso QR e la categoria dell'evento (**Attendee**, **Speaker**, **Sponsor** o **Staff**); stampa dal browser o salvataggio in PDF nel formato orizzontale 100 × 62 mm. La coda condivisa distingue la preparazione dalla conferma della stampa fisica; i contatori si aggiornano mentre il desk è aperto.
-- **Nuovo arrivo e partecipanti:** l'elenco parte vuoto e si aggiorna mentre scrivi o imposti filtri per categoria, check-in e consegna badge. Per un nuovo arrivo, registra ingresso e scelta sponsor in un clic: usa **Registra con condivisione** solo dopo il sì esplicito del partecipante, altrimenti usa **Registra senza condivisione**.
+- **Nuovo arrivo e partecipanti:** il modulo è a sinistra e l'elenco a destra su schermi ampi. L'elenco parte vuoto e si aggiorna mentre scrivi o imposti filtri per categoria, check-in e consegna badge. Per un nuovo arrivo, registra ingresso e scelta sponsor in un clic: usa **Registra con condivisione** solo dopo il sì esplicito del partecipante, altrimenti usa **Registra senza condivisione**.
 - **Sponsor:** gli operatori acquisiscono i contatti autorizzati scansionando il badge e possono aggiungere note private, incluse come colonna **Note** solo nel CSV della rubrica del proprio stand. I CSV includono solo persone che hanno fatto check-in e autorizzato la condivisione. Gli export di iscritti presenti e di tutti i presenti richiedono l'abilitazione e la pubblicazione per lo stand e sono disponibili dopo l'evento.
 
 ### Email e comunicazioni
@@ -41,6 +44,69 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 - Invio di codici di accesso, biglietti con QR, notifiche di annullamento, offerte dalla lista d'attesa e promemoria configurabili da 1 a 30 giorni prima dell'evento.
 - Campagne verso gli iscritti a un evento o gli account verificati con avvisi attivi: editor con formattazione, dimensione del testo e immagini, bozze, invio in coda o programmato, annullamento prima dell'avvio, limiti di invio e report CSV per destinatario. **Scrivi agli iscritti** apre una bozza con l'evento preselezionato. Lo stesso editor di testo, senza immagini caricate, permette di personalizzare il promemoria automatico di ogni evento, che mantiene i dettagli e il biglietto QR. L'accettazione da parte di Microsoft Graph non certifica il recapito.
 - Modalità **Disattivata** ed **Exchange Online**. Con l'invio disattivato non partono email; lo stato precedente **Test** viene trattato come **Disattivata**. Le notifiche operative per gli indirizzi verificati possono restare in coda nei limiti della loro scadenza.
+
+## Guida operativa
+
+### 1. Prepara e pubblica un evento
+
+1. In **Amministrazione → Nuovo evento** inserisci titolo, slug (la parte finale dell'URL), località, indirizzo, inizio e fine. Per un evento online aggiungi il relativo URL. Lo slug proposto è modificabile; se lo cambi dopo la pubblicazione, il vecchio indirizzo della scheda pubblica reindirizza al nuovo.
+2. Compila la descrizione con l'editor: grassetto, corsivo, sottolineatura, titoli, elenchi semplici o numerati, link ed emoji. Per l'immagine di intestazione usa preferibilmente **1200 × 400 px** (3:1). Per la mappa usa l'indirizzo oppure incolla il collegamento di incorporamento di Google Maps. In **SEO e tag** puoi impostare titolo, descrizione, tag, immagine social (consigliata **1200 × 630 px**) e testo alternativo. In mancanza dell'immagine social dedicata, il portale usa la copertina dell'evento o l'immagine del portale.
+3. Imposta capienza, finestra di iscrizione (ora italiana) e lista d'attesa. Se non imposti una finestra, le iscrizioni sono disponibili dalla pubblicazione alla fine dell'evento. L'apertura del **Desk**, quella dell'**Area Sponsor** e la scelta di mettere l'evento in evidenza sono indipendenti.
+4. In **Campi di iscrizione**, scrivi fino a sei domande di testo e seleziona **Mostra domanda** per ciascuna. Non ci sono caselle fisse per pranzo, note o intolleranze: definiscile solo quando servono. Una domanda che ha già ricevuto risposte può essere disattivata, ma non rinominata. Le risposte già raccolte restano nell'amministrazione e nell'export.
+5. Salva la bozza. Verifica la pagina con **Anteprima pubblica** e **Controlli prima della pubblicazione**. Quando è pronta, attiva **Pubblica nel catalogo** e verifica **Apri pagina pubblica**. Dalla scheda puoi anche duplicare, archiviare o eliminare l'evento.
+
+### 2. Distribuisci i link e carica il programma
+
+| Link di iscrizione | Uso | Comportamento |
+| --- | --- | --- |
+| **Partecipante** | Diffondi la scheda `/eventi/{slug}` | Richiede iscrizioni aperte e disponibilità; propone la lista d'attesa se attiva. Il badge riporta **Attendee**. |
+| **Sponsor**, **Speaker**, **Staff** | Genera e invia ogni link riservato da **Link di iscrizione** | Mantiene la categoria sul badge anche a capienza raggiunta, durante la finestra di iscrizione. Non assegna accessi operativi. |
+
+Rigenerare un link riservato invalida quello precedente, senza cambiare le iscrizioni esistenti. I moduli pubblici e su invito mostrano le stesse domande attive. Dopo la conferma, verifica il QR nel dettaglio in **I miei eventi**. Il reinvio via email usa il QR esistente; un annullamento invalida quel biglietto e un'eventuale nuova iscrizione ne genera uno nuovo.
+
+Per il programma, salva l'ID o l'URL **All data** nella sezione **Agenda Sessionize** e poi scegli **Aggiorna da Sessionize**. Ripeti l'importazione quando il programma cambia. In **La mia agenda**, gli iscritti possono cercare e salvare sessioni, vedere solo quelle salvate e individuare orari sovrapposti.
+
+### 3. Prepara postazioni, ruoli e stand
+
+| Ruolo | Come si assegna | Ambito |
+| --- | --- | --- |
+| **Amministratore** | **Utenti e ruoli → Gestisci** o **Aggiungi utente** | Impostazioni del portale, eventi, account, assegnazioni, report e comunicazioni. |
+| **Operatore desk** | Assegna gli eventi in **Utenti e ruoli**, oppure configura un PIN di quattro cifre per l'evento | L'account apre le aree assegnate; il PIN apre solo il desk selezionato ed è soggetto al limite di tentativi configurato. |
+| **Operatore sponsor** | **Sponsor → Utenti associati** oppure **Utenti e ruoli** | Solo gli stand assegnati. Uno stand può avere più operatori e un operatore più stand. |
+
+La categoria del biglietto è distinta dal ruolo. Un partecipante con badge **Staff** o **Sponsor** non ottiene automaticamente accesso al desk o agli stand. Nella stessa scheda utente puoi assegnare più ruoli operativi e iscrivere direttamente un profilo a un evento.
+
+### 4. Gestisci l'accoglienza e la consegna dei badge
+
+1. Apri il desk dell'evento. Cerca per nome, email, azienda o codice QR, oppure usa i filtri per categoria, check-in e consegna. I sei contatori si aggiornano ogni 15 secondi mentre la pagina è visibile; su mobile sono disposti su due righe da tre.
+2. Scansiona il QR con la fotocamera o con un lettore 2D in modalità tastiera. In alternativa inserisci il codice manualmente. La scansione apre la scheda: scegli **Registra check-in** per confermare la presenza. Se è già registrata, il desk la segnala senza ripetere il check-in.
+3. Per chi non è iscritto usa **Nuovo arrivo**. Conferma l'eccezione alla capienza solo quando intendi ammettere la persona oltre soglia. Mostra l'informativa e registra la scelta di condivisione: premi **Registra con condivisione** soltanto dopo un sì esplicito; altrimenti usa **Registra senza condivisione**. Gli arrivi da desk hanno badge **Attendee**.
+4. Prepara un'etichetta singola o un lotto numerato. **Stampa o salva PDF** apre la stampa del browser: usa **100 × 62 mm**, orientamento orizzontale. Le ristampe mantengono QR e categoria. Nella coda condivisa gli operatori con account possono prendere in carico il lavoro, rilasciarlo, confermare la stampa fisica e registrare la consegna. Preparare il PDF non equivale a stampare o a consegnare il badge.
+
+### 5. Scegli la comunicazione o l'esportazione giusta
+
+Per un promemoria, imposta **Promemoria automatico** da 1 a 30 giorni prima e personalizza il **Testo del promemoria automatico**. Puoi usare grassetto, corsivo, sottolineatura, titoli, dimensione del carattere, elenchi e link HTTPS. Se il testo è vuoto, viene usato quello standard. I dettagli dell'evento, il link per annullare e il QR vengono aggiunti automaticamente, con il link alla mappa quando disponibile.
+
+Per un messaggio manuale usa **Scrivi agli iscritti** nella scheda evento, oppure crea una bozza da **Comunicazioni**. Scegli fra iscritti a un evento e account verificati con avvisi attivi. L'editor delle campagne permette anche fino a tre immagini JPG o PNG da 500 kB ciascuna. Salva la bozza, controlla il numero di destinatari e scegli **Metti in coda ora** o **Programma invio**. Puoi annullare una campagna programmata prima dell'avvio. Il sistema ricalcola i destinatari all'avvio e ne verifica l'idoneità prima dell'invio. Nel report **Accettata dal servizio** significa che Microsoft Graph ha preso in carico il messaggio, non che è arrivato: per il recapito consulta **Message trace** in Exchange.
+
+| Esportazione | Cosa contiene e quando usarla |
+| --- | --- |
+| **Scarica CSV completo iscritti** | Iscrizioni attive con dati anagrafici, professionali e LinkedIn, evento, categoria e risposte facoltative. Per il ristorante estrai solo le informazioni necessarie, senza inoltrare l'intero CSV. |
+| **Presenti → Esporta CSV** | Persone con check-in, compresi gli arrivi da desk; non include le risposte facoltative. |
+| **Report evento** e **Feedback** | Conteggi di iscritti, presenze, annullamenti e assenze a evento concluso; CSV separato per voti e commenti. Il feedback va abilitato e si apre dopo l'evento per chi ha fatto check-in. |
+| **CSV dei contatti dello stand** | Solo contatti acquisiti dal proprio stand, presenti e con condivisione autorizzata; contiene la colonna **Note** con le annotazioni dello stand. |
+| **CSV sponsor degli iscritti / dei presenti** | Il primo riguarda gli iscritti che hanno fatto check-in, il secondo include anche gli arrivi da desk. Entrambi richiedono il consenso, l'abilitazione specifica dello stand e la conclusione dell'evento. L'admin può pubblicarli per sette giorni e consultare il registro dei download. Nessuno dei due include le risposte alle domande personalizzate. |
+| **Report comunicazione** | Stato, esiti e tentativi per indirizzo. In caso di **Esito da verificare**, controlla prima Exchange per evitare un invio duplicato. |
+
+Per acquisire un contatto, l'operatore entra nello stand assegnato, scansiona il badge e conferma la registrazione. Le note sono interne allo stand. Se un partecipante revoca la condivisione in **Profilo → Dati Sponsor**, il contatto non è più esportabile; eventuali file già scaricati non vengono revocati retroattivamente.
+
+### 6. Personalizza il portale
+
+Da **Amministrazione → Aspetto del portale** imposta titolo, logo, visibilità del titolo in testata e metadati della home e del catalogo. Il logo accetta JPG, PNG, WebP e SVG statico fino a 2 MB. Il footer è condiviso tra le aree e può includere tag che aprono il catalogo filtrato.
+
+Per l'app web, carica un PNG quadrato da **512 × 512 px**, fino a 2 MB; il portale prepara anche le versioni **192 × 192** e **180 × 180**. Dal footer l'utente può avviare l'installazione, oppure seguire le istruzioni per aggiungere il sito alla schermata Home. Su iPhone usa **Condividi → Aggiungi alla schermata Home** in Safari; su Android usa **Installa app** o **Aggiungi a schermata Home** nel menu del browser.
+
+Sul dominio di produzione verifica che `/robots.txt` punti a `/sitemap.xml`, che gli eventi pubblicati compaiano nella sitemap e che le pagine abbiano URL canonici e anteprime social coerenti. Le funzioni di indicizzazione sono pensate per `eventizer.it`, non per le istanze di collaudo.
 
 ## Installazione
 
@@ -99,20 +165,53 @@ Per un'installazione in sottocartella, su Nginx aggiungi il prefisso al `locatio
 
 3. Su un'istanza di collaudo separata con l'invio **Disattivato**, crea un evento con dati fittizi. Parti da **Iscriviti**, inserisci un'email nuova e completa profilo, password e domande dell'evento nello stesso modulo. Apri il QR da **I miei eventi** per confermare il check-in dal desk. Prova anche l'accesso dal menu: in quel caso le domande vengono mostrate solo dopo aver scelto l'evento.
 
+I limiti iniziali per le campagne sono 20 tentativi al minuto e 4.000 in 24 ore; quelli complessivi del portale sono 30 e 10.000, rispettivamente. Sono limiti applicativi, non garanzie di recapito né quote del tenant: confrontali con i limiti effettivi di Exchange. Per la configurazione del certificato, le autorizzazioni ristrette alla singola casella e i dettagli della coda, consulta la [guida Microsoft 365](Installazione_Eventizer.md#configura-microsoft-365--exchange-online).
+
 | Area | Percorso |
 | --- | --- |
 | Catalogo e scheda evento | `/eventi`, `/eventi/{slug}` |
+| Iscrizione all'evento | `/eventi/{slug}/iscriviti` |
 | Accesso, registrazione e profilo | `/accedi`, `/accedi/registrati`, `/accedi/profilo` |
 | Eventi e biglietti personali | `/i-miei-eventi` |
 | Amministrazione | `/amministrazione` |
 | Accesso degli operatori | `/area-operativa/accedi` |
 | Desk e sponsor | `/desk/{slug}`, `/sponsor/{slug}` |
+| Servizio email e comunicazioni | `/amministrazione/email-iscritti`, `/amministrazione/comunicazioni` |
+| Aspetto del portale | `/amministrazione/aspetto` |
+
+Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi (ad esempio `/eventizer/amministrazione`).
+
+### Collaudo prima di un evento
+
+1. Su un'istanza separata, con email disattivata e dati fittizi, prova una nuova iscrizione da **Iscriviti**, poi accedi dal menu e iscriviti a un secondo evento con domande diverse. Verifica anche un link riservato, una capienza piena e la lista d'attesa.
+2. Importa un programma con più sale. Prova ricerca, filtri e salvataggio delle sessioni. Apri home, scheda e biglietto da telefono; prova il QR con la fotocamera e con il lettore previsto per l'evento.
+3. Simula il desk con almeno due postazioni: prova check-in, arrivo senza iscrizione, coda condivisa, formato della stampante, ristampa e consegna. Verifica che il QR stampato si legga senza dover modificare la scala di stampa.
+4. Con account assegnati a due stand distinti, controlla che ciascuno acceda solo al proprio stand. Prova acquisizione con consenso, annotazione, revoca e CSV. Verifica che il CSV amministrativo riporti le risposte ai campi facoltativi e che i CSV sponsor non le contengano.
+5. Se usi Exchange Online, prova l'invio alla casella dell'amministratore, il codice di verifica, il biglietto e una campagna con destinatari di collaudo. Verifica cron, coda e recapito prima di usare indirizzi reali.
 
 ## Aggiornamenti e backup
 
-Prima di aggiornare, salva un backup del database PostgreSQL e di tutta la directory `storage/` in una destinazione riservata: contiene configurazione, credenziali, file caricati e, se presenti, impostazioni e certificato email. Distribuisci i nuovi file applicativi conservando `storage/` e le regole del server web. L'applicazione applica gli aggiornamenti dello schema al primo accesso; il ruolo PostgreSQL deve poter modificare le tabelle esistenti.
+1. Salva un backup del **database PostgreSQL** (ad esempio con `pg_dump` in formato custom) e di tutta la directory **`storage/`** in una destinazione riservata. Il database contiene iscrizioni, QR, presenze, foto profilo e nuove copertine; `storage/` contiene la configurazione, il segreto applicativo, asset caricati e, se presenti, impostazioni, certificato e chiave cifrata del servizio email. Conserva insieme i due backup.
+2. Distribuisci `index.php`, `app/` e `assets/` dalla stessa revisione, conservando `storage/` e le regole del server web. È importante aggiornare PHP e CSS insieme: il portale cambia la versione nell'URL dei fogli di stile per sostituire la copia in cache.
+3. Apri `/amministrazione` per applicare le migrazioni automatiche: il ruolo PostgreSQL deve poter modificare le tabelle esistenti. Verifica poi una pagina evento, un accesso, il desk e il worker prima di riaprire il servizio.
+4. Per verificare la procedura di ripristino, ripristina database e `storage/` su un'istanza separata con gli invii bloccati prima di avviare il worker. Non usare la produzione per la prima prova di ripristino.
 
 La precedente modalità di prova del portale non è più disponibile. Gli eventi storici di prova restano consultabili in amministrazione ma non sono pubblicabili: duplicali come bozze se vuoi riusarli. I profili preesistenti di prova richiedono una verifica dell'indirizzo prima di essere riutilizzati; se esiste già un profilo ordinario con quella email, questo ha la precedenza. I vecchi ruoli operativi di prova non vengono promossi. Controlla gli amministratori e le assegnazioni già presenti prima dell'aggiornamento. Le configurazioni SMTP legacy non inviano più: seleziona Exchange Online per riprendere gli invii ordinari e verifica le comunicazioni già pianificate con SMTP.
+
+## Risoluzione dei problemi
+
+| Sintomo | Cosa controllare |
+| --- | --- |
+| Il wizard non si apre | HTTPS riconosciuto da PHP, `EVENTIZER_INSTALLER_KEY` disponibile agli effettivi processi PHP, `storage/` scrivibile, riscrittura degli URL. Per Apache controlla `mod_rewrite`; per Nginx controlla `try_files` e FastCGI. |
+| Il wizard non si collega a PostgreSQL | Host, porta, rete e firewall, `pg_hba.conf`, nome e password del ruolo, TLS e CA. Il wizard mostra la fase e il codice `SQLSTATE`; consulta i log di PHP-FPM. |
+| Un utente con accesso solo tramite codice non riesce ad accedere | Deve essere attivo **Exchange Online**. Disattivare l'invio non assegna una password agli account esistenti. I profili creati con l'invio disattivato, invece, usano la password scelta e, al passaggio a Exchange, confermano la propria email. |
+| Le email rimangono in coda | Verifica modalità, validità del certificato, casella e autorizzazione Exchange, worker e quote. Controlla il report e la traccia Exchange prima di ripetere un invio dall'esito incerto. |
+| L'agenda è vuota o non aggiornata | Usa l'ID o l'URL della vista **All data** corretta, verifica l'accesso HTTPS in uscita e ripeti l'importazione dall'amministrazione. |
+| La fotocamera non si avvia | Usa un URL HTTPS con certificato valido e verifica il permesso del browser. Usa lettore 2D o inserimento manuale come alternativa. |
+| Manca un export sponsor o un contatto | Verifica l'assegnazione, lo stato dello stand, il check-in e il consenso. Per gli export estesi controlla anche il termine dell'evento, il tipo di CSV abilitato e la scadenza della pubblicazione. |
+| Il layout usa stili precedenti | Distribuisci `app/` e `assets/` dalla stessa revisione e verifica l'eventuale cache del server o della CDN. |
+
+Per configurare PostgreSQL e TLS, impostare i permessi Microsoft 365 con Application RBAC, diagnosticare PHP-FPM e approfondire i singoli flussi, consulta la [guida tecnica](Installazione_Eventizer.md).
 
 ## Licenza
 

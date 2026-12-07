@@ -4,15 +4,13 @@ Eventizer è il portale di gestione eventi. L’indirizzo di produzione previsto
 
 ## Aggiorna il portale esistente
 
-Sovrascrivi i file del portale con il contenuto della cartella `web/`, compreso il file nascosto `.htaccess` alla radice. Conserva la cartella `storage/` e i relativi file generati. Al primo accesso con la nuova versione, il portale aggiorna automaticamente le tabelle e conserva utenti, ruoli, iscrizioni, QR e copertine esistenti. Il ruolo proprietario delle tabelle creato dall’installatore dispone del permesso richiesto. Usa `/amministrazione` per ritrovare gli eventi e gli utenti esistenti.
-
-Dopo l’aggiornamento verifica che gli indirizzi del portale siano gestiti dal server web. Carica anche `assets/portal-v2.css` e `assets/portal-v2.js`, gli indirizzi usati da questa versione per stili e interazioni. Se nella directory c’è già un file `.htaccess` con regole personalizzate, integra le regole del pacchetto in quel file.
+Esegui il [backup](README.md#aggiornamenti-e-backup), poi aggiorna `index.php`, `app/` e `assets/` dalla stessa revisione del repository. Conserva `storage/` e le regole del server web. Al primo accesso con la nuova versione, il portale aggiorna automaticamente le tabelle. Il ruolo PostgreSQL deve poter modificare le tabelle esistenti. Usa `/amministrazione` per ritrovare gli eventi e gli utenti.
 
 ## Cosa caricare
 
-1. Estrai `Eventizer.zip` sul Mac.
-2. Carica **solo il contenuto della cartella `web/`** nella directory web del nuovo portale, inclusi i file nascosti. Usa la radice del nuovo sito oppure una cartella dedicata come `/eventi-test/`. Tieni `CHIAVE_INSTALLAZIONE.txt` sul Mac.
-3. Apri l’indirizzo HTTPS del portale. Parte la configurazione guidata. Puoi usare anche `index.php?r=setup` nella stessa directory.
+1. Clona il repository privato con un account autorizzato. Segui la [procedura del README](README.md#1-pubblica-i-file-e-configura-il-server-web) per copiare `index.php`, `app/`, `assets/` e `storage/`, inclusi i file di protezione nascosti. Usa la radice del sito o una sottocartella dedicata, per esempio `/eventi-test/`.
+2. Configura HTTPS, riscrittura degli URL e protezione di `app/` e `storage/`. Genera la chiave per questa installazione come descritto nel [wizard](README.md#2-completa-il-wizard); non copiarla nella directory pubblica.
+3. Apri l’indirizzo HTTPS del portale. Puoi usare anche `index.php?r=setup` nella stessa directory.
 
 Il pacchetto contiene PHP, stili e script. La configurazione e le tabelle sono generate dal browser. Composer, Node e procedure di importazione SQL manuali non servono sul server.
 
@@ -27,7 +25,7 @@ Il pacchetto contiene PHP, stili e script. La configurazione e le tabelle sono g
 
 ### Apache su Red Hat
 
-Il file `.htaccess` incluso gestisce gli URL delle quattro aree. Verifica che `mod_rewrite` sia caricato con `sudo httpd -M | grep rewrite_module` e che la directory del portale permetta `AllowOverride FileInfo AuthConfig`. Se cambi la configurazione di Apache, esegui `sudo apachectl configtest && sudo systemctl reload httpd`.
+Crea il `.htaccess` alla radice del portale con le [regole del README](README.md#1-pubblica-i-file-e-configura-il-server-web). I file inclusi in `app/` e `storage/` bloccano invece l'accesso diretto a quelle directory. Verifica che `mod_rewrite` sia caricato con `sudo httpd -M | grep rewrite_module` e che la directory del portale permetta `AllowOverride FileInfo AuthConfig`. Se cambi la configurazione di Apache, esegui `sudo apachectl configtest && sudo systemctl reload httpd`.
 
 ### Nginx
 
@@ -161,7 +159,7 @@ Salva l’evento e usa **Anteprima pubblica** anche quando è in bozza. **Contro
 
 In **Amministrazione → Gestisci evento → Link di iscrizione**, il link **Partecipante** apre la consueta pagina pubblica dell’evento. Genera separatamente i link **Sponsor**, **Speaker** e **Staff** e inviali in privato: chi li riceve può usarli per iscriversi direttamente dopo l’accesso, anche a capienza raggiunta. La finestra di iscrizione vale per tutti e ogni iscrizione conta nel totale. Rigenerare un link invalida quello precedente e non cambia le iscrizioni già confermate. Una categoria vale solo per quell’evento e non abilita alcuna area operativa.
 
-Nella creazione o modifica dell’evento, apri **Campi di iscrizione**. Scrivi fino a sei domande facoltative di testo e seleziona **Mostra domanda** per ciascuna da attivare. Non ci sono campi predefiniti per pranzo o note. I campi attivi compaiono dopo l’accesso nei moduli pubblici e su invito. Anche chi ha già un account risponde di nuovo per ogni evento. Le risposte già raccolte con i campi precedenti restano consultabili ed esportabili dall’amministrazione.
+Nella creazione o modifica dell’evento, apri **Campi di iscrizione**. Scrivi fino a sei domande facoltative di testo e seleziona **Mostra domanda** per ciascuna da attivare. Non ci sono campi predefiniti per pranzo o note. Nei moduli pubblici e su invito i nuovi utenti vedono le domande insieme al profilo; chi ha già un account le vede dopo l’accesso. Le risposte sono specifiche dell’evento. Le risposte già raccolte con i campi precedenti restano consultabili ed esportabili dall’amministrazione.
 
 Le risposte sono disponibili agli amministratori nella voce **Richieste** dell’elenco e nel CSV **Iscritti**. Disattivare una domanda non cancella le risposte già raccolte. Non compaiono nel CSV **Presenti** né negli export sponsor. Prima di inviare dati al ristorante, estrai dal CSV solo le informazioni necessarie per preparare e distribuire i pasti.
 
@@ -207,7 +205,7 @@ Nel dettaglio dell’iscrizione, scegli **Annulla iscrizione**, spunta la confer
 
 Eventizer accoda notifiche operative per i destinatari idonei. Con il servizio su **Disattivata** non vengono spedite. Gli account creati senza verifica non ricevono notifiche all’indirizzo non verificato.
 
-Alla conferma dell’iscrizione verifica i dati precompilati. Nome e cognome sono obbligatori. Azienda, associazione o community e ruolo sono facoltativi. L’iscrizione conserva i dati confermati per quell’evento e li riusa nel profilo per i moduli successivi.
+Se il profilo non contiene nome o cognome, il modulo chiede di completare i dati anagrafici. Altrimenti riusa il profilo esistente senza richiedere di nuovo gli stessi dati. Le domande personalizzate, invece, valgono solo per l’evento a cui ti stai iscrivendo.
 
 In fondo a **Profilo** trovi **Aggiornamento Eventi**. La pagina successiva mostra lo stato della preferenza e permette di disattivare o riattivare gli aggiornamenti.
 
@@ -216,7 +214,7 @@ In fondo a **Profilo**, apri **Dati Sponsor** e scegli un evento per autorizzare
 ## Comunicazioni agli iscritti
 
 1. Vai in **Amministrazione → Comunicazioni**. In **Limiti e link** indica l’indirizzo HTTPS pubblico del portale, inclusa l’eventuale sottocartella. Serve per i link di disiscrizione dagli avvisi generali.
-2. Crea una comunicazione. **Iscritti a un evento** seleziona gli iscritti validi per l’evento scelto. **Iscritti al portale con avvisi attivi** seleziona gli account verificati abilitati agli avvisi. Gli avvisi sono attivi per impostazione predefinita sui nuovi account. Le preferenze già registrate vengono conservate. Gli iscritti possono gestire la preferenza in fondo alla pagina **Profilo** o disattivarla attraverso il link presente nell’email.
+2. Crea una comunicazione. **Iscritti a un evento** seleziona gli iscritti idonei all’invio per l’evento scelto. **Iscritti al portale con avvisi attivi** seleziona gli account verificati abilitati agli avvisi. Gli avvisi sono disattivati per i profili creati con l’invio disattivato. Le preferenze già registrate vengono conservate. Gli iscritti possono gestire la preferenza in fondo alla pagina **Profilo** o disattivarla attraverso il link presente nell’email.
 3. Scrivi l’oggetto e il messaggio. Se parti da **Scrivi agli iscritti** nella scheda evento, il pubblico dell’evento è già selezionato. L’editor supporta titoli, grassetto, corsivo, sottolineatura, aumento e riduzione della dimensione del testo, elenchi e link HTTPS. Puoi incorporare fino a tre immagini JPG o PNG da 500 kB ciascuna. Le immagini caricate vengono incluse nel messaggio. Il backup della cartella `storage/` deve includere anche questi file.
 4. Salva la bozza, verifica il numero di indirizzi e scegli **Metti in coda ora** oppure **Programma invio** indicando data e ora in Italia. Il worker esegue entrambi gli invii. Puoi annullare una comunicazione programmata fino all’avvio. Il pubblico viene ricalcolato all’avvio e l’idoneità verificata prima dell’invio a ciascun destinatario.
 5. Apri la scheda della comunicazione per leggere l’anteprima, seguire l’avanzamento o esportare il CSV con esiti e tentativi per indirizzo. Se il portale perde la conferma durante un invio, il report indica **Esito da verificare**. Usa la traccia di Exchange prima di riprovare per evitare un duplicato.
@@ -258,7 +256,7 @@ L’operatore dello stand può scaricare durante l’evento **CSV dei contatti d
 ## Primo test
 
 1. Su un'istanza di collaudo separata, crea un evento con dati fittizi, abilita desk e sponsor e pubblicalo nel catalogo.
-2. Registra e attiva un account come indicato sopra, iscriviti dalla pagina pubblica e cerca il nominativo al desk.
+2. Con l’invio disattivato, apri **Iscriviti**, inserisci un indirizzo fittizio e completa profilo, password e domande dell’evento senza codice. Cerca poi il nominativo al desk.
 3. Aggiungi un endpoint Sessionize **All data**. Usa **Agenda Sessionize → Aggiorna da Sessionize** e prova il filtro tra due o più sale.
 4. Registra un arrivo al desk, prepara la sua etichetta e salvala in PDF o stampala dal browser su formato orizzontale 100 × 62 mm. Controlla la coda da un secondo account. La conferma della stampa fisica è esplicita nella coda.
 5. Con un utente sponsor collegato allo stand, scansiona il QR, conferma il contatto, aggiungi una nota e verifica il CSV. Prova lo stesso account su un altro stand. Per il CSV di tutti i presenti occorrono abilitazione dello stand, pubblicazione dell’export da parte dell’admin, termine dell’evento e autorizzazione alla condivisione per ciascun record.
@@ -268,6 +266,6 @@ L’operatore dello stand può scaricare durante l’evento **CSV dei contatti d
 
 - Verificati in locale il flusso di installazione su un database predisposto, gli URL in sottocartella, vista pubblica, compilazione dell’editor evento, iscrizioni con capienza, agenda a sei track, ruoli, PIN, check-in e CSV. L’iscrizione diretta e la verifica con codice sono state collaudate senza invii reali. Firma del certificato, richiesta Graph, priorità e ritentativi sono stati collaudati con risposte simulate.
 - Le comunicazioni sono state provate con risposte simulate del servizio email. Il collaudo ha coperto l’editor, la coda, l’export, il controllo dei destinatari, le quote e i tentativi differiti.
-- Il rilascio con menu per area, SEO e QR è stato provato in locale. Sono stati verificati l’aggiornamento delle tabelle, i permessi delle aree, i reindirizzamenti degli eventi, le direttive di indicizzazione, l’invio SMTP di prova e la richiesta Graph simulata con il QR. Restano da verificare in sede la scansione con il telefono, il lettore 2D e la stampa sulla Brother.
+- Il rilascio con menu per area, SEO e QR è stato provato in locale. Sono stati verificati l’aggiornamento delle tabelle, i permessi delle aree, i reindirizzamenti degli eventi, le direttive di indicizzazione e la richiesta Graph simulata con il QR. Restano da verificare in sede la scansione con il telefono, il lettore 2D e la stampa sulla Brother.
 - Da verificare sulle VM Azure la creazione di un database partendo dal solo ruolo, la configurazione Sessionize dell’evento, il funzionamento su tre postazioni e sulle Brother QL‑700, il ripristino e il picco di giorno evento. Per Exchange Online resta il collaudo con il tenant e la casella effettivi.
-- Restano da sviluppare la modalità offline con riconciliazione, feedback e contatti tra partecipanti, e gli inviti operativi via email. Questa versione aggiorna il precedente portale PHP. L’eventuale storico del vecchio portale .NET richiede una migrazione separata.
+- Il feedback post-evento è disponibile per i partecipanti con check-in. Non sono previste la modalità offline con riconciliazione, una rubrica tra partecipanti o l’assegnazione dei ruoli operativi tramite invito email. L’eventuale storico del vecchio portale .NET richiede una migrazione separata.
