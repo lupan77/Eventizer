@@ -31,8 +31,8 @@
 .event-agenda .agenda-controls label{font-size:calc(.88rem - 1pt)}
 .event-agenda .agenda-controls{margin-bottom:.9rem;align-items:end}
 .agenda-day{margin-top:1.3rem}
-.agenda-slot{display:grid;grid-template-columns:4rem minmax(0,1fr);align-items:start;gap:.8rem;margin-block:.6rem}
-.agenda-time{font-variant-numeric:tabular-nums;color:var(--cyan);font-weight:750;margin:.8rem 0 0}
+.agenda-slot{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:start;gap:1.15rem;margin-block:.6rem}
+.agenda-time{font-size:calc(1em - 1pt);font-variant-numeric:tabular-nums;color:var(--cyan);font-weight:750;margin:.8rem 0 0}
 .agenda-parallel{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.5rem}
 .event-agenda .session-card{min-width:0;margin:0;overflow-wrap:anywhere;background:#0c1a2a;border:1px solid #2e4a64;border-radius:.75rem;padding:.68rem}
 .event-agenda .session-card summary{cursor:pointer}
@@ -42,6 +42,6 @@
 .event-agenda .session-card .description{margin:.65rem 0 0;color:#d5e4ef;font-size:calc(.92rem - 1pt);white-space:pre-line}
 @media(max-width:670px){
  .event-location,.event-editor .split,.event-agenda .agenda-controls{grid-template-columns:1fr}
- .agenda-slot{grid-template-columns:1fr;gap:.35rem}
+ .agenda-slot{grid-template-columns:1fr;gap:.175rem}
  .agenda-time{margin:.35rem 0 0}
 }
