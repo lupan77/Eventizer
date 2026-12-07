@@ -109,6 +109,7 @@ button:hover,.button:hover{background:#a5efff}
 .catalog-grid .event-card:hover { border-color:#4c91ba; background:#142843; }
 .cover-link { display:block; overflow:hidden; background:#173652; }
 .cover-link img,.cover-link .event-art { display:block; width:100%; height:auto; aspect-ratio:1.88; object-fit:cover; }
+.featured-events .cover-link :is(img,.event-art) { aspect-ratio:3/1; object-fit:contain; }
 .cover-link .event-art {
  background:radial-gradient(ellipse at 82% 25%,var(--accent),transparent 72%),linear-gradient(147deg,#142c53,#11213a);
 }
