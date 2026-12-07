@@ -18,13 +18,17 @@
 .event-intro-location{font-size:clamp(1.15rem,2.4vw,1.45rem);margin-bottom:.28rem}
 .event-dates{color:#bfd4e6}
 .event-header-image{display:block;width:100%;aspect-ratio:3/1;min-height:10rem;max-height:28rem;object-fit:cover;border-radius:1.2rem;margin:0 0 1rem}
-.event-public>.surface{margin-block:1.1rem;padding-inline:var(--event-content-padding)}
+.event-public>.surface{margin-block:1.1rem}
+.event-public>.surface:not(.event-agenda-populated){padding-inline:var(--event-content-padding)}
 .event-prose{overflow-wrap:anywhere}
 .event-prose > :last-child,.event-editor-input > :last-child{margin-bottom:0}
 .event-location{display:grid;grid-template-columns:minmax(0,.68fr) minmax(0,1.32fr);align-items:start;gap:1.25rem}
 .event-location address{font-style:normal;color:var(--muted);margin-bottom:.75rem}
 .event-location iframe{display:block;width:100%;height:clamp(14rem,30vw,21rem);border:0;border-radius:.75rem}
-.event-agenda{scroll-margin:1rem}
+.event-agenda{scroll-margin:1rem;font-size:calc(1em - 1pt)}
+.event-agenda>h2{font-size:calc(1.38rem - 1pt)}
+.event-agenda .agenda-day{font-size:calc(1.23rem - 1pt)}
+.event-agenda .agenda-controls label{font-size:calc(.88rem - 1pt)}
 .event-agenda .agenda-controls{margin-bottom:.9rem;align-items:end}
 .agenda-day{margin-top:1.3rem}
 .agenda-slot{display:grid;grid-template-columns:4rem minmax(0,1fr);align-items:start;gap:.8rem;margin-block:.6rem}
@@ -33,9 +37,9 @@
 .event-agenda .session-card{min-width:0;margin:0;overflow-wrap:anywhere;background:#0c1a2a;border:1px solid #2e4a64;border-radius:.75rem;padding:.68rem}
 .event-agenda .session-card summary{cursor:pointer}
 .event-agenda .session-card summary strong,.event-agenda .session-card summary span{display:block}
-.event-agenda .session-card summary span{color:var(--muted);font-size:.87rem}
-.event-agenda .session-card summary small{color:var(--cyan);font-weight:700}
-.event-agenda .session-card .description{margin:.65rem 0 0;color:#d5e4ef;font-size:.92em;white-space:pre-line}
+.event-agenda .session-card summary span{color:var(--muted);font-size:calc(.87rem - 1pt)}
+.event-agenda .session-card summary small{color:var(--cyan);font-size:calc(.84rem - 1pt);font-weight:700}
+.event-agenda .session-card .description{margin:.65rem 0 0;color:#d5e4ef;font-size:calc(.92rem - 1pt);white-space:pre-line}
 @media(max-width:670px){
  .event-location,.event-editor .split,.event-agenda .agenda-controls{grid-template-columns:1fr}
  .agenda-slot{grid-template-columns:1fr;gap:.35rem}

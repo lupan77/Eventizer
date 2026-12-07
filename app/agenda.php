@@ -106,9 +106,11 @@ function renderAgenda(array $event,bool $showEmpty=true,?array $personal=null): 
    'room'=>$room,'labels'=>array_unique($labels),'filters'=>$options,'speakers'=>$nameList,'common'=>$common,
   ];
  }
- $html='<section id=agenda class="surface event-agenda"><h2>'.($personal&&$personal['only_saved']?'Sessioni salvate':'Agenda').'</h2>';
- if(!$groups)return $showEmpty?$html.'<p>'.($personal&&$personal['only_saved']?'Nessuna sessione salvata.':'Programma non ancora disponibile.').'</p></section>':'';
+ if(!$groups&&!$showEmpty)return '';
  $GLOBALS['event_assets']=true;
+ $html='<section id=agenda class="surface event-agenda'.($groups?' event-agenda-populated':'').'"><h2>'.
+  ($personal&&$personal['only_saved']?'Sessioni salvate':'Agenda').'</h2>';
+ if(!$groups)return $html.'<p>'.($personal&&$personal['only_saved']?'Nessuna sessione salvata.':'Programma non ancora disponibile.').'</p></section>';
  $html.='<div class="agenda-controls split" data-agenda-controls hidden>'.
   in('Cerca nell’agenda','agenda_search','','search',false,'placeholder="Sessione o relatore" data-agenda-search');
  if(count($filters)>1){
