@@ -92,30 +92,27 @@ function reception(string $r,bool $p): void {
  case 'desk-sync':if(!$p)break;deskSync($id);
  case 'desk-checkin':
  case 'desk-deliver':
- case 'desk-share':
  case 'desk-reset-pdf':
   if(!$p)break;
   $person=id('person');$args=[$id,$person];
   $statement=match($r){
    'desk-checkin'=>'UPDATE people SET checked_in=coalesce(checked_in,clock_timestamp()) WHERE event_id=? AND id=? AND eligible',
    'desk-deliver'=>'UPDATE people SET delivered=coalesce(delivered,clock_timestamp()) WHERE event_id=? AND id=? AND checked_in IS NOT NULL',
-   'desk-share'=>'UPDATE people SET sharing=NOT sharing,sharing_registrants=false WHERE event_id=? AND id=?',
    'desk-reset-pdf'=>'UPDATE people SET badge_pdf=NULL WHERE event_id=? AND id=?'
   };
-  if($r==='desk-share' && (!standard()||!flag(me()['admin'])))error(403,'La scelta di condivisione richiede autorizzazione amministrativa.');
   $n=$r==='desk-checkin'?atomic(function()use($id,$statement,$args){
    lockOpenDesk($id);
    return query($statement,$args)->rowCount();
   }):query($statement,$args)->rowCount();
   if($n)audit($r,$id);
-  flash(!$n?'Operazione non disponibile.':match($r){'desk-checkin'=>'Presenza registrata.','desk-deliver'=>'Consegna registrata.','desk-share'=>'Scelta di condivisione aggiornata.',default=>'Stato PDF azzerato.'});
+  flash(!$n?'Operazione non disponibile.':match($r){'desk-checkin'=>'Presenza registrata.','desk-deliver'=>'Consegna registrata.',default=>'Stato PDF azzerato.'});
   amvRedirect('desk',['e'=>$id,'q'=>isset($_POST['q'])?field('q',200):'','size'=>(id('size')?:50),'p'=>(id('p')?:1)]+deskFilterParams());
  case 'desk-arrival':
   if(!$p)break;
   $first=field('first',100);$last=field('last',100);$email=email();$key=field('request',40);
   if(!$first||!$last||!preg_match('/\A[a-f0-9]{32}\z/',$key))throw new DomainException('Controlla nome, cognome e richiesta.');
   if(!isset($_POST['privacy']))throw new DomainException('Conferma di aver mostrato l’informativa.');
-  $choice=field('arrival_sharing',8);
+  $choice=field('arrival_sharing',8)?:'no';
   if(!in_array($choice,['yes','no'],true))
    throw new DomainException('Indica se il partecipante ha autorizzato o rifiutato la condivisione.');
   $sharing=$choice==='yes';
@@ -167,7 +164,7 @@ function reception(string $r,bool $p): void {
   if(!$people)error(404,'Nessuna etichetta disponibile.');
   $keys=array_column($people,'id');$marks=implode(',',array_fill(0,count($keys),'?'));
   query("UPDATE people SET badge_pdf=coalesce(badge_pdf,clock_timestamp()) WHERE event_id=? AND id IN ($marks)",[$id,...$keys]);
-  printBadges($event,$people,$id,$block);return;
+  printBadges($event,$people,$id,$block,$person>0&&id('stampa')===1);return;
  case 'desk':
   if($p)break;
   deskView($event,$id);return;
@@ -216,10 +213,9 @@ function deskView(array $e,int $id): void {
    return post($r,$args).'<input type=hidden name=q value="'.h($q).'">'.button($label,$class).'</form>';
   };
   if(!$x['checked_in']&&flag($x['eligible']))$results.=$action('desk-checkin','Check-in','');
-  if(flag($x['eligible']))$results.=$action('badge','Badge');
+  if(flag($x['eligible'])||$x['checked_in'])$results.=deskPrintButton($id,(int)$x['id']);
   if($x['checked_in']&&!$x['delivered'])$results.=$action('desk-deliver','Consegnato');
   if($x['badge_pdf'])$results.=$action('desk-reset-pdf','Azzera stato');
-  if(standard()&&flag(me()['admin']))$results.=$action('desk-share',flag($x['sharing'])?'Revoca condivisione':'Registra condivisione');
   $results.='</div></li>';
  }
  $params=['e'=>$id,'vista'=>'registrazione','size'=>$size,'q'=>$q]+$filters;
@@ -241,6 +237,8 @@ function deskView(array $e,int $id): void {
  $defaultScan=array_diff_key($_GET,array_flip(['e','r']))===[]?
   ' data-mobile-scan="'.h(url('desk-fast',['e'=>$id])).'"':'';
  $html=heading('Accoglienza',$e['title']).deskLiveMarkup($id,$count).
+  '<section class="surface desk-reader" aria-labelledby=desk-reader-heading><h2 id=desk-reader-heading>Scansiona con il lettore QR</h2>'.
+  deskReaderForm($id).'</section>'.
   '<section class=surface aria-labelledby=desk-search-heading><h2 id=desk-search-heading>Cerca partecipante</h2>'.
   '<form class="searchbar desk-searchbar" id=desk-search method=get action="'.h(url('desk',['e'=>$id])).'"'.$defaultScan.'>'.
   '<input type=hidden name=vista value=registrazione>'.
@@ -250,10 +248,8 @@ function deskView(array $e,int $id): void {
   '<input type=hidden name=request value="'.bin2hex(random_bytes(16)).'"><div class=split>'.in('Nome','first').in('Cognome','last').'</div>'.
   in('Email','email','','email').in('Azienda','company','','text',false).in('Ruolo','job','','text',false).
   check('Informativa mostrata','privacy',true).
-  '<p class=muted>Mostra l’informativa. Usa «Registra con condivisione» solo dopo un sì esplicito del partecipante alla condivisione con gli sponsor.</p>'.
-  '<div class=row><button type=submit hidden disabled></button>'. // Enter in a field must not grant consent.
-  '<button type=submit name=arrival_sharing value=yes>Registra con condivisione</button>'.
-  '<button type=submit class=secondary name=arrival_sharing value=no>Registra senza condivisione</button></div></form></section></div>'.
+  '<label class=toggle><input type=checkbox name=arrival_sharing value=yes> Il partecipante acconsente alla condivisione con gli sponsor</label>'.
+  button('Registra arrivo').'</form></section></div>'.
   '<div class=toolbar>'.a('desk-queue','Stampa e postazioni',['e'=>$id],'button secondary').'</div>';
  page('Accoglienza',$html);
 }
@@ -288,9 +284,9 @@ function badgeBatches(int $id,array $event,bool $p): void {
  if($plan)$body.=post('desk-batches',['e'=>$id]).'<input type=hidden name=operation value=reset>'.button('Azzera divisione','secondary').'</form>';
  page('Lotti',$body.'</aside></div>');
 }
-function printBadges(array $e,array $people,int $id,int $block): void {
+function printBadges(array $e,array $people,int $id,int $block,bool $openPrint=false): void {
  $title=$block?'Badge · blocco '.$block:'Etichette badge';
- $html=heading($title,$e['title']).'<div class="toolbar no-print"><button type=button id=print-page>Stampa o salva PDF</button>'.
+ $html=heading($title,$e['title']).'<div class="toolbar no-print"><button type=button id=print-page'.($openPrint?' data-open-print':'').'>Stampa o salva PDF</button>'.
   a('desk-queue','Stampa e postazioni',['e'=>$id]).'<p>100 × 62 mm, orizzontale, scala 100%, senza margini o intestazioni.</p></div><div class=labels>';
  foreach($people as $x){
   $category=registrationBadgeLabel($x['registration_kind']);
@@ -299,7 +295,7 @@ function printBadges(array $e,array $people,int $id,int $block): void {
    '<div class=label-code><span class=label-category>'.h($category).'</span>'.
    '<span class=qr data-qr="'.h($x['badge']).'"></span></div></div></article>';
  }
- page($title,$html.'</div><script defer src="'.h(asset('qrcode.js')).'"></script><script defer src="'.h(asset('badges.js')).'"></script>');
+ page($title,$html.'</div><script defer src="'.h(asset('qrcode.js')).'"></script><script defer src="'.h(asset('badges.js?v=2')).'"></script>');
 }
 
 function printQueue(int $eventId, array $event, bool $isPost): void {

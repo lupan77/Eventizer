@@ -4,23 +4,17 @@ defined('AMV') || exit;
 
 function deskFast(array $event): void {
  $id=(int)$event['id'];$params=['e'=>$id];
- $body=heading('Scansiona QR',$event['title']).
-  '<section class="surface setup desk-scan" id=desk-offline data-sync="'.h(url('desk-sync',$params)).
+ $body='<section class="surface setup desk-scan" id=desk-offline data-sync="'.h(url('desk-sync',$params)).
+  '" data-desktop-scan="'.h(url('desk-scan',$params)).
   '" data-scope="'.h(portalBase().':'.$id.':'.me()['id']).'">'.csrf().
-  '<p>Sincronizza prima di iniziare. Tieni aperta questa pagina: ogni QR riconosciuto viene messo in coda senza ulteriore conferma.</p>'.
-  '<div class=desk-scan-state><strong id=desk-state role=status>Da verificare</strong><span id=desk-pending></span></div>'.
-  '<p id=desk-network>In attesa di sincronizzazione.</p>'.
-  '<div class=toolbar><button type=button id=desk-retry class=secondary>Sincronizza ora</button>'.
-  a('desk-scan','Verifica singola e stampa etichetta',$params).'</div><hr>'.
-  '<button type=button id=camera-start disabled>Apri fotocamera</button>'.
-  '<video id=camera-video hidden playsinline muted></video><p id=camera-status role=status></p>'.
-  '<form method=post>'.in('Codice biglietto','code','','text',true,
-   'id=badge-code maxlength=32 autocomplete=off autocapitalize=none spellcheck=false data-submit-scan data-no-autofocus disabled').
-  '<button id=desk-queue-scan disabled>Acquisisci QR</button></form>'.
-  '<p id=desk-scan-result role=status></p><ul id=desk-sync-results class=list aria-live=polite></ul>'.
-  '<noscript><p>Per la scansione rapida è necessario JavaScript.</p></noscript></section>';
- foreach(['desk-offline.js?v=2','jsqr.js','scanner.js?v=3'] as $script)$body.='<script defer src="'.h(asset($script)).'"></script>';
- page('Scansiona QR',$body);
+  '<h1>Scansiona QR</h1><button type=button id=camera-start disabled>Apri fotocamera</button>'.
+  '<video id=camera-video hidden playsinline muted></video>'.
+  '<p id=camera-status role=status>Preparazione della scansione…</p>'.
+  '<button type=button id=desk-retry class=secondary hidden>Riprova</button>'.
+  '<form hidden><input id=badge-code type=hidden data-submit-scan data-no-autofocus></form>'.
+  '<noscript><p>Per usare la fotocamera è necessario JavaScript.</p></noscript></section>';
+ foreach(['desk-offline.js?v=3','jsqr.js','scanner.js?v=4'] as $script)$body.='<script defer src="'.h(asset($script)).'"></script>';
+ page('Scansiona QR',$body,['desk_camera'=>true]);
 }
 
 function deskSync(int $id): never {

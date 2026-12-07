@@ -4,4 +4,6 @@ document.querySelectorAll("[data-qr]").forEach(node => {
     code.make();
     node.innerHTML = code.createSvgTag(3, 12);
 });
-document.querySelector("#print-page")?.addEventListener("click", () => window.print());
+const printButton = document.querySelector("#print-page");
+printButton?.addEventListener("click", () => window.print());
+if (printButton?.hasAttribute("data-open-print")) window.addEventListener("load", () => window.print(), {once:true});

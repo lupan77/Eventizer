@@ -8,6 +8,7 @@ start?.addEventListener("click", async () => {
     const status = document.querySelector("#camera-status");
     let stream;
     start.disabled = true;
+    status.textContent = "";
     try {
         stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
         video.srcObject = stream;
@@ -26,7 +27,6 @@ start?.addEventListener("click", async () => {
                 if (/^[0-9a-f]{32}$/i.test(code?.data??"")) {
                     badgeInput.value=code.data;
                     if (badgeInput.hasAttribute("data-submit-scan")) {
-                        status.textContent="Codice acquisito.";
                         badgeInput.form.requestSubmit();
                     } else {
                         status.textContent="Codice acquisito. Seleziona Verifica contatto.";
@@ -37,6 +37,6 @@ start?.addEventListener("click", async () => {
             await new Promise(resolve=>setTimeout(resolve,150));
         }
         status.textContent="Nessun QR AMV rilevato.";
-    } catch { status.textContent="Fotocamera non disponibile. Inserisci il codice manualmente."; }
+    } catch { status.textContent=badgeInput.type==="hidden"?"Fotocamera non disponibile.":"Fotocamera non disponibile. Inserisci il codice manualmente."; }
     finally {stream?.getTracks().forEach(track=>track.stop());video.hidden=true;start.disabled=false;}
 });

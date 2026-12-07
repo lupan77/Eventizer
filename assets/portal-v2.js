@@ -195,8 +195,11 @@ if(siteSearch){
 
 const search=document.querySelector("#desk-search");
 if(search){
-    if(search.dataset.mobileScan&&!location.hash&&matchMedia("(max-width: 760px)").matches){
+    const mobile=matchMedia("(max-width: 760px), (hover: none) and (pointer: coarse)").matches;
+    if(search.dataset.mobileScan&&!location.hash&&mobile){
         location.replace(search.dataset.mobileScan);
+    }else if(!mobile&&matchMedia("(pointer: fine)").matches&&!location.search&&!location.hash){
+        document.querySelector(".desk-reader #badge-code")?.focus({preventScroll:true});
     }
     let timer,controller;
     const status=document.querySelector("#search-status");

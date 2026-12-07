@@ -150,7 +150,7 @@ function page(string $title,string $body,array $meta=[]): void {
  $search=$portal?publicSearchBar($route==='catalog'?publicSearchTerm():''):'';
  $subnav=$portal?portalAreaNavigation($staff):'';
  $notice=$_SESSION['notice']??null;unset($_SESSION['notice']);
- $css=h(asset('portal-v2.css').'?v=35');$js=h(asset('portal-v2.js').'?v=12');
+ $css=h(asset('portal-v2.css').'?v=36');$js=h(asset('portal-v2.js').'?v=13');
  $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-unsubscribe','participant-enrol',
   'participant-cancel','participant-email-preference','participant-sponsor-preferences','participant-sharing','participant-real-access'],true)?
   'wrap account-entry':'wrap';
@@ -167,7 +167,7 @@ function page(string $title,string $body,array $meta=[]): void {
  $footer=portalFooter($meta);
  echo '<!doctype html><html lang=it><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>'.h($browserTitle).
   '</title><link rel=stylesheet href="'.$css.'"><script defer src="'.$js.'"></script>'.$extra.'</head><body class="area-'.h($area).
-  ($staff&&standard()?' has-role-nav':'').'">'.
+  ($staff&&standard()?' has-role-nav':'').(!empty($meta['desk_camera'])?' desk-camera-page':'').'">'.
   '<a class=skip href=#content>Vai al contenuto</a><header'.($portal?' class=portal-header':'').'><div class="wrap top"><a class=brand href="'.
   h(url($portal?'home':$sectionRoute)).'"'.($showHeading?'':' aria-label="'.$site.'"').'>'.siteMark().
   ($showHeading?'<strong>'.$site.'<small>'.h($portal?'Portale eventi':$sectionTitle).'</small></strong>':'').'</a>'.

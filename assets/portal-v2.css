@@ -168,8 +168,6 @@ html { scrollbar-gutter:stable both-edges; }
 .section-tabs a{border:1px solid var(--line);border-radius:.65rem;padding:.55rem .8rem;color:var(--ink);text-decoration:none}
 .section-tabs a:is(:hover,[aria-current=page]){background:#183950;border-color:var(--cyan)}
 [data-event-panel]+[data-event-panel],[data-event-editor-tabs] .event-save{margin-top:1rem}
-.desk-scan-state{position:sticky;top:.5rem;z-index:1;display:flex;align-items:center;flex-wrap:wrap;gap:.4rem .85rem;padding:.65rem .85rem;border:1px solid var(--line);border-radius:.65rem;background:var(--surface)}
-.desk-scan-state strong{color:var(--cyan)}
 .identity-previews{margin-bottom:1.25rem}
 .identity-browser,.identity-mobile{padding:.75rem;border:1px solid var(--line);border-radius:.75rem;overflow-wrap:anywhere}
 .identity-browser>span,.identity-mobile>p{display:flex;align-items:center;gap:.5rem;margin:0 0 .5rem}
@@ -476,6 +474,19 @@ article>.roster-links{margin-bottom:.8rem}
 .desk-arrival-layout+.toolbar{margin-top:16px}
 .desk-camera form{max-width:38rem;margin-top:.75rem}
 .desk-camera video,.desk-scan video{width:min(100%,38rem);border-radius:.7rem}
+.desk-reader{margin-bottom:16px}
+.desk-reader form{display:flex;align-items:end;flex-wrap:wrap;gap:.75rem}
+.desk-reader label{margin:0}
+@media(max-width:760px),(hover:none) and (pointer:coarse){
+ .desk-reader,.desk-camera-page header>.top,.desk-camera-page>.portal-footer{display:none}
+ .desk-camera-page #content{margin-block:.5rem;padding-block:0}
+ .desk-camera-page #desk-offline{display:grid;gap:.5rem;justify-items:center;text-align:center;margin-inline:auto;padding:.6rem}
+ .desk-camera-page h1{font-size:1.35rem;margin:0}
+ .desk-camera-page #camera-video{width:100%;height:min(50dvh,26rem);object-fit:contain;background:#000}
+ .desk-camera-page #camera-status{margin:0}
+ .desk-camera-page #camera-status:empty{display:none}
+ .desk-camera-page #desk-offline:has(video:not([hidden])) #camera-start{display:none}
+}
 .label-brand{overflow-wrap:anywhere;line-height:1.15;display:flex;align-items:center;min-height:8mm;padding-block:0 1mm}
 .label-card{display:grid;grid-template-rows:auto minmax(0,1fr)}
 .label-content{height:auto}

@@ -47,7 +47,7 @@ const AMV_ROUTES = [
  'desk-scan'=>'/desk/{event}/scansiona', 'desk-live'=>'/desk/{event}/stato',
  'desk-fast'=>'/desk/{event}/scansione-rapida', 'desk-sync'=>'/desk/{event}/sincronizza',
  'desk-batches'=>'/desk/{event}/lotti', 'desk-deliver'=>'/desk/{event}/consegna',
- 'desk-share'=>'/desk/{event}/condivisione', 'desk-reset-pdf'=>'/desk/{event}/azzera-etichetta',
+ 'desk-reset-pdf'=>'/desk/{event}/azzera-etichetta',
  'desk-queue'=>'/desk/{event}/coda', 'badge'=>'/desk/{event}/badge',
  'sponsor-index'=>'/sponsor', 'sponsor-event'=>'/sponsor/{event}',
  'stand'=>'/sponsor/{event}/stand/{s}', 'stand-capture'=>'/sponsor/{event}/stand/{s}/contatto',
