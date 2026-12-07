@@ -5,6 +5,14 @@ defined('AMV') || exit;
 const SPONSOR_EXPORTS=[
  'contacts'=>'CSV dei contatti dello stand','registrants'=>'CSV degli iscritti presenti','present'=>'CSV di tutti i presenti',
 ];
+const SPONSOR_FOLLOW_UP=['pending'=>'Da ricontattare','in_progress'=>'In corso','completed'=>'Completato'];
+const SPONSOR_SHAREABLE='p.sharing AND p.eligible AND p.checked_in IS NOT NULL
+ AND NOT EXISTS(SELECT 1 FROM portal_accounts a
+  WHERE a.identity_email=lower(btrim(p.email)) AND NOT a.test_only AND a.email_unverified)';
+const STAND_CONTACTS=' FROM contacts c JOIN people p ON p.event_id=c.event_id AND p.id=c.person_id
+ LEFT JOIN contact_assignments ca ON ca.sponsor_id=c.sponsor_id AND ca.person_id=c.person_id
+ LEFT JOIN users assignee ON assignee.id=ca.user_id AND assignee.active AND NOT assignee.test_only
+ WHERE c.sponsor_id=? AND c.event_id=? AND '.SPONSOR_SHAREABLE;
 
 function manageSponsors(int $e,bool $saving): void {
  $event=adminScopedEvent($e);
@@ -210,35 +218,14 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
 
 function stand(string $r,bool $p): void {
  $sid=id('s');$s=sponsor($sid);$eid=(int)$s['event_id'];
- $shareable='p.sharing AND p.eligible AND p.checked_in IS NOT NULL
-  AND NOT EXISTS(SELECT 1 FROM portal_accounts a
-   WHERE a.identity_email=lower(btrim(p.email)) AND NOT a.test_only AND a.email_unverified)';
+ $params=['e'=>$eid,'s'=>$sid];
  if($r==='stand-logo'){if($p)error(405,'Operazione non disponibile.');outputSponsorLogo($eid,$sid);}
  if($r==='stand-capture'){
   if(!$p)error(405,'Operazione non disponibile.');
-  $code=strtolower(field('code',100));
-  if(!preg_match('/\A[a-f0-9]{32}\z/',$code))throw new DomainException('QR AMV non valido.');
-  $person=one('SELECT p.id,p.first_name,p.last_name FROM people p WHERE p.event_id=? AND p.badge=? AND '.$shareable,[$eid,$code]);
-  if(!$person)error(404,'Contatto non disponibile per questo stand.');
-  if(isset($_POST['confirm'])){
-   $written=query('INSERT INTO contacts(event_id,sponsor_id,person_id)
-    SELECT p.event_id,?,p.id FROM people p WHERE p.id=? AND p.event_id=? AND '.$shareable.'
-    ON CONFLICT DO NOTHING',[$sid,$person['id'],$eid])->rowCount();
-   flash($written?'Contatto registrato.':'Contatto già presente o non più disponibile.');amvRedirect('stand',['s'=>$sid]);
-  }
-  page('Conferma contatto',heading('Conferma contatto',$s['name']).'<section class=surface><p>'.h($person['first_name'].' '.$person['last_name']).'</p>'.
-    post('stand-capture',['s'=>$sid]).'<input type=hidden name=code value="'.h($code).'"><input type=hidden name=confirm value=1>'.
-    button('Registra contatto').'</form>'.a('stand','Torna alla rubrica',['s'=>$sid]).'</section>');return;
+  standCapture($s,$params);return;
  }
- if($r==='stand-note' && $p){
-  $saved=query('UPDATE contacts c SET notes=?,revision=c.revision+1 FROM people p
-   WHERE c.sponsor_id=? AND c.event_id=? AND c.person_id=? AND c.revision=? AND p.id=c.person_id AND p.event_id=c.event_id AND '.$shareable,
-   [field('notes',2000),$sid,$eid,id('person'),(int)field('revision',10)])->rowCount();
-  if(!$saved){
-   $draft=field('notes',2000);
-   page('Nota da verificare',heading('Nota da verificare',$s['name']).'<div class=surface><p>La nota è stata modificata o il contatto non è più disponibile. Copia la bozza prima di tornare alla rubrica.</p><pre>'.h($draft).'</pre>'.a('stand','Torna alla rubrica',['s'=>$sid]).'</div>');return;
-  }
-  flash('Nota salvata.');amvRedirect('stand',['s'=>$sid]);
+ if($r==='stand-contact'){
+  standContact($s,$params,$p);return;
  }
  $published=$s['export_until']&&strtotime($s['export_until'])>time()&&strtotime($s['end_at'])<=time();
  $available=['contacts'=>true,'registrants'=>$published&&flag($s['registrants_export']),'present'=>$published&&flag($s['full_export'])];
@@ -248,10 +235,10 @@ function stand(string $r,bool $p): void {
   if(!is_string($kind)||!($available[$kind]??false))error(403,'CSV non disponibile per questo sponsor.');
   $select='SELECT p.first_name,p.last_name,p.company,p.job,p.email';
   $data=match($kind){
-   'contacts'=>rows($select.',c.notes FROM people p JOIN contacts c ON c.event_id=p.event_id AND c.person_id=p.id
-    WHERE c.sponsor_id=? AND p.event_id=? AND '.$shareable.' ORDER BY p.last_name,p.first_name,p.id',[$sid,$eid]),
-   'registrants'=>rows($select.' FROM people p WHERE p.event_id=? AND p.registered AND '.$shareable.' ORDER BY p.last_name,p.first_name,p.id',[$eid]),
-   'present'=>rows($select.' FROM people p WHERE p.event_id=? AND '.$shareable.' ORDER BY p.last_name,p.first_name,p.id',[$eid]),
+   'contacts'=>rows($select.',c.notes,c.tags,assignee.name AS assignee,c.follow_up'.STAND_CONTACTS.
+    ' ORDER BY p.last_name,p.first_name,p.id',[$sid,$eid]),
+   'registrants'=>rows($select.' FROM people p WHERE p.event_id=? AND p.registered AND '.SPONSOR_SHAREABLE.' ORDER BY p.last_name,p.first_name,p.id',[$eid]),
+   'present'=>rows($select.' FROM people p WHERE p.event_id=? AND '.SPONSOR_SHAREABLE.' ORDER BY p.last_name,p.first_name,p.id',[$eid]),
   };
   $user=me();
   atomic(function()use($eid,$sid,$user,$kind,$data){
@@ -260,12 +247,14 @@ function stand(string $r,bool $p): void {
    audit(match($kind){'contacts'=>'export rubrica sponsor','registrants'=>'export iscritti sponsor','present'=>'export completo sponsor'},$eid,$sid);
   });
   $columns=['Nome','Cognome','Azienda','Ruolo','Email'];
-  if($kind==='contacts')$columns[]='Note';
+  if($kind==='contacts'){
+   array_push($columns,'Note','Tag','Assegnatario','Stato');
+   foreach($data as &$row)$row['follow_up']=SPONSOR_FOLLOW_UP[$row['follow_up']];
+   unset($row);
+  }
   csv(match($kind){'contacts'=>'contatti-sponsor.csv','registrants'=>'iscritti-sponsor.csv','present'=>'presenze-sponsor.csv'},$columns,$data);
  }
  if($r!=='stand'||$p)error(405,'Operazione non disponibile.');
- $contacts=rows('SELECT p.*,c.notes,c.revision FROM contacts c JOIN people p ON p.event_id=c.event_id AND p.id=c.person_id
-   WHERE c.sponsor_id=? AND c.event_id=? AND '.$shareable.' ORDER BY c.captured DESC',[$sid,$eid]);
  $downloads='';
  foreach($available as $kind=>$allowed){
   if($allowed)$downloads.='<p>'.a('stand-csv','Scarica '.SPONSOR_EXPORTS[$kind],['e'=>$eid,'s'=>$sid,'tipo'=>$kind],
@@ -273,16 +262,185 @@ function stand(string $r,bool $p): void {
  }
  $title=flag($s['has_logo'])?'<div class="page-head sponsor-heading"><p>'.h($s['title']).'</p><h1><img class=sponsor-logo src="'.
   h(url('stand-logo',['e'=>$eid,'s'=>$sid])).'" alt="'.h($s['name']).'"></h1></div>':heading($s['name'],$s['title']);
- $html=$title.'<div class=layout><aside class=surface><h2>Scansiona badge</h2>'.
-  '<button type=button id=camera-start>Apri fotocamera</button><video id=camera-video hidden playsinline muted></video><p id=camera-status role=status></p>'.
-  post('stand-capture',['s'=>$sid]).in('Codice badge','code','','text',true,'id=badge-code').button('Verifica contatto').'</form><hr>'.
-  $downloads.
-  '<script defer src="'.h(asset('jsqr.js')).'"></script><script defer src="'.h(asset('scanner.js')).'"></script></aside><section class=surface><h2>Rubrica dello stand <small>'.count($contacts).'</small></h2>';
- if(!$contacts)$html.='<p class=muted>Nessun contatto registrato.</p>';
- foreach($contacts as $c){
-  $html.='<details><summary>'.h($c['first_name'].' '.$c['last_name']).'</summary><p>'.h(implode(' · ',array_filter([$c['company'],$c['job'],$c['email']]))).'</p>'.
-   post('stand-note',['s'=>$sid,'person'=>$c['id']]).'<input type=hidden name=revision value="'.h($c['revision']).'">'.
-   '<label>Nota privata dello sponsor<textarea name=notes maxlength=2000>'.h($c['notes']).'</textarea></label>'.button('Salva nota').'</form></details>';
+ page('Area sponsor',$title.'<div class="layout stand-layout">'.standScanner($params,'Apri fotocamera',$downloads).
+  '<div class=stand-workspace>'.standAddressBook($params).standSummary($params).'</div></div>');
+}
+
+function standScanner(array $params,string $label,string $downloads=''): string {
+ return '<section class=surface aria-labelledby=stand-scan-title><h2 id=stand-scan-title>Scansiona badge</h2>'.
+  '<button type=button id=camera-start>'.h($label).'</button><video id=camera-video hidden playsinline muted></video><p id=camera-status role=status></p>'.
+  post('stand-capture',$params).in('Codice badge','code','','text',true,
+   'id=badge-code maxlength=32 autocomplete=off autocapitalize=none spellcheck=false data-submit-scan data-no-autofocus').
+  button('Verifica contatto').'</form>'.($downloads===''?'':'<hr>'.$downloads).
+  '<script defer src="'.h(asset('jsqr.js')).'"></script><script defer src="'.h(asset('scanner.js').'?v=3').'"></script></section>';
+}
+
+function standCapture(array $stand,array $params): void {
+ $code=badgeCode(field('code',100));
+ if($code===null)throw new DomainException('QR AMV non valido.');
+ $person=one('SELECT p.id,p.first_name,p.last_name,c.person_id AS existing
+  FROM people p LEFT JOIN contacts c ON c.sponsor_id=? AND c.event_id=p.event_id AND c.person_id=p.id
+  WHERE p.event_id=? AND p.badge=? AND '.SPONSOR_SHAREABLE,[$params['s'],$params['e'],$code]);
+ if(!$person)error(404,'Contatto non disponibile per questo stand.');
+ $detail=$params+['person'=>$person['id']];
+ if($person['existing']){
+  flash('Contatto già acquisito da questo stand.');
+  amvRedirect('stand-contact',$detail);
  }
- page('Area sponsor',$html.'</section></div>');
+ if(isset($_POST['confirm'])){
+  $written=query('INSERT INTO contacts(event_id,sponsor_id,person_id,captured_by)
+   SELECT p.event_id,?,p.id,? FROM people p WHERE p.id=? AND p.event_id=? AND p.badge=? AND '.SPONSOR_SHAREABLE.'
+   ON CONFLICT (sponsor_id,person_id) DO NOTHING',
+   [$params['s'],me()['id'],$person['id'],$params['e'],$code])->rowCount();
+  if(!$written&&!one('SELECT 1'.STAND_CONTACTS.' AND p.id=?',[$params['s'],$params['e'],$person['id']]))
+   error(404,'Contatto non più disponibile per questo stand.');
+  flash($written?'Contatto registrato.':'Contatto già acquisito da questo stand.');
+  amvRedirect('stand-contact',$detail);
+ }
+ page('Conferma contatto',heading('Conferma contatto',$stand['name']).'<section class=surface><p>'.
+  h($person['first_name'].' '.$person['last_name']).'</p>'.post('stand-capture',$params).
+  '<input type=hidden name=code value="'.h($code).'"><input type=hidden name=confirm value=1>'.
+  button('Registra contatto').'</form><p>'.a('stand','Torna alla rubrica',$params).'</p></section>');
+}
+
+function standTeam(int $sid): array {
+ return rows('SELECT u.id,u.name,u.email FROM sponsor_users m JOIN users u ON u.id=m.user_id
+  WHERE m.sponsor_id=? AND u.active AND NOT u.test_only ORDER BY lower(u.name),u.email,u.id',[$sid]);
+}
+
+function standContact(array $stand,array $params,bool $saving): void {
+ $person=id('person');
+ $keys=[$params['s'],$params['e'],$person];
+ $contact=one('SELECT p.first_name,p.last_name,p.company,p.job,p.email,c.notes,c.revision,c.tags,c.follow_up,assignee.id AS assignee_id'.
+  STAND_CONTACTS.' AND p.id=?',$keys)??error(404,'Contatto non disponibile per questo stand.');
+ $detail=$params+['person'=>$person];
+ if($saving){
+  $notes=field('notes',8000);
+  $tags=standTags(field('tags',1360));
+  $status=field('follow_up',20);
+  $revision=filter_var(field('revision',10),FILTER_VALIDATE_INT,['options'=>['min_range'=>0,'max_range'=>2147483647]]);
+  $assigned=field('assignee',19);
+  $assignee=$assigned===''?null:filter_var($assigned,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+  if(!isset(SPONSOR_FOLLOW_UP[$status])||$revision===false||$assignee===false||
+   !preg_match('//u',$notes)||str_contains($notes,"\0")||mb_strlen($notes)>2000)
+   throw new DomainException('Controlla i dati di follow-up.');
+  $saved=atomic(function()use($params,$person,$keys,$notes,$tags,$status,$assignee,$revision){
+   if($assignee!==null&&!one('SELECT 1 FROM sponsor_users m JOIN users u ON u.id=m.user_id
+    WHERE m.sponsor_id=? AND u.id=? AND u.active AND NOT u.test_only FOR KEY SHARE OF m FOR SHARE OF u',
+    [$params['s'],$assignee]))
+    throw new DomainException('Scegli un operatore attivo di questo stand.');
+   $saved=query('UPDATE contacts c SET notes=?,tags=?,follow_up=?,revision=c.revision+1 FROM people p
+    WHERE c.sponsor_id=? AND c.event_id=? AND c.person_id=? AND c.revision=?
+    AND p.id=c.person_id AND p.event_id=c.event_id AND '.SPONSOR_SHAREABLE,
+    [$notes,$tags,$status,...$keys,$revision])->rowCount();
+   if(!$saved)return false;
+   if($assignee===null)query('DELETE FROM contact_assignments WHERE sponsor_id=? AND person_id=?',[$params['s'],$person]);
+   else query('INSERT INTO contact_assignments(sponsor_id,person_id,user_id) VALUES(?,?,?)
+    ON CONFLICT (sponsor_id,person_id) DO UPDATE SET user_id=excluded.user_id',[$params['s'],$person,$assignee]);
+   return true;
+  });
+  if(!$saved){
+   http_response_code(409);
+   page('Scheda da verificare',heading('Scheda da verificare',$stand['name']).'<section class=surface>'.
+    '<p>Un collega ha aggiornato la scheda o il contatto non è più disponibile. Le modifiche non sono state salvate. Copia la bozza prima di ricaricare.</p><pre>'.
+    h('Stato: '.SPONSOR_FOLLOW_UP[$status]."\nTag: ".$tags."\nNota: ".$notes).'</pre>'.
+    a('stand-contact','Ricarica scheda',$detail,'button secondary').' '.a('stand','Torna alla rubrica',$params).'</section>');
+   return;
+  }
+  flash('Scheda contatto aggiornata.');
+  amvRedirect('stand-contact',$detail);
+ }
+ $name=$contact['first_name'].' '.$contact['last_name'];
+ $html=heading($name,$stand['name']).'<p>'.a('stand','Torna alla rubrica',$params).'</p><div class="layout stand-layout">'.
+  standScanner($params,'Scansiona un altro badge').'<section class=surface><h2>Scheda contatto</h2><p>'.
+  h(implode(' · ',array_filter([$contact['company'],$contact['job'],$contact['email']]))).'</p>'.
+  post('stand-contact',$detail).'<input type=hidden name=revision value="'.h($contact['revision']).'">'.
+  '<div class=split><label>Stato<select name=follow_up>';
+ foreach(SPONSOR_FOLLOW_UP as $value=>$label)
+  $html.='<option value="'.$value.'"'.($contact['follow_up']===$value?' selected':'').'>'.h($label).'</option>';
+ $html.='</select></label><label>Assegnatario<select name=assignee><option value="">Non assegnato</option>';
+ foreach(standTeam($params['s']) as $operator)
+  $html.='<option value="'.h($operator['id']).'"'.((int)$contact['assignee_id']===(int)$operator['id']?' selected':'').'>'.
+   h($operator['name'].' · '.$operator['email']).'</option>';
+ $html.='</select></label></div>'.in('Tag (separati da virgole)','tags',$contact['tags'],'text',false,
+  'maxlength=340 placeholder="Demo, Partnership"').'<p class=muted>Fino a 10 tag, di massimo 32 caratteri ciascuno.</p>'.
+  '<label>Nota privata dello stand<textarea name=notes maxlength=2000>'.h($contact['notes']).'</textarea></label>'.
+  button('Salva scheda').'</form></section></div>';
+ page('Scheda contatto',$html);
+}
+
+function standTags(string $value): string {
+ if(!preg_match('//u',$value)||preg_match('/\p{Cc}/u',$value))
+  throw new DomainException('Inserisci tag validi separati da virgole.');
+ $tags=[];
+ foreach(explode(',',$value) as $label){
+  $label=trim($label);
+  if($label==='')continue;
+  if(mb_strlen($label)>32)throw new DomainException('Ogni tag può contenere al massimo 32 caratteri.');
+  $tags[mb_strtolower($label)]??=$label;
+ }
+ if(count($tags)>10)throw new DomainException('Inserisci al massimo 10 tag.');
+ return implode(', ',$tags);
+}
+
+function standAddressBook(array $params): string {
+ $term=$_GET['q']??'';
+ if(!is_string($term)||!preg_match('//u',$term)||str_contains($term,"\0")||mb_strlen($term)>120)
+  throw new DomainException('Inserisci un termine di ricerca di massimo 120 caratteri.');
+ $term=trim($term);
+ $page=min(id('pagina')?:1,intdiv(PHP_INT_MAX,50));
+ $search=$term===''?[]:['q'=>$term];
+ $found=rows('SELECT p.id,p.first_name,p.last_name,p.company,c.tags,c.follow_up,assignee.name AS assignee'.STAND_CONTACTS.
+  ($term===''?'':" AND EXISTS (SELECT 1 FROM (VALUES (concat_ws(' ',p.first_name,p.last_name)),
+   (concat_ws(' ',p.last_name,p.first_name)),(p.company)) AS matches(label) WHERE strpos(lower(label),lower(?))>0)").
+  ' ORDER BY c.captured DESC,c.person_id DESC LIMIT 51 OFFSET ?',[$params['s'],$params['e'],...array_values($search),($page-1)*50]);
+ $html='<section class=surface><h2>Rubrica dello stand</h2><form method=get action="'.h(url('stand',$params)).
+  '" class=stand-search>'.in('Cerca per nome o azienda','q',$term,'search',false,'maxlength=120').
+  button('Cerca','secondary').'</form>';
+ if($search)$html.='<p>'.a('stand','Azzera ricerca',$params).'</p>';
+ if(!$found)$html.='<p class=muted>'.($search?'Nessun contatto corrisponde alla ricerca.':'Nessun contatto in questa pagina.').'</p>';
+ else{
+  $html.='<ul class=list>';
+  foreach(array_slice($found,0,50) as $contact){
+   $html.='<li><div>'.a('stand-contact',$contact['first_name'].' '.$contact['last_name'],$params+['person'=>$contact['id']]).
+    '<small>'.h(implode(' · ',array_filter([$contact['company'],$contact['assignee']]))).'</small>'.
+    ($contact['tags']===''?'':'<small>Tag: '.h($contact['tags']).'</small>').'</div>'.
+    '<span class=pill>'.h(SPONSOR_FOLLOW_UP[$contact['follow_up']]).'</span></li>';
+  }
+  $html.='</ul>';
+ }
+ if($page>1||count($found)>50){
+  $html.='<nav class="row pagination" aria-label="Pagine della rubrica">'.
+   ($page>1?a('stand','Precedente',$params+$search+['pagina'=>$page-1],'button secondary'):'').
+   '<span>Pagina '.h($page).'</span>'.
+   (count($found)>50?a('stand','Successiva',$params+$search+['pagina'=>$page+1],'button secondary'):'').'</nav>';
+ }
+ return $html.'</section>';
+}
+
+function standSummary(array $params): string {
+ $activity=[];
+ foreach(standTeam($params['s']) as $operator)
+  $activity[$operator['id']]=[$operator['name'].' · '.$operator['email'],0,0,0];
+ $activity[0]=['Non attribuiti a operatori attivi',0,0,0];
+ $total=$open=0;
+ foreach(rows("SELECT c.captured_by,assignee.id AS assignee_id,count(*) AS total,
+  count(*) FILTER (WHERE c.follow_up<>'completed') AS open".STAND_CONTACTS.
+  ' GROUP BY c.captured_by,assignee.id',[$params['s'],$params['e']]) as $group){
+  $total+=(int)$group['total'];$open+=(int)$group['open'];
+  $capture=isset($activity[$group['captured_by']])?(int)$group['captured_by']:0;
+  $assigned=isset($activity[$group['assignee_id']])?(int)$group['assignee_id']:0;
+  $activity[$capture][1]+=(int)$group['total'];
+  $activity[$assigned][2]+=(int)$group['open'];
+  $activity[$assigned][3]+=(int)$group['total']-(int)$group['open'];
+ }
+ $html='<section class=surface><h2>Riepilogo dello stand</h2><p><strong>'.h($total).'</strong> contatti unici acquisiti · <strong>'.
+  h($open).'</strong> follow-up aperti</p><h3>Attività per operatore</h3>'.
+  '<p class=muted>Acquisizioni e follow-up attualmente assegnati.</p><ul class=list>';
+ foreach($activity as $operatorId=>[$label,$captured,$assignedOpen,$completed]){
+  if(!$operatorId&&!($captured||$assignedOpen||$completed))continue;
+  $html.='<li><div><strong>'.h($label).'</strong><small>'.h($captured).' acquisiti · '.h($assignedOpen).
+   ' follow-up aperti · '.h($completed).' follow-up completati</small></div></li>';
+ }
+ return $html.'</ul></section>';
 }

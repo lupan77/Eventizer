@@ -253,7 +253,9 @@ In **Amministrazione → Aspetto del portale → Icona dell’app** carica un PN
 
 Apri **Amministrazione → Evento → Sponsor** per aggiungere uno sponsor e un logo facoltativo. Con **Modifica sponsor** puoi cambiare nome, logo, stato dello stand e autorizzazioni agli export. Quando manca il logo, appare il nome. Le associazioni agli utenti si gestiscono da **Utenti associati**.
 
-L’operatore dello stand può scaricare durante l’evento **CSV dei contatti dello stand** per i contatti acquisiti e ancora condivisibili. Solo questo CSV include la colonna **Note**, con le note salvate dal proprio stand. L’amministratore abilita separatamente il CSV degli iscritti presenti e quello di tutti i presenti per ciascuno sponsor. Entrambi contengono solo chi ha fatto check-in e ha autorizzato la condivisione; sono disponibili a evento concluso, nel periodo di pubblicazione configurato. **Registro download CSV** mostra utente, stand, tipo di file, data e numero di righe.
+Nello stand, **Apri fotocamera** legge il QR e apre la conferma di acquisizione. Dopo il salvataggio, **Scansiona un altro badge** riapre la fotocamera dalla scheda. Un badge già registrato apre direttamente la scheda esistente. Gli operatori dello stand condividono rubrica, note, tag, assegnazioni e stato del follow-up; il riepilogo conta solo i contatti ancora condivisibili.
+
+Il **CSV dei contatti dello stand** non richiede la pubblicazione degli export estesi. Solo questo CSV include **Note**, **Tag**, **Assegnatario** e **Stato**, in coda ai dati del contatto. L’amministratore abilita separatamente il CSV degli iscritti presenti e quello di tutti i presenti per ciascuno sponsor. Entrambi contengono solo chi ha fatto check-in e ha autorizzato la condivisione; sono disponibili a evento concluso, nel periodo di pubblicazione configurato. **Registro download CSV** mostra utente, stand, tipo di file, data e numero di righe.
 
 ## Primo test
 
@@ -261,7 +263,7 @@ L’operatore dello stand può scaricare durante l’evento **CSV dei contatti d
 2. Con l’invio disattivato, apri **Iscriviti**, inserisci un indirizzo fittizio e completa profilo e password senza codice. Al ritorno all’evento, compila le domande e conferma l’iscrizione; cerca poi il nominativo al desk.
 3. Aggiungi un endpoint Sessionize **All data**. Usa **Agenda Sessionize → Aggiorna da Sessionize** e prova il filtro tra due o più sale.
 4. Registra un arrivo al desk, prepara la sua etichetta e salvala in PDF o stampala dal browser su formato orizzontale 100 × 62 mm. Controlla la coda da un secondo account. La conferma della stampa fisica è esplicita nella coda.
-5. Con un utente sponsor collegato allo stand, scansiona il QR, conferma il contatto, aggiungi una nota e verifica il CSV. Prova lo stesso account su un altro stand. Per il CSV di tutti i presenti occorrono abilitazione dello stand, pubblicazione dell’export da parte dell’admin, termine dell’evento e autorizzazione alla condivisione per ciascun record.
+5. Da telefono, scansiona un QR, conferma l’acquisizione e scansiona di nuovo lo stesso badge: deve aprirsi la stessa scheda. Aggiungi tag, nota e assegnatario, e cambia lo stato da un secondo account dello stand. Controlla riepilogo, CSV e isolamento tra stand. Per il CSV di tutti i presenti occorrono abilitazione dello stand, pubblicazione dell’export da parte dell’admin, termine dell’evento e autorizzazione alla condivisione per ciascun record.
 6. Il backup dell’installazione deve coprire il database e la cartella `storage/`, incluse le copertine legacy, il logo, l’icona dell’app, le impostazioni del titolo, `config.php` e, se presenti, `mail.php` e `mail-certificate.php`. Le nuove copertine sono incluse nel backup del database. La cartella contiene credenziali e segreti applicativi. Conservala in una destinazione riservata.
 
 ## Stato del rilascio

@@ -48,7 +48,8 @@ const AMV_ROUTES = [
  'desk-queue'=>'/desk/{event}/coda', 'badge'=>'/desk/{event}/badge',
  'sponsor-index'=>'/sponsor', 'sponsor-event'=>'/sponsor/{event}',
  'stand'=>'/sponsor/{event}/stand/{s}', 'stand-capture'=>'/sponsor/{event}/stand/{s}/contatto',
- 'stand-logo'=>'/sponsor/{event}/stand/{s}/logo', 'stand-note'=>'/sponsor/{event}/stand/{s}/nota', 'stand-csv'=>'/sponsor/{event}/stand/{s}/csv',
+ 'stand-contact'=>'/sponsor/{event}/stand/{s}/contatto/scheda',
+ 'stand-logo'=>'/sponsor/{event}/stand/{s}/logo', 'stand-csv'=>'/sponsor/{event}/stand/{s}/csv',
 ];
 
 function portalBase(): string {

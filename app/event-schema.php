@@ -191,5 +191,27 @@ SQL);
     ADD CONSTRAINT event_registration_links_token_format CHECK(token ~ '^([A-Za-z0-9]{5}|[0-9a-f]{64})$')");
   });
  }
+ $standCheck="SELECT to_regclass('amv_web.contact_assignments') AS name";
+ if(!one($standCheck)['name']){
+  atomic(function()use($standCheck){
+   query("SET LOCAL lock_timeout='4s'");
+   query('SELECT pg_advisory_xact_lock(68170433)');
+   if(one($standCheck)['name'])return;
+   $GLOBALS['db']->exec(<<<'SQL'
+ALTER TABLE contacts
+ ADD COLUMN captured_by bigint REFERENCES users(id) ON DELETE SET NULL,
+ ADD COLUMN tags text NOT NULL DEFAULT '' CHECK(char_length(tags)<=340),
+ ADD COLUMN follow_up text NOT NULL DEFAULT 'pending' CHECK(follow_up IN ('pending','in_progress','completed'));
+CREATE TABLE contact_assignments (
+ sponsor_id bigint NOT NULL, person_id bigint NOT NULL, user_id bigint NOT NULL,
+ PRIMARY KEY(sponsor_id,person_id),
+ FOREIGN KEY(sponsor_id,person_id) REFERENCES contacts(sponsor_id,person_id) ON DELETE CASCADE,
+ FOREIGN KEY(user_id,sponsor_id) REFERENCES sponsor_users(user_id,sponsor_id) ON DELETE CASCADE
+);
+CREATE INDEX contact_assignments_member ON contact_assignments(user_id,sponsor_id);
+CREATE INDEX contacts_recent ON contacts(sponsor_id,captured DESC,person_id DESC);
+SQL);
+  });
+ }
  $ready=true;
 }
