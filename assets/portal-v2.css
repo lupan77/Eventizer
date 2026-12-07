@@ -429,7 +429,14 @@ article>.roster-links{margin-bottom:.8rem}
 .appearance-app-icon img{display:block;border-radius:.85rem;margin:.4rem 0 1rem}
 .appearance-app-icon form+form{margin-top:.7rem}
 .event-share,.event-waitlist,.desk-camera{margin-block:1rem}
-.event-share [data-share-link]{max-width:38rem;margin-top:.7rem}
+.event-share{text-align:center}
+.event-share-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:.65rem}
+.event-share .event-share-tile{display:grid;place-items:center;align-content:center;gap:.45rem;width:6rem;min-height:5.75rem;padding:.5rem;border-radius:.85rem;font-size:.75rem;line-height:1.2}
+.event-share-tile svg{width:2rem;height:2rem;color:var(--muted);fill:none;stroke-linecap:round;stroke-linejoin:round}
+.event-share-tile :is(path,rect):not([fill]){stroke:currentColor;stroke-width:1.65}
+.event-share-tile:is(:hover,:focus-visible) svg{color:var(--cyan)}
+.event-share [data-share-link]{max-width:38rem;margin:.7rem auto 0}
+.event-share [data-share-status]{margin:.7rem 0 0}
 .event-social-editor{margin-top:1.6rem}
 .ticket-presentation{text-align:center}
 .ticket-presentation img{display:block;width:min(100%,360px);height:auto;margin:1rem auto;border-radius:.65rem}

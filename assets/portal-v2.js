@@ -353,21 +353,21 @@ if (shareEvent) {
         status.textContent = message;
         status.hidden = false;
     };
-    if (navigator.clipboard?.writeText) {
-        copy.hidden = false;
-        link.hidden = true;
-        copy.addEventListener("click", async () => {
+    copy.hidden = false;
+    link.hidden = true;
+    copy.addEventListener("click", async () => {
+        if (navigator.clipboard?.writeText) {
             try {
                 await navigator.clipboard.writeText(input.value);
                 inform("Link copiato.");
-            } catch {
-                link.hidden = false;
-                input.focus();
-                input.select();
-                inform("Seleziona e copia il link dell’evento.");
-            }
-        });
-    }
+                return;
+            } catch { /* Fall back to selecting the link. */ }
+        }
+        link.hidden = false;
+        input.focus();
+        input.select();
+        inform("Seleziona e copia il link dell’evento.");
+    });
 }
 
 const deskMetrics = document.querySelector("[data-desk-live]");
