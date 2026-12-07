@@ -147,13 +147,13 @@ function page(string $title,string $body,array $meta=[]): void {
  $search=$portal?publicSearchBar($route==='catalog'?publicSearchTerm():''):'';
  $subnav=$portal?portalAreaNavigation($staff):'';
  $notice=$_SESSION['notice']??null;unset($_SESSION['notice']);
- $css=h(asset('portal-v2.css').'?v=25');$js=h(asset('portal-v2.js').'?v=8');
+ $css=h(asset('portal-v2.css').'?v=26');$js=h(asset('portal-v2.js').'?v=8');
  $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-unsubscribe','participant-enrol',
   'participant-cancel','participant-email-preference','participant-sponsor-preferences','participant-sharing','participant-real-access'],true)?
   'wrap account-entry':'wrap';
  $extra=!empty($GLOBALS['campaign_assets'])?
   '<link rel=stylesheet href="'.h(asset('campaigns.css').'?v=2').'"><script defer src="'.h(asset('campaigns.js').'?v=2').'"></script>':'';
- if(!empty($GLOBALS['event_assets']))$extra.='<link rel=stylesheet href="'.h(asset('events.css').'?v=6').'"><script defer src="'.h(asset('events.js')).'"></script>';
+ if(!empty($GLOBALS['event_assets']))$extra.='<link rel=stylesheet href="'.h(asset('events.css').'?v=7').'"><script defer src="'.h(asset('events.js')).'"></script>';
  $title=($meta['title']??'')?:$title;
  $browserTitle=$meta['browser_title']??$title.' | '.siteBrowserTitle();
  $showHeading=!$portal||siteShowHeading();

@@ -104,6 +104,8 @@ Per acquisire un contatto, l'operatore entra nello stand assegnato, scansiona il
 
 Da **Amministrazione → Aspetto del portale** imposta titolo, logo, visibilità del titolo in testata e metadati della home e del catalogo. Il logo accetta JPG, PNG, WebP e SVG statico fino a 2 MB. Il footer è condiviso tra le aree: ogni tag apre in una nuova scheda la ricerca dei post su LinkedIn per il corrispondente hashtag.
 
+Eventizer usa **Raleway** per i titoli e **Oxanium** per tag, date, etichette e sottomenu. Il testo corrente usa i font di sistema. I file WOFF2 (Fontsource 5.3.1) sono inclusi in `assets/fonts/` e serviti dallo stesso sito, senza richieste a servizi esterni.
+
 Per l'app web, carica un PNG quadrato da **512 × 512 px**, fino a 2 MB; il portale prepara anche le versioni **192 × 192** e **180 × 180**. Dal footer l'utente può avviare l'installazione, oppure seguire le istruzioni per aggiungere il sito alla schermata Home. Su iPhone usa **Condividi → Aggiungi alla schermata Home** in Safari; su Android usa **Installa app** o **Aggiungi a schermata Home** nel menu del browser.
 
 Sul dominio di produzione verifica che `/robots.txt` punti a `/sitemap.xml`, che gli eventi pubblicati compaiano nella sitemap e che le pagine abbiano URL canonici e anteprime social coerenti. Le funzioni di indicizzazione sono pensate per `eventizer.it`, non per le istanze di collaudo.
@@ -215,4 +217,4 @@ Per configurare PostgreSQL e TLS, impostare i permessi Microsoft 365 con Applica
 
 ## Licenza
 
-[Apache License 2.0](LICENSE).
+[Apache License 2.0](LICENSE). I font sono distribuiti separatamente sotto SIL Open Font License 1.1: [Raleway](assets/fonts/raleway-OFL.txt) e [Oxanium](assets/fonts/oxanium-OFL.txt).
