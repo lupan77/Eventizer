@@ -37,7 +37,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 
 In **Amministrazione → Utenti e ruoli**, apri la scheda dell'utente, abilita l'account operativo e seleziona uno o più eventi sotto **Ruolo Organizer per evento**, senza attivare **Amministratore della piattaforma**. Per revocare l'accesso, deseleziona l'evento e salva.
 
-Con la password operativa, l'Organizer trova **Eventi assegnati** nel menu e in **Aree operative**. Può modificare i contenuti e la pubblicazione nel catalogo, gestire iscrizioni, agenda, desk e stand sponsor, e consultare i report dei soli eventi assegnati. Non può gestire utenti o ruoli, creare, duplicare, archiviare o eliminare eventi, scegliere gli eventi in evidenza in home né accedere alle campagne o alle impostazioni del portale. Le schede degli eventi pubblicati restano consultabili da chiunque nel catalogo.
+Accedendo con la password operativa da `/area-operativa/accedi`, l'Organizer trova **Eventi assegnati** nel menu e in **Aree operative**. Può modificare i contenuti e la pubblicazione nel catalogo, gestire iscrizioni, agenda, desk e configurazione degli stand sponsor, e consultare i report dei soli eventi assegnati. L'accesso al Desk richiede che il Desk dell'evento sia abilitato; per entrare nell'area riservata di uno stand serve anche l'assegnazione come operatore sponsor. L'Organizer non può gestire utenti o ruoli, creare, duplicare, archiviare o eliminare eventi, scegliere gli eventi in evidenza in home né accedere alle campagne o alle impostazioni del portale. Le schede degli eventi pubblicati restano consultabili da chiunque nel catalogo.
 
 ### Desk e sponsor
 
@@ -82,6 +82,7 @@ Se configurati, **Apple Wallet** e **Google Wallet** permettono di salvare lo st
 | Ruolo | Come si assegna | Ambito |
 | --- | --- | --- |
 | **Amministratore** | **Utenti e ruoli → Gestisci** o **Aggiungi utente** | Impostazioni del portale, eventi, account, assegnazioni, report e comunicazioni. |
+| **Organizer** | **Utenti e ruoli → Gestisci → Ruolo Organizer per evento** | Gestione degli eventi assegnati, senza amministrazione del portale né assegnazione di ruoli. |
 | **Operatore desk** | Assegna gli eventi in **Utenti e ruoli**, oppure configura un PIN di quattro cifre per l'evento | L'account apre le aree assegnate; il PIN apre solo il desk selezionato ed è soggetto al limite di tentativi configurato. |
 | **Operatore sponsor** | **Sponsor → Utenti associati** oppure **Utenti e ruoli** | Solo gli stand assegnati. Uno stand può avere più operatori e un operatore più stand. |
 
@@ -217,6 +218,7 @@ I limiti iniziali per le campagne sono 20 tentativi al minuto e 4.000 in 24 ore;
 | Eventi e biglietti personali | `/i-miei-eventi` |
 | Amministrazione | `/amministrazione` |
 | Accesso degli operatori | `/area-operativa/accedi` |
+| Eventi assegnati all'Organizer | `/area-operativa/eventi` |
 | Desk e sponsor | `/desk/{slug}`, `/sponsor/{slug}` |
 | Servizio email e comunicazioni | `/amministrazione/email-iscritti`, `/amministrazione/comunicazioni` |
 | Aspetto del portale | `/amministrazione/aspetto` |
@@ -230,6 +232,7 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
 3. Simula il desk con almeno due postazioni: a prenotazioni piene ma con presenze sotto soglia, un nuovo arrivo non deve mostrare l'avviso. Quando le presenze raggiungono la capienza, verifica che il nominativo successivo non venga registrato prima della conferma. Prova anche la coda condivisa, la ristampa e la consegna; il QR stampato deve essere leggibile senza modificare la scala di stampa.
 4. Con due operatori dello stesso stand e uno di un altro stand, prova acquisizione con consenso, nuova scansione dello stesso badge, ricerca, tag, assegnazione, cambio di stato e CSV. Controlla che gli operatori dello stesso stand condividano la rubrica e che la revoca del consenso escluda il contatto da scheda, riepilogo ed export. Verifica che il CSV amministrativo riporti le risposte ai campi facoltativi e che i CSV sponsor non le contengano.
 5. Se usi Exchange Online, prova con destinatari di collaudo il codice di verifica, il biglietto, una campagna e gli avvisi per ingresso in lista, posto riservato e invito oltre capienza. Prima di riattivare gli invii su un'istanza esistente, controlla la coda. Le conferme di annullamento scadono dopo 24 ore e vengono scartate se il partecipante si è reiscritto o se il worker non può verificare l'annullamento. Gli avvisi amministrativi di annullamento scadono dopo 24 ore e richiedono un amministratore ancora attivo al momento dell'invio.
+6. Assegna un evento a un Organizer che non sia amministratore. Verifica che possa modificare quell'evento e aprirne il Desk abilitato, ma non gestire un evento non assegnato né accedere a **Utenti e ruoli**. Revoca l'assegnazione e controlla che non possa più gestire l'evento.
 
 ## Aggiornamenti e backup
 
