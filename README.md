@@ -112,7 +112,7 @@ Eventizer usa **Raleway** per i titoli e **Oxanium** per tag, date, etichette e 
 
 Per l'app web, carica un PNG quadrato da **512 × 512 px**, fino a 2 MB; il portale prepara anche le versioni **192 × 192** e **180 × 180**. Dal footer l'utente può avviare l'installazione, oppure seguire le istruzioni per aggiungere il sito alla schermata Home. Su iPhone usa **Condividi → Aggiungi alla schermata Home** in Safari; su Android usa **Installa app** o **Aggiungi a schermata Home** nel menu del browser.
 
-La **favicon** della scheda del browser riusa automaticamente l'icona dell'app web. Per usare un'immagine diversa, carica un PNG quadrato da 16 a 512 pixel (consigliato **32 × 32**, fino a 2 MB). **Usa l'icona dell'app** ripristina la scelta automatica.
+La **favicon** della scheda del browser usa lo stesso PNG da **192 × 192 px** dell'app web. L'anteprima in amministrazione si aggiorna insieme all'icona, senza un caricamento separato.
 
 In **Testata della home** puoi salvare fino a cinque varianti, ciascuna con immagine, occhiello, titolo, descrizione facoltativa e testo del pulsante del catalogo. Carica JPG, PNG o WebP fino a 4 MB (consigliato **1800 × 570 px**, con il soggetto a destra); senza immagine viene usato lo sfondo originale. Salva ogni variante separatamente. Le varianti attive compaiono in ordine numerico: con una sola la testata resta fissa, con più varianti scorre orizzontalmente e si può mettere in pausa o controllare a mano. Con **Movimento ridotto** lo scorrimento non parte automaticamente. Se il server rifiuta immagini valide prima del caricamento, controlla `upload_max_filesize`, `post_max_size` e il limite del server web.
 

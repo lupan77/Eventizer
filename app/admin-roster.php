@@ -111,7 +111,7 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
    '<td role=cell data-column='.($present?'Email':'Mail').'>'.h($person['email']?:'—').'</td>'.
    '<td role=cell data-column=Azienda>'.h($person['company']?:'—').'</td>'.
    '<td role=cell data-column=Ruolo>'.h($person['job']?:'—').'</td>'.
-   '<td role=cell data-column=LinkedIn>'.$linkedin.'</td>'.
+   '<td role=cell data-column=LinkedIn>'.($present?$linkedin:'<div class=roster-action>'.$linkedin.'</div>').'</td>'.
    '<td role=cell data-column=Categoria>'.h($present?EVENT_REGISTRATION_KINDS[$person['registration_kind']]:
     registrationBadgeLabel($person['registration_kind']));
   $answers=json_decode($person['registration_answers'],true,8,JSON_THROW_ON_ERROR);
@@ -129,10 +129,10 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
    $body.='<td role=cell data-column="Ticket (reinvia)">';
    if(filter_var($person['email'],FILTER_VALIDATE_EMAIL)){
     $state=$delivery[$person['id']]??null;
-    $body.=($state?'<small>'.h(mailStateLabel($state)).'</small>':'').
-     post('admin-ticket-resend',$params+['person'=>$person['id'],'pagina'=>$page]).
-     '<button type=submit class="secondary roster-icon" aria-label="Reinvia biglietto" title="Reinvia biglietto">'.$mailIcon.'</button></form>';
-   }else $body.='—';
+    $body.=post('admin-ticket-resend',$params+['person'=>$person['id'],'pagina'=>$page]).
+     '<div class=roster-action><button type=submit class="secondary roster-icon" aria-label="Reinvia biglietto" title="Reinvia biglietto">'.$mailIcon.'</button></div>'.
+     ($state?'<small>'.h(mailStateLabel($state)).'</small>':'').'</form>';
+   }else $body.='<div class=roster-action>—</div>';
    $body.='</td>';
   }
   $body.='</tr>';

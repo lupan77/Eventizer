@@ -4,7 +4,6 @@ defined('AMV') || exit;
 
 const APPEARANCE_SETTINGS=STORAGE.'/appearance.php';
 const SITE_LOGO=STORAGE.'/site-logo.image';
-const SITE_FAVICON=STORAGE.'/favicon.png';
 const HOME_BANNER_LIMIT=5;
 
 function appearanceSettings(): array {
@@ -28,11 +27,6 @@ function siteMark(): string {
  return is_file(SITE_LOGO)
   ? '<img class=site-logo src="'.h(url('site-logo')).'" alt="">'
   : '<span aria-hidden=true>E</span>';
-}
-
-function siteFaviconUrl(): string {
- return url('favicon',is_file(SITE_FAVICON)?['v'=>filemtime(SITE_FAVICON)]:
-  (is_file(APP_ICON)?['v'=>filemtime(APP_ICON),'app'=>1]:[]));
 }
 
 function homeBannerImagePath(int $slot): string {
@@ -115,15 +109,6 @@ function manageAppearance(bool $isPost): void {
   }elseif($action==='reset-app-icon'){
    if(is_file(APP_ICON)&&!unlink(APP_ICON))throw new DomainException('Impossibile ripristinare l’icona predefinita.');
    flash('Icona predefinita ripristinata.');
-  }elseif($action==='favicon'){
-   $file=uploadedPortalImage('favicon',2_000_000,16,16,512,512);
-   [$width,$height,$type]=getimagesize($file);
-   if($type!==IMAGETYPE_PNG||$width!==$height)throw new DomainException('Carica una favicon PNG quadrata.');
-   savePortalImage($file,SITE_FAVICON);
-   flash('Favicon aggiornata.');
-  }elseif($action==='reset-favicon'){
-   if(is_file(SITE_FAVICON)&&!unlink(SITE_FAVICON))throw new DomainException('Impossibile ripristinare la favicon.');
-   flash('La favicon usa ora l’icona dell’app.');
   }elseif($action==='home-banner'){
    saveHomeBanner();
    flash('Variante della testata salvata.');
@@ -171,13 +156,8 @@ function manageAppearance(bool $isPost): void {
  if(is_file(APP_ICON))$body.=post('admin-appearance').'<input type=hidden name=action value=reset-app-icon>'.
   button('Ripristina icona predefinita','secondary').'</form>';
  $body.='</section><section class="surface appearance-app-icon"><h2>Favicon della scheda del browser</h2>'.
-  '<img src="'.h(siteFaviconUrl()).'" width=48 height=48 alt="Favicon attuale">'.
-  '<p class=muted>Senza una favicon separata, il browser usa l’icona dell’app web. Per personalizzarla, carica un PNG quadrato da 16 a 512 pixel, fino a 2 MB; consigliato 32 × 32.</p>'.
-  '<form method=post enctype="multipart/form-data" action="'.h(url('admin-appearance')).'">'.csrf().
-  '<input type=hidden name=action value=favicon><label>File della favicon<input type=file name=favicon accept="image/png" required></label>'.
-  button('Salva favicon').'</form>';
- if(is_file(SITE_FAVICON))$body.=post('admin-appearance').'<input type=hidden name=action value=reset-favicon>'.
-  button('Usa l’icona dell’app','secondary').'</form>';
+  '<img src="'.h(appIconUrl(192)).'" width=48 height=48 alt="Favicon attuale">'.
+  '<p class=muted>La favicon usa lo stesso PNG dell’icona dell’app e si aggiorna automaticamente quando cambi o ripristini l’icona.</p>';
  $body.='</section>'.homeBannerEditor($settings).'<section class=surface><h2>SEO e footer pubblico</h2>'.post('admin-appearance').
   '<input type=hidden name=action value=seo><div class=split>'.
   in('Titolo SEO della home','home_seo_title',$settings['home_seo_title']??'','text',false,'maxlength=180').
