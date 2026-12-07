@@ -19,6 +19,10 @@
 .event-intro-location{font-size:clamp(1.15rem,2.4vw,1.45rem);margin-bottom:.28rem}
 .event-dates{color:#bfd4e6;font-family:var(--font-label)}
 .event-header-image{display:block;width:100%;aspect-ratio:3/1;min-height:10rem;max-height:28rem;object-fit:cover;border-radius:1.2rem;margin:0 0 1rem}
+.event-header-mobile-only{display:none}
+@media(max-width:760px){
+ .event-header-image{display:block;height:auto;aspect-ratio:auto;min-height:0;max-height:none;object-fit:contain}
+}
 .event-public>.surface{margin-block:1.1rem}
 .event-public>.surface:not(.event-agenda-populated){padding-inline:var(--event-content-padding)}
 .event-prose{overflow-wrap:anywhere}

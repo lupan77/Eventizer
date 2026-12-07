@@ -110,7 +110,7 @@ function eventEditor(int $id,bool $saving): void {
    check('Rimuovi l’immagine social e in evidenza','remove_social_image');
   $body.='<label>Immagine condivisa<input type=file name=social_image accept="image/jpeg,image/png,image/webp" aria-describedby=event-social-help></label>'.
    '<p class=muted id=event-social-help>Dimensioni consigliate: 1200 × 630 pixel. JPG, PNG o WebP fino a 4 MB. '.
-   'La stessa immagine è usata per le condivisioni social, In evidenza e I miei eventi. Se omessa, viene usata l’intestazione dell’evento, se disponibile.</p>'.
+   'La stessa immagine è usata per le condivisioni social, In evidenza, I miei eventi e la scheda evento da mobile. Se omessa, viene usata l’intestazione dell’evento, se disponibile.</p>'.
    in('Testo alternativo dell’immagine social','social_alt',$social['alt']??'','text',false,'maxlength=180').
    '</div></section><section class=surface data-event-panel=pubblicazione><h2>Immagine di intestazione</h2>';
   if($id&&eventHasCover($event)){
@@ -323,14 +323,20 @@ function saveEventEditor(int $id): never {
 function publicEventPage(array $event,bool $preview=false): void {
  $GLOBALS['event_assets']=true;
  $id=(int)$event['id'];
+ $social=eventSocialImage($id);
  $cover='';
  if(eventHasCover($event))$cover=$preview?
   '<img class=event-header-image src="'.h(url('admin-cover-preview',['e'=>$id])).'" alt="">':
   publicCoverMarkup($id,'event-header-image','',true);
+ if($social){
+  $socialUrl=h($preview?url('admin-social-preview',['e'=>$id]):eventSocialImageUrl($id,$social['hash']));
+  $cover=$cover?
+   '<picture><source media="(max-width: 760px)" srcset="'.$socialUrl.'">'.$cover.'</picture>':
+   '<img class="event-header-image event-header-mobile-only" src="'.$socialUrl.'" alt="'.h($social['alt']).'" loading=lazy decoding=async>';
+ }
  $where=eventLocation($event);
  $description=eventDescription($event);
  $cta=$preview?'<span class=pill>'.h(eventRegistrationMessage($event)?:'Iscrizioni aperte').'</span>':eventBookingAction($event);
- $social=$preview?null:eventSocialImage($id);
  $meta=$preview?['noindex'=>true]:eventSeo($event,$social);
  $body=($preview?'<div class="surface event-maintenance"><strong>Anteprima riservata</strong><p>'.
   a('admin-event','Torna alla modifica',['e'=>$id]).'</p></div>':'').'<article class=event-public>'.$cover.'<header class=event-intro>'.

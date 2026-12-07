@@ -150,13 +150,13 @@ function page(string $title,string $body,array $meta=[]): void {
  $search=$portal?publicSearchBar($route==='catalog'?publicSearchTerm():''):'';
  $subnav=$portal?portalAreaNavigation($staff):'';
  $notice=$_SESSION['notice']??null;unset($_SESSION['notice']);
- $css=h(asset('portal-v2.css').'?v=40');$js=h(asset('portal-v2.js').'?v=13');
+ $css=h(asset('portal-v2.css').'?v=41');$js=h(asset('portal-v2.js').'?v=14');
  $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-unsubscribe','participant-enrol',
   'participant-cancel','participant-email-preference','participant-sponsor-preferences','participant-sharing','participant-real-access'],true)?
   'wrap account-entry':'wrap';
  $extra=!empty($GLOBALS['campaign_assets'])?
   '<link rel=stylesheet href="'.h(asset('campaigns.css').'?v=2').'"><script defer src="'.h(asset('campaigns.js').'?v=2').'"></script>':'';
- if(!empty($GLOBALS['event_assets']))$extra.='<link rel=stylesheet href="'.h(asset('events.css').'?v=9').'"><script defer src="'.h(asset('events.js')).'"></script>';
+ if(!empty($GLOBALS['event_assets']))$extra.='<link rel=stylesheet href="'.h(asset('events.css').'?v=10').'"><script defer src="'.h(asset('events.js')).'"></script>';
  $title=($meta['title']??'')?:$title;
  $browserTitle=$meta['browser_title']??$title.' | '.siteBrowserTitle();
  $showHeading=!$portal||siteShowHeading();
@@ -165,6 +165,12 @@ function page(string $title,string $body,array $meta=[]): void {
   '<link rel=apple-touch-icon sizes=180x180 href="'.h(appIconUrl(180)).'"><meta name=theme-color content="#091522">';
  $extra.=seoHead($title,$meta);
  $footer=portalFooter($meta);
+ $cookieNotice=empty($meta['desk_camera'])?
+  '<aside class="cookie-notice no-print" aria-labelledby=cookie-notice-title data-cookie-notice><div class=wrap>'.
+  '<div><strong id=cookie-notice-title><span aria-hidden=true>🍪</span> Informativa cookie</strong>'.
+  '<p>Eventizer usa cookie tecnici per la sessione e la sicurezza. Non usa cookie propri di profilazione. '.
+  'Le mappe incorporate nelle schede evento sono fornite da Google Maps e possono usare cookie propri.</p></div>'.
+  '<button type=button hidden>Accetto</button></div></aside>':'';
  echo '<!doctype html><html lang=it><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>'.h($browserTitle).
   '</title><link rel=stylesheet href="'.$css.'"><script defer src="'.$js.'"></script>'.$extra.'</head><body class="area-'.h($area).
   ($staff&&standard()?' has-role-nav':'').(!empty($meta['desk_camera'])?' desk-camera-page':'').'">'.
@@ -177,7 +183,7 @@ function page(string $title,string $body,array $meta=[]): void {
    $search.'<nav id=portal-navigation aria-label="Navigazione principale">'.$nav.'</nav>':'').
   '</div>'.$subnav.'</header>'.
   '<main id=content class="'.$mainClass.'">'.adminEventNavigation($staff).($area==='public'&&http_response_code()<400?installAppInvitation():'').($notice?'<p role=status class=notice>'.h($notice).'</p>':'').$body.'</main>'.
-  $footer.'</body></html>';
+  $footer.$cookieNotice.'</body></html>';
 }
 function heading(string $title,string $context=''): string {return '<div class=page-head>'.($context?'<p>'.h($context).'</p>':'').'<h1>'.h($title).'</h1></div>';}
 function id(string $key): int {

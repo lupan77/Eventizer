@@ -534,3 +534,13 @@ article>.roster-links{margin-bottom:.8rem}
 }
 :is(h1,h2,h3,h4,h5,h6,.brand,.portal-footer>strong){font-family:var(--font-display);font-variant-numeric:lining-nums}
 :is(.kicker,.pill,.footer-tags,.area-subnav,.event-date,.participant-event-date){font-family:var(--font-label)}
+
+.cookie-notice{position:sticky;bottom:0;z-index:5;border-top:1px solid var(--line);background:#101a2b;font-size:.875rem;padding-bottom:env(safe-area-inset-bottom)}
+.cookie-notice[hidden]{display:none}
+.cookie-notice>.wrap{display:flex;align-items:center;justify-content:space-between;gap:.75rem 1.5rem;margin-block:0;padding-block:.8rem}
+.cookie-notice p{margin:.25rem 0 0;color:var(--muted)}
+.cookie-notice button{background:#0075c9;color:#fff;font-family:var(--font-label);flex:none}
+.cookie-notice button[hidden]{display:none}
+@media(max-width:560px){
+ .cookie-notice>.wrap{flex-wrap:wrap;justify-content:flex-end}
+}

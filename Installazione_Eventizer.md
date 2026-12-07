@@ -169,7 +169,7 @@ Le risposte sono disponibili agli amministratori nella voce **Richieste** dell�
 
 ### Immagine social e in evidenza
 
-In **Amministrazione → Evento → Pubblicazione → SEO - Immagine in evidenza** carica un JPG, PNG o WebP fino a 4 MB e impostane il testo alternativo. Le dimensioni consigliate sono **1200 × 630 pixel**. Lo stesso file viene usato per le anteprime dei link e, senza ritagli, nelle schede **In evidenza** e **I miei eventi**. Se manca, viene usata l’intestazione, se disponibile. Il servizio che riceve il link decide come mostrare l’anteprima social. All’aggiornamento, una vecchia immagine dedicata a **In evidenza** viene recuperata se l’evento non ha già un’immagine social.
+In **Amministrazione → Evento → Pubblicazione → SEO - Immagine in evidenza** carica un JPG, PNG o WebP fino a 4 MB e impostane il testo alternativo. Le dimensioni consigliate sono **1200 × 630 pixel**. Lo stesso file viene usato per le anteprime dei link e, senza ritagli, nelle schede **In evidenza**, **I miei eventi** e nel dettaglio evento su mobile. Su desktop il dettaglio conserva l’intestazione dedicata. Se manca l’immagine social, su mobile viene mostrata l’intestazione senza ritagli, se disponibile. Il servizio che riceve il link decide come mostrare l’anteprima social. All’aggiornamento, una vecchia immagine dedicata a **In evidenza** viene recuperata se l’evento non ha già un’immagine social.
 
 Nella pagina evento, **Condividi** apre i pulsanti per LinkedIn, WhatsApp e Telegram e l’opzione **Copia link**.
 

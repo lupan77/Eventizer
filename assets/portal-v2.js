@@ -1,3 +1,19 @@
+const cookieNotice = document.querySelector("[data-cookie-notice]");
+if (cookieNotice) {
+    const button = cookieNotice.querySelector("button");
+    const storageKey = "eventizer.cookie-notice.v1:" + document.querySelector('link[rel="manifest"]').getAttribute("href");
+    try {
+        cookieNotice.hidden = localStorage.getItem(storageKey) === "acknowledged";
+    } catch {}
+    button.hidden = false;
+    button.addEventListener("click", () => {
+        cookieNotice.hidden = true;
+        try {
+            localStorage.setItem(storageKey, "acknowledged");
+        } catch {}
+    });
+}
+
 const bannerCarousel=document.querySelector("[data-banner-carousel]");
 if(bannerCarousel){
     const track=bannerCarousel.querySelector(".banner-track");
