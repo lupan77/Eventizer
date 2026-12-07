@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 defined('AMV') || exit;
+require_once __DIR__.'/wallet.php';
 
 function badgeCode(string $value): ?string {
  $code=strtolower(trim($value));

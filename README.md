@@ -68,6 +68,8 @@ Se l'evento è pieno, entrare in lista non conferma l'iscrizione e non chiede le
 
 Per il programma, salva l'ID o l'URL **All data** nella sezione **Agenda Sessionize**. Il [worker Sessionize](Installazione_Eventizer.md#agenda-sessionize), se pianificato sul server, importa gli aggiornamenti circa ogni 15 minuti per gli eventi in programma o in corso. **Aggiorna da Sessionize** resta disponibile per forzare l'importazione. La pagina mostra l'ultimo tentativo e l'ultimo aggiornamento riuscito; un errore di Sessionize non sostituisce l'ultima agenda valida. In **La mia agenda**, gli iscritti possono cercare e salvare sessioni, vedere solo quelle salvate e individuare orari sovrapposti.
 
+Se configurati, **Apple Wallet** e **Google Wallet** permettono di salvare lo stesso QR del badge da **I miei eventi → Mostra QR** o dal link **Salva il biglietto nel Wallet** nell'email. Serve una connessione per aggiungerlo; una volta salvato lo puoi mostrare al Desk anche offline. Annullare l'iscrizione invalida il QR al Desk, anche se il pass rimane sul telefono. Vedi [come attivare i Wallet](Installazione_Eventizer.md#biglietti-in-apple-wallet-e-google-wallet).
+
 ### 3. Prepara postazioni, ruoli e stand
 
 | Ruolo | Come si assegna | Ambito |

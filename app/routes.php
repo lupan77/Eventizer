@@ -18,6 +18,7 @@ const AMV_ROUTES = [
  'participant-sharing'=>'/i-miei-eventi/{event}/dati-sponsor',
  'participant-sponsor-preferences'=>'/accedi/profilo/dati-sponsor',
  'participant-ticket-resend'=>'/i-miei-eventi/{event}/reinvia-biglietto', 'participant-ticket'=>'/i-miei-eventi/{event}/qr', 'participant-ticket-view'=>'/i-miei-eventi/{event}/biglietto',
+ 'participant-wallet'=>'/i-miei-eventi/{event}/biglietto/wallet',
  'participant-agenda'=>'/i-miei-eventi/{event}/agenda', 'participant-feedback'=>'/i-miei-eventi/{event}/feedback',
  'setup'=>'/installazione',
  'admin'=>'/amministrazione', 'admin-login'=>'/amministrazione/accedi', 'admin-mail'=>'/amministrazione/email-iscritti',

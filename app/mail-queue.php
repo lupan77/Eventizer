@@ -145,6 +145,12 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null): ?a
     $body.='<p><img src="cid:eventizer-ticket" width="264" alt="QR per il check-in"></p>'.
      '<p>Codice biglietto: '.h($ticket['badge']).'</p>';
     $images['eventizer-ticket']=['data'=>ticketPng($ticket['badge']),'name'=>'biglietto-eventizer.png','type'=>'image/png'];
+    if(walletProviders()){
+     $event=one('SELECT slug,end_at,archived,test_only FROM events WHERE id=?',[$ticket['event_id']]);
+     if($event&&walletEventOpen($event))$body.=eventMailLinks([
+      'Salva il biglietto nel Wallet'=>eventMailUrl($event,'/i-miei-eventi/','/biglietto'),
+     ]);
+    }
    }
    if($transport)$transport($row['recipient'],$message['subject'],$body,$html,$images);
    else sendGraphMail($settings['graph'],$row['recipient'],$message['subject'],$body,null,$html,$images);

@@ -257,6 +257,37 @@ Nel footer, **Scarica l'app di Eventizer nel tuo telefono** apre l’installazio
 
 In **Amministrazione → Aspetto del portale → Icona dell’app** carica un PNG quadrato da **512 × 512 px**, fino a 2 MB. Le versioni da **192 × 192 px** e **180 × 180 px** vengono generate automaticamente. Il pulsante di ripristino rimette l’icona predefinita. Il server deve inoltrare gli URL sotto `/applicazione/` a Eventizer. Le regole di Apache incluse nel pacchetto e il fallback Nginx descritto in questa guida coprono questi percorsi.
 
+## Biglietti in Apple Wallet e Google Wallet
+
+I provider sono indipendenti e facoltativi. Crea `storage/wallet.php` sulla sola istanza da configurare, leggibile da PHP-FPM e dal worker email. Mantieni le chiavi private fuori dalla directory pubblica e dal repository, con permessi che ne limitino la lettura all'utente di servizio. I percorsi di esempio vanno sostituiti; rimuovi la sezione di ogni provider che non vuoi abilitare.
+
+```php
+<?php
+defined('AMV') || exit;
+
+return [
+    'apple' => [
+        'pass_type' => 'pass.example.eventizer',
+        'team' => 'ABCDE12345',
+        'certificate' => '/etc/eventizer/wallet/apple-pass-cert.pem',
+        'key' => '/etc/eventizer/wallet/apple-pass-key.pem',
+        'wwdr' => '/etc/eventizer/wallet/apple-wwdr.pem',
+    ],
+    'google' => [
+        'class_id' => '123456789.eventizer',
+        'service_email' => 'wallet@example-project.iam.gserviceaccount.com',
+        'origin' => 'eventizer.example',
+        'key' => '/etc/eventizer/wallet/google-service-key.pem',
+    ],
+];
+```
+
+- **Apple:** registra un Pass Type ID nel tuo account Apple Developer ed emetti il relativo certificato. Usa il certificato Pass Type ID, la sua chiave privata corrispondente non cifrata e l'intermedio Apple WWDR che ha emesso il certificato, tutti in formato PEM. PHP deve avere `openssl`, `gd` e `zip`. [Guida Apple per creare un pass](https://developer.apple.com/documentation/walletpasses/building-a-pass).
+- **Google:** configura un emittente Google Wallet API, abilita l'API nel progetto Google Cloud e autorizza l'account di servizio nell'emittente. Crea una classe **Generic Pass** (può essere condivisa da tutti gli eventi), usando l'ID completo `ID_EMITTENTE.suffisso`. Salva il valore `private_key` delle credenziali dell'account di servizio come file PEM, imposta `service_email` al valore `client_email` e usa come `origin` il solo host HTTPS pubblico. Per distribuire i pass al pubblico serve l'accesso alla pubblicazione; in modalità demo usa gli account di prova autorizzati. [Guida Google Wallet per il web](https://developers.google.com/wallet/generic/web).
+- **Email:** verifica che **Comunicazioni → Limiti e link** punti all'indirizzo HTTPS pubblico corretto, inclusa l'eventuale sottocartella. Il link porta alla schermata del biglietto e, se necessario, chiede di accedere con l'account dell'iscrizione. Non contiene il QR. Con il servizio email disattivato, i pulsanti restano disponibili da **I miei eventi**.
+
+Collauda prima con un evento fittizio: salva il pass su un iPhone e su un dispositivo Android, disattiva la rete del telefono e verifica che il Desk legga lo stesso QR. Poi annulla l'iscrizione: il pass già salvato può rimanere sul dispositivo, ma il Desk lo rifiuta quando verifica il biglietto con il server. I nuovi pass non vengono emessi per eventi archiviati o conclusi. Conserva configurazione e chiavi Wallet in un backup riservato e rinnova il certificato Apple prima della scadenza.
+
 ## Sponsor, loghi ed esportazioni
 
 Apri **Amministrazione → Evento → Sponsor** per aggiungere uno sponsor e un logo facoltativo. Con **Modifica sponsor** puoi cambiare nome, logo, stato dello stand e autorizzazioni agli export. Quando manca il logo, appare il nome. Le associazioni agli utenti si gestiscono da **Utenti associati**.

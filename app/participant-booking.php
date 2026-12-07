@@ -143,6 +143,7 @@ function participantBookingPage(array $event,string $identity,bool $test): void 
   '</div></section>'.
   '<section class="surface ticket-card"><div><h2>Biglietto per il check-in</h2><p>Mostra questo QR al desk dal telefono o dall’email di conferma.</p></div>'.
   '<img class=ticket-qr src="'.h(url('participant-ticket',['e'=>$eventId])).'" width=264 height=264 alt="QR personale per il check-in">'.
+  walletButtons($event).
   post('participant-ticket-resend',['e'=>$eventId]).button('Reinvia biglietto via email','secondary').'</form></section>'.
   ($description===''?'':'<section class=surface><h2>Informazioni sull’evento</h2><div class=event-prose>'.$description.'</div></section>').
   renderAgenda($event,false).'</article>';

@@ -55,7 +55,7 @@ function signInPortalOperator(array $staff): void {
 }
 
 function continueParticipantSignIn(int $eventId,string $destination,?string $invite): never {
- if($eventId&&$destination==='participant-cancel'){
+ if($eventId&&in_array($destination,['participant-cancel','participant-ticket-view'],true)){
   $identity=activeParticipant();
   if(!$identity||!participantEvents($identity,$eventId))amvRedirect('participant-home');
  }
@@ -361,9 +361,9 @@ function participantPortal(string $route,bool $isPost): void {
   return;
  }
  if(!$identity){
-  if(!$isPost&&$route==='participant-cancel'&&id('e')){
+  if(!$isPost&&in_array($route,['participant-cancel','participant-ticket-view'],true)&&id('e')){
    $_SESSION['participant_return_event']=id('e');
-   $_SESSION['participant_return_route']='participant-cancel';
+   $_SESSION['participant_return_route']=$route;
    unset($_SESSION['participant_return_invite']);
   }
   amvRedirect('participant-login');
@@ -390,7 +390,7 @@ function participantPortal(string $route,bool $isPost): void {
    participantEventList($items).eventWaitlistSummary($identity).'</div>');
   return;
  }
- if(in_array($route,['participant-cancel','participant-sharing','participant-ticket','participant-ticket-view','participant-agenda','participant-feedback','participant-ticket-resend'],true)){
+ if(in_array($route,['participant-cancel','participant-sharing','participant-ticket','participant-ticket-view','participant-wallet','participant-agenda','participant-feedback','participant-ticket-resend'],true)){
   $eventId=id('e');
   $event=$eventId?participantEvents($identity,$eventId)[0]??null:null;
   if(!$event)error(404,'Iscrizione non disponibile.');
@@ -407,8 +407,14 @@ function participantPortal(string $route,bool $isPost): void {
    if($isPost)error(405,'Operazione non disponibile.');
    page('Biglietto',heading('Biglietto',$event['title']).'<section class="surface setup ticket-presentation"><p>Mostra il QR al desk per il check-in.</p>'.
     '<img src="'.h(url('participant-ticket',['e'=>$eventId])).'" width=360 height=360 alt="QR personale per il check-in">'.
+    walletButtons($event).
     '<p>'.a('participant-event','Torna all’iscrizione',['e'=>$eventId]).'</p></section>');
    return;
+  }
+  if($route==='participant-wallet'){
+   if(!$isPost)error(405,'Operazione non disponibile.');
+   $booking=participantBookingRows($eventId,$account)[0]??error(404,'Biglietto non disponibile.');
+   serveWalletTicket($event,$booking['badge'],field('wallet',12));
   }
   if($route==='participant-agenda'){participantAgenda($event,$account,$isPost);return;}
   if($route==='participant-feedback'){participantFeedback($event,$account,$isPost);return;}
