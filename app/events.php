@@ -67,7 +67,8 @@ function eventEditor(int $id,bool $saving): void {
  if($id&&publicEventVisible($event))$body.=a('event','Apri pagina pubblica',['e'=>$id]);
  if($id&&!flag($event['archived']))$body.=a('admin-sponsors','Sponsor',['e'=>$id]).
   a('admin-agenda','Agenda Sessionize',['e'=>$id]).
-  (flag($event['desk_open'])?a('desk','Apri desk',['e'=>$id]):'').(flag($event['sponsors_open'])?a('sponsor-event','Link sponsor',['e'=>$id]):'');
+  (flag($event['desk_open'])?a('desk','Apri desk',['e'=>$id]):'').a('admin-desk-stations','Postazioni Desk',['e'=>$id]).
+  (flag($event['sponsors_open'])?a('sponsor-event','Link sponsor',['e'=>$id]):'');
  $body.='</div>';
  if($id){
   $overview=adminEventOverview($id)[0]??null;
@@ -253,7 +254,8 @@ function saveEventEditor(int $id): never {
   if($id){
    if(!$before||flag($before['archived'])||(flag(me()['test_only'])&&!flag($before['test_only'])))throw new DomainException('Ripristina l’evento prima di modificarlo.');
    if(flag($before['test_only']))throw new DomainException('Questo evento storico non è pubblico. Crea una copia per riutilizzarlo.');
-   if($before['sessionize_id']!==$params['sessionize_id'])query('UPDATE events SET agenda=NULL, agenda_updated=NULL WHERE id=?',[$id]);
+   if($before['sessionize_id']!==$params['sessionize_id'])query(
+    'UPDATE events SET agenda=NULL,agenda_updated=NULL,agenda_attempted=NULL,agenda_sync_error=NULL WHERE id=?',[$id]);
    if($before['slug']!==$params['slug']){
     query('DELETE FROM event_slugs_history WHERE slug=? AND event_id=?',[$params['slug'],$id]);
     query('INSERT INTO event_slugs_history(slug,event_id) VALUES(?,?) ON CONFLICT(slug) DO NOTHING',[$before['slug'],$id]);

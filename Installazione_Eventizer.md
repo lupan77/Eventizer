@@ -179,7 +179,13 @@ In **Gestisci lista d’attesa**, usa **Sposta su** o **Sposta giù** per cambia
 
 ### Agenda Sessionize
 
-Nella sezione **Agenda Sessionize** salva l’ID o l’URL della vista JSON **All data**. Apri **Agenda Sessionize → Aggiorna da Sessionize** per importare il programma e ripeti l’operazione quando l’agenda cambia. La pagina pubblica raggruppa le sessioni per giorno e orario, indica sale e relatori e mostra un filtro quando ci sono più sale o track. Le sessioni plenarie e di servizio restano disponibili con il filtro attivo. [Documentazione API Sessionize](https://sessionize.com/playbook/api/)
+Nella sezione **Agenda Sessionize** salva l’ID o l’URL della vista JSON **All data**. **Aggiorna da Sessionize** forza l’importazione e mostra l’anteprima. Per gli aggiornamenti automatici, esegui prima `sudo -u www-data /usr/bin/php /var/www/eventizer/app/agenda-worker.php`, poi aggiungi questa riga a `/etc/cron.d/eventizer`, adattando utente e percorsi:
+
+```cron
+*/5 * * * * www-data /usr/bin/php /var/www/eventizer/app/agenda-worker.php
+```
+
+Il PHP della CLI deve avere `pdo_pgsql` e `curl` e poter raggiungere Sessionize via HTTPS. Il worker, indipendente da quello email, tenta ogni 15 minuti circa per gli eventi non archiviati, in programma o in corso. Un errore compare nella pagina amministrativa e nei log del cron; l’ultima agenda valida rimane disponibile. La pagina pubblica raggruppa le sessioni per giorno e orario, indica sale e relatori e mostra un filtro quando ci sono più sale o track. Le sessioni plenarie e di servizio restano disponibili con il filtro attivo. [Documentazione API Sessionize](https://sessionize.com/playbook/api/)
 
 Dopo l’iscrizione, apri **La mia agenda** dal dettaglio dell’evento. Da **Esplora il programma** puoi salvare sessioni di sale diverse. L’agenda segnala le sovrapposizioni di orario.
 
@@ -200,6 +206,8 @@ Nella scheda amministrativa apri **Report evento** per vedere iscritti, presenti
 Ogni nuova iscrizione genera un biglietto con QR personale. Il QR è sempre disponibile nel dettaglio dell’iscrizione; con Exchange Online viene incluso nell’email di conferma. La stessa stringa identificativa è stampata sull’etichetta del badge e resta valida nelle ristampe. **Mostra QR** in **I miei eventi** apre il QR in una vista ampia dedicata.
 
 In **Accoglienza** scegli **Apri fotocamera** oppure seleziona il campo **Codice biglietto** e usa il lettore 2D. La ricerca dei partecipanti si può combinare con **Categoria** e **Stato**: check-in da fare, badge da ritirare o badge consegnato. I filtri funzionano anche senza digitare un nome. I contatori di iscrizioni, presenze e badge si aggiornano ogni 15 secondi mentre la pagina è visibile. Le etichette singole, i lotti e le ristampe riportano il nome dell’evento e la categoria di iscrizione sopra il QR: **Attendee**, **Speaker**, **Sponsor** o **Staff**. Gli arrivi registrati direttamente al desk riportano **Attendee**. La scansione apre la scheda, poi **Registra check-in** conferma la presenza. Se la presenza è già registrata, la scheda lo segnala e consente di aprire l’etichetta.
+
+Per usare la coda offline apri **Scansione rapida con coda offline** mentre la rete funziona e lascia aperta questa pagina. Verifica con due postazioni: scollega una, scansiona un biglietto già sincronizzato, registralo anche sull’altra e ricollega la prima. La presenza deve comparire una sola volta e **Postazioni Desk** deve segnalare il possibile duplicato. La pagina rapida non conserva l’anagrafica dei partecipanti.
 
 Per accogliere chi non è già iscritto usa **Nuovo arrivo**. Il Desk non applica la lista d’attesa né il limite delle iscrizioni. Se il nuovo check-in supera la capienza, mostra il numero di persone già presenti e richiede una conferma esplicita prima di registrare l’arrivo.
 
@@ -272,4 +280,4 @@ Il **CSV dei contatti dello stand** non richiede la pubblicazione degli export e
 - Le comunicazioni sono state provate con risposte simulate del servizio email. Il collaudo ha coperto l’editor, la coda, l’export, il controllo dei destinatari, le quote e i tentativi differiti.
 - Il rilascio con menu per area, SEO e QR è stato provato in locale. Sono stati verificati l’aggiornamento delle tabelle, i permessi delle aree, i reindirizzamenti degli eventi, le direttive di indicizzazione e la richiesta Graph simulata con il QR. Restano da verificare in sede la scansione con il telefono, il lettore 2D e la stampa sulla Brother.
 - Da verificare sulle VM Azure la creazione di un database partendo dal solo ruolo, la configurazione Sessionize dell’evento, il funzionamento su tre postazioni e sulle Brother QL‑700, il ripristino e il picco di giorno evento. Per Exchange Online resta il collaudo con il tenant e la casella effettivi.
-- Il feedback post-evento è disponibile per i partecipanti con check-in. Non sono previste la modalità offline con riconciliazione, una rubrica tra partecipanti o l’assegnazione dei ruoli operativi tramite invito email. L’eventuale storico del vecchio portale .NET richiede una migrazione separata.
+- Il feedback post-evento è disponibile per i partecipanti con check-in. La coda offline copre solo il check-in con biglietti già sincronizzati; non sono previste una rubrica tra partecipanti o l’assegnazione dei ruoli operativi tramite invito email. L’eventuale storico del vecchio portale .NET richiede una migrazione separata.

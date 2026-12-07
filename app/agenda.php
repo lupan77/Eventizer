@@ -18,11 +18,31 @@ function loadSessionizeAgenda(string $id): array {
  curl_close($handle);
  if(!$ok||$status<200||$status>=300)
   throw new DomainException('Sessionize non ha restituito l’agenda. Verifica che la vista All data sia pubblica.');
- try{$decoded=json_decode($data,true,64,JSON_THROW_ON_ERROR);}
+ try{$decoded=json_decode($data,false,64,JSON_THROW_ON_ERROR);}
  catch(JsonException $exception){throw new DomainException('Sessionize non ha restituito un documento JSON valido.');}
- if(!is_array($decoded)||!is_array($decoded['sessions']??null))
+ if(!$decoded instanceof stdClass||!is_array($decoded->sessions??null)||
+  array_filter($decoded->sessions,static fn($session)=>!$session instanceof stdClass))
   throw new DomainException('La risposta Sessionize non contiene le sessioni. Verifica la vista All data.');
- return $decoded;
+ return get_object_vars($decoded);
+}
+
+function syncSessionizeAgenda(int $id,string $source,bool $automatic): bool {
+ $attempt=one('UPDATE events SET agenda_attempted=clock_timestamp() WHERE id=? AND sessionize_id=? AND NOT archived'.
+  ($automatic?" AND NOT test_only AND end_at>=now()
+   AND (agenda_attempted IS NULL OR agenda_attempted<=now()-interval '15 minutes')":"").
+  ' RETURNING agenda_attempted',[$id,$source]);
+ if(!$attempt)return false;
+ $keys=[$id,$source,$attempt['agenda_attempted']];
+ try{
+  $data=loadSessionizeAgenda($source);
+ }catch(DomainException $exception){
+  query('UPDATE events SET agenda_sync_error=? WHERE id=? AND sessionize_id=? AND agenda_attempted=? AND NOT archived',
+   [$exception->getMessage(),...$keys]);
+  throw $exception;
+ }
+ return query('UPDATE events SET agenda=?,agenda_updated=clock_timestamp(),agenda_sync_error=NULL
+  WHERE id=? AND sessionize_id=? AND agenda_attempted=? AND NOT archived',
+  [json_encode($data,JSON_THROW_ON_ERROR),...$keys])->rowCount()===1;
 }
 
 function agendaAdmin(int $id,bool $save): void {
@@ -31,18 +51,20 @@ function agendaAdmin(int $id,bool $save): void {
  if($save){
   if(!$source)throw new DomainException('Imposta l’ID Sessionize nella scheda dell’evento.');
   if(flag($event['archived']))throw new DomainException('Ripristina l’evento prima di aggiornare l’agenda.');
-  $data=loadSessionizeAgenda($source);
-  $updated=query('UPDATE events SET agenda=?,agenda_updated=clock_timestamp() WHERE id=? AND sessionize_id=? AND NOT archived',
-   [json_encode($data,JSON_THROW_ON_ERROR),$id,$source])->rowCount();
-  if(!$updated)throw new DomainException('La configurazione dell’evento è cambiata. Riapri la pagina.');
+  if(!syncSessionizeAgenda($id,$source,false))
+   throw new DomainException('La configurazione o la sincronizzazione dell’evento è cambiata. Riapri la pagina.');
   flash('Agenda aggiornata.');
   amvRedirect('admin-agenda',['e'=>$id]);
  }
  $GLOBALS['event_assets']=true;
  $actions=($source&&!flag($event['archived']))?post('admin-agenda',['e'=>$id]).
   button('Aggiorna da Sessionize').'</form>':'<p>Imposta un endpoint All data nella scheda di un evento attivo.</p>';
+ $status=$source?'<p>Ultimo aggiornamento riuscito: '.h($event['agenda_updated']?formatEventTime($event['agenda_updated']):'mai').'.</p>'.
+  ($event['agenda_attempted']?'<p>Ultimo tentativo: '.h(formatEventTime($event['agenda_attempted'])).'.</p>':'').
+  ($event['agenda_sync_error']?'<p class=alert>'.h($event['agenda_sync_error']).
+   ($event['agenda_updated']?' L’ultima agenda valida resta disponibile.':'').'</p>':''):'';
  page('Agenda Sessionize',heading('Agenda Sessionize',$event['title']).'<div class=toolbar>'.a('admin-event','Torna all’evento',['e'=>$id]).
-  '</div><section class="surface setup">'.$actions.'</section>'.renderAgenda($event));
+  '</div><section class="surface setup">'.$status.$actions.'</section>'.renderAgenda($event));
 }
 
 function sessionizeList(mixed $value): array {

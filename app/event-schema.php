@@ -213,5 +213,32 @@ CREATE INDEX contacts_recent ON contacts(sponsor_id,captured DESC,person_id DESC
 SQL);
   });
  }
+ $offlineCheck="SELECT to_regclass('amv_web.desk_scan_receipts') AS name";
+ if(!one($offlineCheck)['name']){
+  atomic(function()use($offlineCheck){
+   query("SET LOCAL lock_timeout='4s'");
+   query('SELECT pg_advisory_xact_lock(68170433)');
+   if(one($offlineCheck)['name'])return;
+   $GLOBALS['db']->exec(<<<'SQL'
+ALTER TABLE events ADD COLUMN agenda_attempted timestamptz, ADD COLUMN agenda_sync_error text;
+CREATE TABLE desk_stations (
+ event_id bigint NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+ user_id bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ station text NOT NULL, seen timestamptz NOT NULL,
+ pending integer NOT NULL CHECK(pending BETWEEN 0 AND 500),
+ PRIMARY KEY(event_id,user_id,station)
+);
+CREATE TABLE desk_scan_receipts (
+ event_id bigint NOT NULL,user_id bigint NOT NULL,station text NOT NULL,scan text NOT NULL,
+ outcome text NOT NULL CHECK(outcome IN ('recorded','duplicate','invalid')),
+ person_id bigint REFERENCES people(id) ON DELETE SET NULL,
+ received timestamptz NOT NULL DEFAULT clock_timestamp(),
+ PRIMARY KEY(event_id,user_id,station,scan),
+ FOREIGN KEY(event_id,user_id,station) REFERENCES desk_stations(event_id,user_id,station) ON DELETE CASCADE
+);
+CREATE INDEX desk_scan_recent_duplicates ON desk_scan_receipts(event_id,received DESC) WHERE outcome='duplicate';
+SQL);
+  });
+ }
  $ready=true;
 }

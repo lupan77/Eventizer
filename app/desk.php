@@ -86,6 +86,8 @@ function reception(string $r,bool $p): void {
  case 'desk-live':if($p)break; deskLive($id);return;
  case 'desk-queue':printQueue($id,$event,$p);return;
  case 'desk-scan':deskScan($event,$p);return;
+ case 'desk-fast':if($p)break;deskFast($event);return;
+ case 'desk-sync':if(!$p)break;deskSync($id);
  case 'desk-checkin':
  case 'desk-deliver':
  case 'desk-share':
@@ -236,7 +238,9 @@ function deskView(array $e,int $id): void {
  };
  $categories=['participant'=>registrationBadgeLabel('participant')]+EVENT_REGISTRATION_KINDS;
  $html=heading('Accoglienza',$e['title']).deskLiveMarkup($id,$count).'<div class=toolbar>'.
-  post('badge',['e'=>$id]).button('Tutte le etichette','secondary').'</form></div>'.
+  post('badge',['e'=>$id]).button('Tutte le etichette','secondary').'</form>'.
+  a('desk-fast','Scansione rapida con coda offline',['e'=>$id],'button').
+  (standard()&&flag(me()['admin'])?a('admin-desk-stations','Monitora postazioni',['e'=>$id],'button secondary'):'').'</div>'.
   '<section class="surface desk-camera"><h2>Check-in con QR</h2>'.deskScannerControls($id,true).'</section>'.
   '<form class="surface searchbar desk-searchbar" id=desk-search method=get action="'.h(url('desk',['e'=>$id])).'">'.
   in('Nome, email, azienda o QR','q',$q,'search',false,'autocomplete=off').

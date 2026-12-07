@@ -13,7 +13,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 - **Scheda evento:** descrizione formattata, copertina, date, indirizzo e mappa Google Maps, link per partecipare online, stato delle iscrizioni ed esportazione calendario `.ics`. **Condividi** apre il riquadro con LinkedIn, WhatsApp, Telegram e **Copia link**.
 - **Programma:** importazione in amministrazione della vista JSON **All data** di Sessionize; agenda pubblica per giorno, orario, sala e relatori, con ricerca testuale e filtri per sala o track quando disponibili. Le sessioni plenarie e di servizio restano visibili con il filtro per sala o track. L'importazione va ripetuta quando cambia il programma. L'agenda con sessioni usa margini più stretti per lasciare spazio alle schede; quando è vuota mantiene l'allineamento con gli altri riquadri. Gli orari a lato sono più piccoli del testo base dell'agenda e più vicini alle schede.
 - **Aspetto e SEO:** logo, titolo, testi per home e catalogo, tag del footer, metadati e immagini social per evento. Sul dominio di produzione `eventizer.it` sono disponibili sitemap, URL canonici e dati strutturati per le pagine pubbliche; i vecchi slug delle schede pubbliche reindirizzano a quelli nuovi.
-- **App web:** aggiunta alla schermata Home su browser compatibili, istruzioni su iPhone e Android e icona personalizzabile. Le operazioni richiedono una connessione: non è prevista una modalità offline per il desk.
+- **App web:** aggiunta alla schermata Home su browser compatibili, istruzioni su iPhone e Android e icona personalizzabile. La scansione rapida del Desk può continuare senza rete dopo aver sincronizzato i biglietti.
 
 ### Area partecipanti
 
@@ -66,7 +66,7 @@ I nuovi link riservati usano cinque caratteri alfanumerici dopo `?invito=` e dis
 
 Se l'evento è pieno, entrare in lista non conferma l'iscrizione e non chiede le risposte. Compila le domande attive quando confermi il posto riservato. In **Gestisci lista d'attesa** l'admin può spostare una persona su o giù, oppure selezionare più persone nella stessa pagina e offrire loro un posto anche oltre capienza. La riserva resta valida fino alla scadenza indicata, anche se nel frattempo entra qualcuno con un link riservato o al Desk.
 
-Per il programma, salva l'ID o l'URL **All data** nella sezione **Agenda Sessionize** e poi scegli **Aggiorna da Sessionize**. Ripeti l'importazione quando il programma cambia. In **La mia agenda**, gli iscritti possono cercare e salvare sessioni, vedere solo quelle salvate e individuare orari sovrapposti.
+Per il programma, salva l'ID o l'URL **All data** nella sezione **Agenda Sessionize**. Il [worker Sessionize](Installazione_Eventizer.md#agenda-sessionize), se pianificato sul server, importa gli aggiornamenti circa ogni 15 minuti per gli eventi in programma o in corso. **Aggiorna da Sessionize** resta disponibile per forzare l'importazione. La pagina mostra l'ultimo tentativo e l'ultimo aggiornamento riuscito; un errore di Sessionize non sostituisce l'ultima agenda valida. In **La mia agenda**, gli iscritti possono cercare e salvare sessioni, vedere solo quelle salvate e individuare orari sovrapposti.
 
 ### 3. Prepara postazioni, ruoli e stand
 
@@ -86,6 +86,10 @@ La categoria del biglietto è distinta dal ruolo. Un partecipante con badge **St
 4. Prepara un'etichetta singola o un lotto numerato. **Stampa o salva PDF** apre la stampa del browser: usa **100 × 62 mm**, orientamento orizzontale. Le ristampe mantengono QR e categoria. Nella coda condivisa gli operatori con account possono prendere in carico il lavoro, rilasciarlo, confermare la stampa fisica e registrare la consegna. Preparare il PDF non equivale a stampare o a consegnare il badge.
 
 Desk, capienza e report contano una persona una sola volta per evento, usando l'email normalizzata del profilo o del nominativo. Per i dati storici senza email ogni nominativo resta distinto. Annullare un'iscrizione dopo il check-in non cancella la presenza; un nuovo arrivo con la stessa email non viene registrato di nuovo.
+
+**Scansione rapida con coda offline.** Prima dell'accoglienza apri la modalità rapida su ogni dispositivo e attendi **Connessa**. Tieni la pagina aperta: anche senza rete puoi acquisire i QR già sincronizzati, senza una seconda conferma. L'elenco dura fino a 12 ore dall'ultimo aggiornamento e resta solo in memoria. La coda (fino a 500 scansioni) resta invece nel browser per lo stesso evento e account, anche se la pagina si chiude. Dopo la riapertura serve la rete per ricaricare l'elenco. Non cancellare i dati del sito prima dello svuotamento della coda.
+
+Al ritorno della rete le scansioni vengono inviate automaticamente; puoi anche premere **Sincronizza ora**. Il server ricontrolla autorizzazioni e validità dei QR, e segnala quelli rifiutati o già registrati da un'altra postazione. La presenza ufficiale è registrata al momento della sincronizzazione. Nuovi arrivi, ricerca anagrafica, etichette e consegna richiedono la connessione. In **Amministrazione → Evento → Postazioni Desk** il coordinatore vede ultimo contatto, coda dichiarata dalla postazione e possibili duplicati ricevuti. Da una postazione scollegata è disponibile solo l'ultimo dato comunicato; il numero aggiornato resta visibile sul dispositivo.
 
 ### 5. Scegli la comunicazione o l'esportazione giusta
 
