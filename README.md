@@ -28,10 +28,16 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 ### Amministrazione
 
 - Creazione, modifica, anteprima, duplicazione, archiviazione ed eliminazione degli eventi; checklist di pubblicazione, finestre di iscrizione in ora italiana, capienza, lista d'attesa e attivazione separata di desk e sponsor.
-- Gestione di utenti e ruoli: amministratori del portale, operatori desk per eventi assegnati e operatori sponsor per stand assegnati. L'amministratore può anche aggiungere direttamente un partecipante a un evento.
+- Gestione di utenti e ruoli: amministratori del portale, **Organizer** per uno o più eventi, operatori desk per eventi assegnati e operatori sponsor per stand assegnati. L'amministratore può anche aggiungere direttamente un partecipante a un evento.
 - Nella scheda evento, **Link di iscrizione** mostra il link pubblico e consente di generare o sostituire separatamente i tre inviti riservati. La categoria riguarda solo l'iscrizione a quell'evento e non assegna permessi. In **Campi di iscrizione** puoi definire e attivare fino a sei domande facoltative di testo, senza campi predefiniti. Ogni iscrizione parte con risposte vuote. Le risposte sono visibili agli amministratori negli elenchi e nel CSV **Iscritti**, non nel CSV **Presenti** o negli export sponsor.
 - Elenchi di iscritti e presenti con esportazione CSV, reinvio del biglietto e report su iscrizioni, presenze, annullamenti, assenze e feedback. In **Gestisci lista d'attesa** gli admin possono riordinare la coda e riservare posti a una o più persone anche oltre capienza; ciascuna deve confermare la propria iscrizione. Dalla scheda evento, **Scarica CSV completo iscritti** include anche le risposte alle domande personalizzate.
 - Gestione di sponsor, loghi, stand, assegnazioni, pubblicazione degli export e registro dei download; personalizzazione della testata, dell'icona dell'app e del contenuto pubblico.
+
+### Organizer
+
+In **Amministrazione → Utenti e ruoli**, apri la scheda dell'utente, abilita l'account operativo e seleziona uno o più eventi sotto **Ruolo Organizer per evento**, senza attivare **Amministratore della piattaforma**. Per revocare l'accesso, deseleziona l'evento e salva.
+
+Con la password operativa, l'Organizer trova **Eventi assegnati** nel menu e in **Aree operative**. Può modificare i contenuti e la pubblicazione nel catalogo, gestire iscrizioni, agenda, desk e stand sponsor, e consultare i report dei soli eventi assegnati. Non può gestire utenti o ruoli, creare, duplicare, archiviare o eliminare eventi, scegliere gli eventi in evidenza in home né accedere alle campagne o alle impostazioni del portale. Le schede degli eventi pubblicati restano consultabili da chiunque nel catalogo.
 
 ### Desk e sponsor
 

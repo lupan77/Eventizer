@@ -318,7 +318,7 @@ function printBadges(array $e,array $people,int $id,int $block,bool $openPrint=f
 
 function printQueue(int $eventId, array $event, bool $isPost): void {
  $user=me();
- $admin=standard() && flag($user['admin']);
+ $admin=canManageEvent($user,$eventId);
  $userId=(int)$user['id'];
  if($isPost){
   $operation=field('operation',20);

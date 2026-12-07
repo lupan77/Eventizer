@@ -4,13 +4,16 @@ defined('AMV') || exit;
 
 function adminEventOverview(?int $eventId=null): array {
  $identity=eventPersonKey();
+ $staff=me();
+ $scope=flag($staff['admin'])?'(NOT CAST(? AS boolean) OR e.test_only)':
+  'NOT e.test_only AND EXISTS(SELECT 1 FROM event_organizers o WHERE o.event_id=e.id AND o.user_id=?)';
  return rows("SELECT e.id,e.title,e.start_at,e.venue,e.published,e.archived,e.test_only,
   count(DISTINCT $identity) FILTER (WHERE p.eligible AND p.registered) AS registrations,
   count(DISTINCT $identity) FILTER (WHERE p.checked_in IS NOT NULL) AS arrivals
   FROM events e LEFT JOIN people p ON p.event_id=e.id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
-  WHERE (NOT CAST(? AS boolean) OR e.test_only)".($eventId?' AND e.id=?':'').'
+  WHERE ".$scope.($eventId?' AND e.id=?':'').'
   GROUP BY e.id ORDER BY e.archived,e.start_at DESC,e.id',
-  $eventId?[(int)flag(me()['test_only']),$eventId]:[(int)flag(me()['test_only'])]);
+  array_merge([flag($staff['admin'])?(int)flag($staff['test_only']):(int)$staff['id']],$eventId?[$eventId]:[]));
 }
 
 function adminRosterLinks(array $item): string {

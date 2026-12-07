@@ -71,7 +71,8 @@ function adminEventTab(mixed $tab): string {
 function adminEventNavigation(?array $staff): string {
  global $area,$route;
  $id=id('e');
- if($area!=='admin'||!$id||!$staff||!standard()||!flag($staff['admin']))return '';
+ if($area!=='admin'||!$id||!$staff||!standard()||
+  (!flag($staff['admin'])&&($GLOBALS['authorized_management_event']??null)!==$id))return '';
  $active=match($route){
   'admin-event'=>adminEventTab($_GET['scheda']??null),
   'admin-registrations','admin-attendance','admin-participants','admin-registration-links','admin-event-waitlist','admin-event-report'=>'iscrizioni',
