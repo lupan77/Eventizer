@@ -55,6 +55,10 @@ function signInPortalOperator(array $staff): void {
 }
 
 function continueParticipantSignIn(int $eventId,string $destination,?string $invite): never {
+ if($eventId&&$destination==='participant-cancel'){
+  $identity=activeParticipant();
+  if(!$identity||!participantEvents($identity,$eventId))amvRedirect('participant-home');
+ }
  if($eventId&&eventSlug($eventId)){
   $params=['e'=>$eventId];
   if($destination==='participant-enrol'&&$invite!==null)$params['invito']=$invite;
@@ -64,8 +68,9 @@ function continueParticipantSignIn(int $eventId,string $destination,?string $inv
 }
 
 function participantReturnEvent(): ?array {
+ if(($_SESSION['participant_return_route']??null)!=='participant-enrol')return null;
  $id=(int)($_SESSION['participant_return_event']??0);
- return $id?one('SELECT id,title,test_only,published,archived FROM events WHERE id=?',[$id]):null;
+ return $id?one('SELECT id,title FROM events WHERE id=? AND published AND NOT archived AND NOT test_only',[$id]):null;
 }
 
 function participantBookingOwner(string $address): array {
@@ -260,13 +265,14 @@ function participantStaffAccess(bool $isPost): void {
  $message='';
  if($isPost){
   $password=inputPassword('password');
+  $eventId=(int)($_SESSION['participant_return_event']??0);
   $destination=$_SESSION['participant_return_route']??'participant-enrol';
   $invite=$_SESSION['participant_return_invite']??null;
   if(operatingAccountExists($address)){
    foreach(staffPasswordMatches($address,$password) as $staff){
     resetStaffAttempts($address);
     signInPortalOperator($staff);
-    continueParticipantSignIn($event?(int)$event['id']:0,$destination,$invite);
+    continueParticipantSignIn($eventId,$destination,$invite);
    }
   }else{
    if(!rateAttempt('participant-password-ip',$_SERVER['REMOTE_ADDR']??'',120)||

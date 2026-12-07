@@ -21,11 +21,12 @@ function queueCancellationNotices(array $event,array $account): void {
   "La tua iscrizione è stata annullata.\n\n".$eventDetails,null);
  $name=trim($account['first_name'].' '.$account['last_name']);
  $participant=$name===''?$address:$name.' <'.$address.'>';
- $admins=rows('SELECT DISTINCT lower(email) AS email FROM users WHERE admin AND active
-  AND NOT test_only AND lower(email)<>?',[$address]);
+ if(mailMode(participantMailSettings())!=='graph')return;
+ $admins=rows('SELECT DISTINCT identity_email AS email FROM users WHERE admin AND active
+  AND NOT test_only AND identity_email<>?',[$address]);
  foreach($admins as $admin){
-  enqueuePortalMail('live','cancellation',$admin['email'],'Iscrizione annullata da un partecipante | Eventizer',
-   "Un partecipante ha annullato la propria iscrizione.\n\n".$eventDetails."\n\nPartecipante\n".$participant,null);
+  enqueuePortalMail('live','admin-alert',$admin['email'],ADMIN_CANCELLATION_SUBJECT,
+   "Un partecipante ha annullato la propria iscrizione.\n\n".$eventDetails."\n\nPartecipante\n".$participant,time()+86400);
  }
 }
 

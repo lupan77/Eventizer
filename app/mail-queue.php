@@ -4,6 +4,8 @@ defined('AMV') || exit;
 require_once __DIR__.'/campaign-schema.php';
 require_once __DIR__.'/tickets.php';
 
+const ADMIN_CANCELLATION_SUBJECT='Iscrizione annullata da un partecipante | Eventizer';
+
 function ensureMailQueue(): void {
  static $ready=false;
  if($ready)return;
@@ -99,11 +101,16 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null): ?a
   $message=json_decode(openMailData($row['payload'],'message'),true,8,JSON_THROW_ON_ERROR);
   $ticket=$message['ticket']??null;
   $offer=$message['offer']??null;
-  if($row['kind']==='admin-alert'&&
-   !one('SELECT 1 FROM users WHERE identity_email=? AND active AND admin AND NOT test_only',[$row['recipient']])){
+  $legacyAdminCancellation=$row['kind']==='cancellation'&&$message['subject']===ADMIN_CANCELLATION_SUBJECT;
+  $adminAlert=$row['kind']==='admin-alert'||$legacyAdminCancellation;
+  if($legacyAdminCancellation&&strtotime($row['created_at'])<=time()-86400){
+   $state='expired';
+   $detail='Avviso amministrativo scaduto.';
+  }elseif($adminAlert&&
+   !one('SELECT 1 FROM users WHERE identity_email=lower(btrim(?)) AND active AND admin AND NOT test_only',[$row['recipient']])){
    $state='expired';
    $detail='Il destinatario non è più un amministratore attivo.';
-  }elseif(!in_array($row['kind'],['code','probe','admin-alert'],true)&&
+  }elseif(!$adminAlert&&!in_array($row['kind'],['code','probe'],true)&&
    one('SELECT 1 FROM portal_accounts WHERE identity_email=lower(btrim(?)) AND NOT test_only AND email_unverified',[$row['recipient']])){
    $state='expired';
    $detail='Indirizzo email non ancora verificato.';
