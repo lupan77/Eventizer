@@ -27,6 +27,8 @@ Il pacchetto contiene PHP, stili e script. La configurazione e le tabelle sono g
 
 Crea il `.htaccess` alla radice del portale con le [regole del README](README.md#1-pubblica-i-file-e-configura-il-server-web). I file inclusi in `app/` e `storage/` bloccano invece l'accesso diretto a quelle directory. Verifica che `mod_rewrite` sia caricato con `sudo httpd -M | grep rewrite_module` e che la directory del portale permetta `AllowOverride FileInfo AuthConfig`. Se cambi la configurazione di Apache, esegui `sudo apachectl configtest && sudo systemctl reload httpd`.
 
+Se conservi un `.htaccess` precedente con percorsi elencati uno per uno, inoltra anche `/testata/immagine` a `index.php` usando la regola specifica del README. Dopo l'aggiornamento carica un'immagine per il carosello e verifica che si apra dalla home pubblica.
+
 ### Nginx
 
 Nel blocco del sito, lascia attivo il gestore PHP-FPM e aggiungi `try_files` alla sezione `location /` esistente. Blocca l’accesso diretto alle due directory indicate.

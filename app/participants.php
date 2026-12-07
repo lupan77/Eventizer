@@ -88,9 +88,11 @@ function participantEvents(string $address,int $eventId=0,bool $history=false): 
  $where=$eventId?' AND e.id=?':'';
  [$owner,$parameters]=participantBookingOwner($address);
  $scope=$history?"((NOT e.test_only AND $owner) OR (e.test_only AND EXISTS(
-  SELECT 1 FROM portal_accounts linked JOIN portal_accounts verified ON verified.identity_email=linked.identity_email
-  WHERE linked.id=p.portal_account_id AND verified.identity_email=? AND NOT verified.test_only
-   AND NOT verified.email_unverified AND verified.verified_at IS NOT NULL)))":"NOT e.test_only AND $owner";
+  SELECT 1 FROM portal_accounts verified WHERE verified.identity_email=? AND NOT verified.test_only
+   AND NOT verified.email_unverified AND verified.verified_at IS NOT NULL
+   AND ((p.portal_account_id IS NULL AND lower(btrim(p.email))=verified.identity_email) OR EXISTS(
+    SELECT 1 FROM portal_accounts linked WHERE linked.id=p.portal_account_id
+     AND linked.identity_email=verified.identity_email)))))":"NOT e.test_only AND $owner";
  if($history)$parameters[]=$address;
  if($eventId)$parameters[]=$eventId;
  return rows("SELECT e.*,bool_or(p.checked_in IS NOT NULL) AS attended,bool_or(p.sharing) AS sharing_enabled,

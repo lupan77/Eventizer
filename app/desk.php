@@ -8,6 +8,8 @@ const DESK_STATUSES=[
  'delivered'=>'Badge consegnato',
 ];
 
+const BADGE_PLAN_VERSION=2;
+
 function deskFilterParams(): array {
  $filters=[];
  foreach(['categoria'=>EVENT_REGISTRATION_KINDS,'stato'=>DESK_STATUSES] as $key=>$options){
@@ -155,13 +157,13 @@ function reception(string $r,bool $p): void {
   $person=id('person');$block=id('block');
   if($person)$people=rows('SELECT * FROM people WHERE id=? AND event_id=? AND (eligible OR checked_in IS NOT NULL)',[$person,$id]);
   elseif($block){
-   $plan=$_SESSION['badges'][$id]??null;
+   $plan=badgePlan($id);
    if(!$plan||!hash_equals($plan['key'],field('plan',40))||!isset($plan['blocks'][$block-1]))error(409,'Divisione scaduta. Riapri i blocchi.');
    $keys=$plan['blocks'][$block-1];$marks=implode(',',array_fill(0,count($keys),'?'));
-   $rows=rows("SELECT * FROM people WHERE event_id=? AND eligible AND id IN ($marks)",[$id,...$keys]);
+   $rows=rows('SELECT * FROM ('.deskBadgePeople(false).") badge_people WHERE id IN ($marks)",[$id,...$keys]);
    $index=array_column($rows,null,'id');$people=[];
    foreach($keys as $k)if(isset($index[$k]))$people[]=$index[$k];
-  }else $people=rows('SELECT * FROM people WHERE event_id=? AND eligible ORDER BY last_name,first_name,id',[$id]);
+  }else $people=rows('SELECT * FROM ('.deskBadgePeople(false).') badge_people ORDER BY last_name,first_name,id',[$id]);
   if(!$people)error(404,'Nessuna etichetta disponibile.');
   $keys=array_column($people,'id');$marks=implode(',',array_fill(0,count($keys),'?'));
   query("UPDATE people SET badge_pdf=coalesce(badge_pdf,clock_timestamp()) WHERE event_id=? AND id IN ($marks)",[$id,...$keys]);
@@ -253,6 +255,11 @@ function deskView(array $e,int $id): void {
   '<button type=submit class=secondary name=arrival_sharing value=no>Registra senza condivisione</button></div></form></section>'.$results.'</div>';
  page('Accoglienza',$html);
 }
+function badgePlan(int $id): ?array {
+ $plan=$_SESSION['badges'][$id]??null;
+ return ($plan['version']??null)===BADGE_PLAN_VERSION?$plan:null;
+}
+
 function badgeBatches(int $id,array $event,bool $p): void {
  if($p){
   $operation=field('operation');
@@ -260,12 +267,12 @@ function badgeBatches(int $id,array $event,bool $p): void {
   elseif($operation==='prepare'){
    $size=filter_var(field('size'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>500]]);
    if(!$size)throw new DomainException('Indica da 1 a 500 etichette per blocco.');
-   $people=array_column(rows('SELECT id FROM people WHERE event_id=? AND eligible ORDER BY last_name,first_name,id',[$id]),'id');
-   $_SESSION['badges'][$id]=['key'=>bin2hex(random_bytes(16)),'size'=>$size,'blocks'=>array_chunk($people,$size)];
+   $people=array_column(rows('SELECT id FROM ('.deskBadgePeople(false).') badge_people ORDER BY last_name,first_name,id',[$id]),'id');
+   $_SESSION['badges'][$id]=['version'=>BADGE_PLAN_VERSION,'key'=>bin2hex(random_bytes(16)),'size'=>$size,'blocks'=>array_chunk($people,$size)];
   }else error(405,'Operazione non disponibile.');
   amvRedirect('desk-batches',['e'=>$id]);
  }
- $plan=$_SESSION['badges'][$id]??null;
+ $plan=badgePlan($id);
  $body=heading('Lotti di stampa',$event['title']).'<div class=toolbar>'.a('desk','Torna al desk',['e'=>$id]).'</div><div class=layout>'.
   '<section class=surface><h2>Blocchi numerati</h2>';
  if(!$plan||!$plan['blocks'])$body.='<p>Nessun blocco disponibile.</p>';

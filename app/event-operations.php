@@ -226,13 +226,14 @@ const DESK_METRIC_LABELS=[
 
 function deskBadgeOrder(): string {
  return '(p.delivered IS NOT NULL) DESC,(p.printed IS NOT NULL) DESC,(p.print_owner IS NOT NULL) DESC,
-  p.eligible DESC,p.checked_in DESC,(p.portal_account_id IS NOT NULL) DESC,p.id';
+  p.eligible DESC,p.checked_in DESC NULLS LAST,(p.portal_account_id IS NOT NULL) DESC,p.id';
 }
 
-function deskBadgePeople(): string {
+function deskBadgePeople(bool $arrivedOnly=true): string {
  $identity=eventPersonKey();
+ $scope=$arrivedOnly?'p.checked_in IS NOT NULL':'p.eligible';
  return "SELECT DISTINCT ON ($identity) p.* FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
-  WHERE p.event_id=? AND p.checked_in IS NOT NULL ORDER BY $identity,".deskBadgeOrder();
+  WHERE p.event_id=? AND $scope ORDER BY $identity,".deskBadgeOrder();
 }
 
 function eventDeskMetrics(int $id): array {

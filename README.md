@@ -35,7 +35,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 ### Desk e sponsor
 
 - **Desk:** accesso con account assegnato o PIN a quattro cifre configurato per l'evento; ricerca per nome, email, azienda o QR; scansione da fotocamera, lettore 2D in modalità tastiera o inserimento manuale. L'operatore conferma il check-in e può registrare arrivi senza iscrizione, gestire un'eccezione alla capienza e registrare la consegna del badge.
-- **Badge:** etichette singole, in lotti o ristampabili con lo stesso QR e la categoria dell'evento (**Attendee**, **Speaker**, **Sponsor** o **Staff**); stampa dal browser o salvataggio in PDF nel formato orizzontale 100 × 62 mm. La coda condivisa distingue la preparazione dalla conferma della stampa fisica; i contatori si aggiornano mentre il desk è aperto.
+- **Badge:** etichette singole, in lotti o ristampabili con lo stesso QR e la categoria dell'evento (**Attendee**, **Speaker**, **Sponsor** o **Staff**); stampa dal browser o salvataggio in PDF nel formato orizzontale 100 × 62 mm. **Tutte le etichette** e **Lotti di stampa** usano lo stesso criterio di unicità della coda condivisa. La coda distingue la preparazione dalla conferma della stampa fisica; i contatori si aggiornano mentre il desk è aperto.
 - **Nuovo arrivo e partecipanti:** il modulo è a sinistra e l'elenco a destra su schermi ampi. L'elenco parte vuoto e si aggiorna mentre scrivi o imposti filtri per categoria, check-in e consegna badge. Usa **Registra con condivisione** solo dopo il sì esplicito del partecipante, altrimenti usa **Registra senza condivisione**. Se il check-in supera la capienza, serve una seconda conferma.
 - **Sponsor:** schede **Scansiona**, **Rubrica** e **Riepilogo**. La rubrica condivisa comprende ricerca, tag, note, assegnatario, stato e download CSV. Gli export estesi distinguono gli iscritti dai soli presenti e richiedono abilitazione, pubblicazione e consenso.
 
@@ -160,6 +160,12 @@ RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^ index.php [END]
 ```
 
+Se mantieni un vecchio `.htaccess` con un elenco esplicito di percorsi, aggiungi questa regola prima di eventuali regole finali o di fallback. Con la configurazione qui sopra non serve aggiungerla.
+
+```apache
+RewriteRule ^testata/immagine/?$ index.php [END]
+```
+
 **Nginx.** Integra queste direttive nel virtual host HTTPS esistente, mantenendo attivo il blocco che passa PHP a PHP-FPM. Assicurati che FastCGI passi `HTTPS` a PHP, ad esempio con `fastcgi_param HTTPS $https;` se non è già incluso.
 
 ```nginx
@@ -222,6 +228,8 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
 4. Per verificare la procedura di ripristino, ripristina database e `storage/` su un'istanza separata con gli invii bloccati prima di avviare il worker. Non usare la produzione per la prima prova di ripristino.
 
 La precedente modalità di prova del portale non è più disponibile. Gli eventi storici di prova restano consultabili in amministrazione ma non sono pubblicabili: duplicali come bozze se vuoi riusarli. I profili preesistenti di prova richiedono una verifica dell'indirizzo prima di essere riutilizzati; se esiste già un profilo ordinario con quella email, questo ha la precedenza. I vecchi ruoli operativi di prova non vengono promossi. Controlla gli amministratori e le assegnazioni già presenti prima dell'aggiornamento. Le configurazioni SMTP legacy non inviano più: seleziona Exchange Online per riprendere gli invii ordinari e verifica le comunicazioni già pianificate con SMTP.
+
+In **I miei eventi**, un account ordinario con email verificata può consultare in sola lettura anche le iscrizioni storiche di prova associate solo alla stessa email. Non vengono riattivati biglietti o funzioni operative. Dopo l'aggiornamento, ricrea i lotti di stampa eventualmente già preparati.
 
 ## Risoluzione dei problemi
 
