@@ -36,7 +36,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 
 - **Desk:** accesso con account assegnato o PIN a quattro cifre configurato per l'evento; ricerca per nome, email, azienda o QR; scansione da fotocamera, lettore 2D in modalità tastiera o inserimento manuale. L'operatore conferma il check-in e può registrare arrivi senza iscrizione, gestire un'eccezione alla capienza e registrare la consegna del badge.
 - **Badge:** etichette singole, in lotti o ristampabili con lo stesso QR e la categoria dell'evento (**Attendee**, **Speaker**, **Sponsor** o **Staff**); stampa dal browser o salvataggio in PDF nel formato orizzontale 100 × 62 mm. La coda condivisa distingue la preparazione dalla conferma della stampa fisica; i contatori si aggiornano mentre il desk è aperto.
-- **Nuovo arrivo e partecipanti:** il modulo è a sinistra e l'elenco a destra su schermi ampi. L'elenco parte vuoto e si aggiorna mentre scrivi o imposti filtri per categoria, check-in e consegna badge. Per un nuovo arrivo, registra ingresso e scelta sponsor in un clic: usa **Registra con condivisione** solo dopo il sì esplicito del partecipante, altrimenti usa **Registra senza condivisione**.
+- **Nuovo arrivo e partecipanti:** il modulo è a sinistra e l'elenco a destra su schermi ampi. L'elenco parte vuoto e si aggiorna mentre scrivi o imposti filtri per categoria, check-in e consegna badge. Usa **Registra con condivisione** solo dopo il sì esplicito del partecipante, altrimenti usa **Registra senza condivisione**. Se il check-in supera la capienza, serve una seconda conferma.
 - **Sponsor:** gli operatori acquisiscono i contatti autorizzati scansionando il badge e possono aggiungere note private, incluse come colonna **Note** solo nel CSV della rubrica del proprio stand. I CSV includono solo persone che hanno fatto check-in e autorizzato la condivisione. Gli export di iscritti presenti e di tutti i presenti richiedono l'abilitazione e la pubblicazione per lo stand e sono disponibili dopo l'evento.
 
 ### Email e comunicazioni
@@ -52,7 +52,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 1. In **Amministrazione → Nuovo evento** inserisci titolo, slug (la parte finale dell'URL), località, indirizzo, inizio e fine. Per un evento online aggiungi il relativo URL. Lo slug proposto è modificabile; se lo cambi dopo la pubblicazione, il vecchio indirizzo della scheda pubblica reindirizza al nuovo.
 2. Compila la descrizione con l'editor: grassetto, corsivo, sottolineatura, titoli, elenchi semplici o numerati, link ed emoji. Per l'immagine di intestazione usa preferibilmente **1200 × 400 px** (3:1). Per la mappa usa l'indirizzo oppure incolla il collegamento di incorporamento di Google Maps. In **SEO e tag** puoi impostare titolo, descrizione, tag, immagine social (consigliata **1200 × 630 px**) e testo alternativo. In mancanza dell'immagine social dedicata, il portale usa la copertina dell'evento o l'immagine del portale.
 3. Imposta capienza, finestra di iscrizione (ora italiana) e lista d'attesa. Se non imposti una finestra, le iscrizioni sono disponibili dalla pubblicazione alla fine dell'evento. L'apertura del **Desk**, quella dell'**Area Sponsor** e la scelta di mettere l'evento in evidenza sono indipendenti.
-4. In **Campi di iscrizione**, scrivi fino a sei domande di testo e seleziona **Mostra domanda** per ciascuna. Non ci sono caselle fisse per pranzo, note o intolleranze: definiscile solo quando servono. Una domanda che ha già ricevuto risposte può essere disattivata, ma non rinominata. Le risposte già raccolte restano nell'amministrazione e nell'export.
+4. In **Campi di iscrizione**, scrivi fino a sei domande di testo e seleziona **Mostra domanda** per ciascuna. Non ci sono caselle fisse per pranzo, note o intolleranze: definiscile solo quando servono. Disattivare una domanda non cancella le risposte esistenti, mentre annullare un'iscrizione cancella le relative risposte. Una domanda non si può rinominare finché ci sono risposte salvate.
 5. Salva la bozza. Verifica la pagina con **Anteprima pubblica** e **Controlli prima della pubblicazione**. Quando è pronta, attiva **Pubblica nel catalogo** e verifica **Apri pagina pubblica**. Dalla scheda puoi anche duplicare, archiviare o eliminare l'evento.
 
 ### 2. Distribuisci i link e carica il programma
@@ -63,6 +63,8 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 | **Sponsor**, **Speaker**, **Staff** | Genera e invia ogni link riservato da **Link di iscrizione** | Mantiene la categoria sul badge anche a capienza raggiunta, durante la finestra di iscrizione. Non assegna accessi operativi. |
 
 Rigenerare un link riservato invalida quello precedente, senza cambiare le iscrizioni esistenti. I moduli pubblici e su invito mostrano le stesse domande attive. Dopo la conferma, verifica il QR nel dettaglio in **I miei eventi**. Il reinvio via email usa il QR esistente; un annullamento invalida quel biglietto e un'eventuale nuova iscrizione ne genera uno nuovo.
+
+Se l'evento è pieno, entrare in lista non conferma l'iscrizione né salva le eventuali risposte inserite durante la creazione dell'account. Compila le domande attive quando confermi il posto riservato. In **Gestisci lista d'attesa** l'admin può spostare una persona su o giù, oppure selezionare più persone nella stessa pagina e offrire loro un posto anche oltre capienza. La riserva resta valida fino alla scadenza indicata, anche se nel frattempo entra qualcuno con un link riservato o al Desk.
 
 Per il programma, salva l'ID o l'URL **All data** nella sezione **Agenda Sessionize** e poi scegli **Aggiorna da Sessionize**. Ripeti l'importazione quando il programma cambia. In **La mia agenda**, gli iscritti possono cercare e salvare sessioni, vedere solo quelle salvate e individuare orari sovrapposti.
 
@@ -91,7 +93,7 @@ Per un messaggio manuale usa **Scrivi agli iscritti** nella scheda evento, oppur
 
 | Esportazione | Cosa contiene e quando usarla |
 | --- | --- |
-| **Scarica CSV completo iscritti** | Iscrizioni attive con dati anagrafici, professionali e LinkedIn, evento, categoria e risposte facoltative. Per il ristorante estrai solo le informazioni necessarie, senza inoltrare l'intero CSV. |
+| **Scarica CSV completo iscritti** | Iscrizioni attive con dati anagrafici, professionali e LinkedIn, evento, categoria e risposte facoltative. Il CSV conserva anche le colonne storiche **Preferenza pranzo** e **Note e richieste particolari**, che non sono campi del modulo attuale. |
 | **Presenti → Esporta CSV** | Persone con check-in, compresi gli arrivi da desk; non include le risposte facoltative. |
 | **Report evento** e **Feedback** | Conteggi di iscritti, presenze, annullamenti e assenze a evento concluso; CSV separato per voti e commenti. Il feedback va abilitato e si apre dopo l'evento per chi ha fatto check-in. |
 | **CSV dei contatti dello stand** | Solo contatti acquisiti dal proprio stand, presenti e con condivisione autorizzata; contiene la colonna **Note** con le annotazioni dello stand. |
@@ -185,11 +187,11 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
 
 ### Collaudo prima di un evento
 
-1. Su un'istanza separata, con email disattivata e dati fittizi, prova una nuova iscrizione da **Iscriviti**, poi accedi dal menu e iscriviti a un secondo evento con domande diverse. Verifica anche un link riservato, una capienza piena e la lista d'attesa.
+1. Su un'istanza separata, con email disattivata e dati fittizi, prova una nuova iscrizione da **Iscriviti**, poi accedi dal menu e iscriviti a un secondo evento con domande diverse. Raggiungi la capienza, verifica il link riservato, riordina la lista e riserva posti a più persone. Conferma un'offerta da **I miei eventi**, annulla l'iscrizione e verifica che alla reiscrizione non compaiano le vecchie risposte.
 2. Importa un programma con più sale. Prova ricerca, filtri e salvataggio delle sessioni. Apri home, scheda e biglietto da telefono; prova il QR con la fotocamera e con il lettore previsto per l'evento.
-3. Simula il desk con almeno due postazioni: prova check-in, arrivo senza iscrizione, coda condivisa, formato della stampante, ristampa e consegna. Verifica che il QR stampato si legga senza dover modificare la scala di stampa.
+3. Simula il desk con almeno due postazioni: a prenotazioni piene ma con presenze sotto soglia, un nuovo arrivo non deve mostrare l'avviso. Quando le presenze raggiungono la capienza, verifica che il nominativo successivo non venga registrato prima della conferma. Prova anche la coda condivisa, la ristampa e la consegna; il QR stampato deve essere leggibile senza modificare la scala di stampa.
 4. Con account assegnati a due stand distinti, controlla che ciascuno acceda solo al proprio stand. Prova acquisizione con consenso, annotazione, revoca e CSV. Verifica che il CSV amministrativo riporti le risposte ai campi facoltativi e che i CSV sponsor non le contengano.
-5. Se usi Exchange Online, prova l'invio alla casella dell'amministratore, il codice di verifica, il biglietto e una campagna con destinatari di collaudo. Verifica cron, coda e recapito prima di usare indirizzi reali.
+5. Se usi Exchange Online, prova con destinatari di collaudo il codice di verifica, il biglietto, una campagna e gli avvisi per ingresso in lista, posto riservato e invito oltre capienza. Prima di riattivare gli invii su un'istanza esistente, controlla la coda: il worker può riprendere a elaborare messaggi accodati mentre gli invii erano disattivati. Le notifiche di annullamento non hanno una scadenza automatica.
 
 ## Aggiornamenti e backup
 
