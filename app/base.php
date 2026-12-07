@@ -153,7 +153,7 @@ function page(string $title,string $body,array $meta=[]): void {
   'wrap account-entry':'wrap';
  $extra=!empty($GLOBALS['campaign_assets'])?
   '<link rel=stylesheet href="'.h(asset('campaigns.css').'?v=2').'"><script defer src="'.h(asset('campaigns.js').'?v=2').'"></script>':'';
- if(!empty($GLOBALS['event_assets']))$extra.='<link rel=stylesheet href="'.h(asset('events.css').'?v=3').'"><script defer src="'.h(asset('events.js')).'"></script>';
+ if(!empty($GLOBALS['event_assets']))$extra.='<link rel=stylesheet href="'.h(asset('events.css').'?v=4').'"><script defer src="'.h(asset('events.js')).'"></script>';
  $title=($meta['title']??'')?:$title;
  $browserTitle=$meta['browser_title']??$title.' | '.siteBrowserTitle();
  $showHeading=!$portal||siteShowHeading();

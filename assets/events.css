@@ -18,8 +18,7 @@
 .event-intro-location{font-size:clamp(1.15rem,2.4vw,1.45rem);margin-bottom:.28rem}
 .event-dates{color:#bfd4e6}
 .event-header-image{display:block;width:100%;aspect-ratio:3/1;min-height:10rem;max-height:28rem;object-fit:cover;border-radius:1.2rem;margin:0 0 1rem}
-.event-public>.surface{margin-block:1.1rem}
-.event-public>:is(.event-description,.event-location){padding-inline:var(--event-content-padding)}
+.event-public>.surface{margin-block:1.1rem;padding-inline:var(--event-content-padding)}
 .event-prose{overflow-wrap:anywhere}
 .event-prose > :last-child,.event-editor-input > :last-child{margin-bottom:0}
 .event-location{display:grid;grid-template-columns:minmax(0,.68fr) minmax(0,1.32fr);align-items:start;gap:1.25rem}
