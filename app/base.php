@@ -77,7 +77,7 @@ function desk(int $e): array {
  $event=event($e);
  if(!flag($event['desk_open'])||flag($event['archived']))error(403,'Il desk di questo evento è disabilitato.');
  if(flag($u['test_only'])&&!flag($event['test_only']))error(403,'Questo desk richiede un account operativo.');
- if(standard() && flag($u['admin']))return $event;
+ if(canManageEvent($u,$e))return $event;
  $permit=one('SELECT version FROM desks WHERE user_id=? AND event_id=?',[$u['id'],$e]);
  if(!$permit || (!standard() && ([$_SESSION['pin_event'],$_SESSION['pin_epoch'],$_SESSION['pin_version']]!==[$e,(int)$event['pin_epoch'],(int)$permit['version']])))
   error(403,'Accesso alla postazione revocato. Accedi di nuovo.');
@@ -125,9 +125,11 @@ function areaHome(): array {
  global $area;
  $eventId=id('e');
  $knownEvent=isset($GLOBALS['event_slugs'][$eventId]);
+ $staff=$area==='admin'&&isset($GLOBALS['db'])?me():null;
  return match($area??'public'){
   'setup'=>['setup','Installazione',[]],
-  'admin'=>['admin','Amministrazione',[]],
+  'admin'=>$staff&&standard()&&!flag($staff['admin'])?
+   ['admin-assigned-events','Eventi assegnati',[]]:['admin','Amministrazione',[]],
   'desk'=>$knownEvent?['desk','Desk',['e'=>$eventId]]:['desk-index','Desk',[]],
   'sponsor'=>$knownEvent?['sponsor-event','Sponsor',['e'=>$eventId]]:['sponsor-index','Sponsor',[]],
   'staff'=>['areas','Aree operative',[]],

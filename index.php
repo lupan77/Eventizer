@@ -74,12 +74,13 @@ try{
   header('X-Robots-Tag: noindex, nofollow');
  if($route==='logout' && $isPost){
   $where=$_GET['area']??'';
+  $returnToAdmin=$where==='admin'&&standard()&&flag(me()['admin']??false);
   clearStaffSession();
   clearParticipantSession();
   session_regenerate_id(true);
   if($where==='desk'&&id('e'))amvRedirect('desk',['e'=>id('e')]);
   if($where==='sponsor'&&id('e'))amvRedirect('sponsor-event',['e'=>id('e')]);
-  amvRedirect($where==='admin'?'admin-login':'login');
+  amvRedirect($returnToAdmin?'admin-login':'login');
  }
  if($route==='admin-login'||$route==='login'||$route==='desk-account'){
   staffLogin($route,$isPost,$route==='desk-account'?id('e'):0);

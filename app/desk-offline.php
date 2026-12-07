@@ -38,9 +38,10 @@ function deskSync(int $id): never {
   $event=lockOpenDesk($id);
   $account=one('SELECT admin FROM users WHERE id=? AND version=? AND active AND NOT test_only FOR SHARE',
    [$user,$_SESSION['version']]);
-  $assignment=($account&&(!standard()||!flag($account['admin'])))?
+  $canManage=$account&&canManageEvent($account+['id'=>$user],$id);
+  $assignment=($account&&!$canManage)?
    one('SELECT version FROM desks WHERE event_id=? AND user_id=? FOR SHARE',[$id,$user]):null;
-  if(!$account||(!(standard()&&flag($account['admin']))&&!$assignment)||
+  if(!$account||(!$canManage&&!$assignment)||
    (!standard()&&[$id,(int)$event['pin_epoch'],(int)$assignment['version']]!==
     [$_SESSION['pin_event'],$_SESSION['pin_epoch'],$_SESSION['pin_version']]))
    return null;

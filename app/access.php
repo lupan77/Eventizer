@@ -11,9 +11,24 @@ function rateAttempt(string $scope,string $value,int $limit): bool {
 }
 
 function desksFor(int $uid): array {
- return rows('SELECT e.id,e.slug,e.title,e.venue FROM events e JOIN desks d ON d.event_id=e.id
-  JOIN users u ON u.id=d.user_id WHERE d.user_id=? AND e.desk_open AND NOT e.archived
-   AND NOT e.test_only AND NOT u.test_only ORDER BY e.start_at',[$uid]);
+ return rows('SELECT e.id,e.slug,e.title,e.venue FROM events e JOIN users u ON u.id=?
+  WHERE e.desk_open AND NOT e.archived AND NOT e.test_only AND NOT u.test_only
+  AND (EXISTS(SELECT 1 FROM desks d WHERE d.event_id=e.id AND d.user_id=u.id)
+   OR EXISTS(SELECT 1 FROM event_organizers o WHERE o.event_id=e.id AND o.user_id=u.id)) ORDER BY e.start_at',[$uid]);
+}
+
+function hasOrganizerEvents(int $uid): bool {
+ return one('SELECT 1 FROM event_organizers o JOIN events e ON e.id=o.event_id
+  WHERE o.user_id=? AND NOT e.test_only LIMIT 1',[$uid])!==null;
+}
+
+function organizesEvent(int $uid,int $eventId): bool {
+ return one('SELECT 1 FROM event_organizers o JOIN events e ON e.id=o.event_id
+  WHERE o.user_id=? AND o.event_id=? AND NOT e.test_only',[$uid,$eventId])!==null;
+}
+
+function canManageEvent(array $user,int $eventId): bool {
+ return standard()&&(flag($user['admin'])||organizesEvent((int)$user['id'],$eventId));
 }
 
 function assignedStands(int $uid,int $eventId=0): array {
@@ -50,7 +65,8 @@ function staffLogin(string $route,bool $isPost,int $eventId=0): void {
    $permitted=match($route){
     'admin-login'=>flag($user['admin']),
     'desk-account'=>(!flag($user['test_only'])||flag($event['test_only']))&&
-     (flag($user['admin'])||one('SELECT 1 FROM desks WHERE event_id=? AND user_id=?',[$eventId,$user['id']])!==null),
+     (flag($user['admin'])||organizesEvent((int)$user['id'],$eventId)||
+      one('SELECT 1 FROM desks WHERE event_id=? AND user_id=?',[$eventId,$user['id']])!==null),
     'sponsor-event'=>assignedStands((int)$user['id'],$eventId)!==[],
     default=>true,
    };
@@ -73,6 +89,8 @@ function staffAreas(): void {
  $u=me();
  if(!$u||!standard())amvRedirect('login');
  $html=heading('Aree operative',$u['name']).'<div class=cards>'.(flag($u['admin'])?'<article class=surface><h2>Amministrazione</h2>'.a('admin','Gestisci eventi e utenti',[],'button').'</article>':'');
+ if(!flag($u['admin'])&&hasOrganizerEvents((int)$u['id']))
+  $html.='<article class=surface><h2>Organizer</h2>'.a('admin-assigned-events','Eventi assegnati',[],'button').'</article>';
  foreach(desksFor((int)$u['id']) as $event){
   routeEvent($event);
   $html.='<article class=surface><h2>'.h($event['title']).'</h2>'.a('desk','Apri desk',['e'=>$event['id']],'button').'</article>';
@@ -94,7 +112,8 @@ function staffNavigation(string $identity): string {
   $deskLink=primaryNavLink('desk','Desk','desk',['e'=>id('e')]);
  return $deskLink.
   (assignedStands($uid)?primaryNavLink('sponsor-index','Sponsor','sponsor'):'').
-  (flag($staff['admin'])?primaryNavLink('admin','Admin','admin'):'');
+  (flag($staff['admin'])?primaryNavLink('admin','Admin','admin'):
+   (hasOrganizerEvents($uid)?primaryNavLink('admin-assigned-events','Eventi assegnati','admin'):''));
 }
 
 function sponsorArea(string $route,bool $isPost): void {

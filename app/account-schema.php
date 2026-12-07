@@ -54,6 +54,20 @@ SQL);
  }
  ensurePortalIdentities();
  ensureParticipantCredentials();
+ $organizerCheck="SELECT to_regclass('amv_web.event_organizers') AS name";
+ if(!one($organizerCheck)['name']){
+  atomic(function()use($organizerCheck){
+   query("SET LOCAL lock_timeout='4s'");
+   query('SELECT pg_advisory_xact_lock(68170432)');
+   if(one($organizerCheck)['name'])return;
+   query('CREATE TABLE event_organizers (
+    user_id bigint REFERENCES users(id) ON DELETE CASCADE,
+    event_id bigint REFERENCES events(id) ON DELETE CASCADE,
+    PRIMARY KEY(user_id,event_id)
+   )');
+   query('CREATE INDEX event_organizers_event_id ON event_organizers(event_id)');
+  });
+ }
  if(!one("SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='portal_accounts'::regclass AND attname='email_unverified' AND NOT attisdropped")){
   atomic(function(){
    query("SET LOCAL lock_timeout='4s'");

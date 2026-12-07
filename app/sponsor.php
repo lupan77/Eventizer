@@ -21,7 +21,9 @@ function manageSponsors(int $e,bool $saving): void {
  $sid=id('s');
  $sponsor=$sid?sponsorForAdmin($e,$sid):null;
  $action=$saving?field('action'):'';
+ $globalAdmin=flag(me()['admin']);
  if($sponsor&&(!$saving||in_array($action,['add-user','remove-user'],true))){
+  admin();
   manageSponsorUsers($event,$sponsor,$saving);
   return;
  }
@@ -34,14 +36,14 @@ function manageSponsors(int $e,bool $saving): void {
  }
  if($saving)error(405,'Operazione non disponibile.');
  $html=heading('Sponsor',$event['title']).'<div class=toolbar>'.a('admin-event','Torna all’evento',['e'=>$e]).
-  a('admin-users','Assegna utenti e ruoli').a('admin-sponsor-log','Registro download CSV',['e'=>$e]).'</div><div class=cards>';
+  ($globalAdmin?a('admin-users','Assegna utenti e ruoli'):'').a('admin-sponsor-log','Registro download CSV',['e'=>$e]).'</div><div class=cards>';
  foreach(rows('SELECT id,name,active,logo IS NOT NULL AS has_logo,
   (SELECT count(*) FROM sponsor_users su WHERE su.sponsor_id=s.id) AS members
   FROM sponsors s WHERE event_id=? ORDER BY name',[$e]) as $s)
   $html.='<section class=surface>'.sponsorMark($s,'admin-sponsor-logo',$e).
    '<p>'.(flag($s['active'])?'Stand attivo':'Stand disattivato').'</p><div class=row>'.
    a('admin-sponsor-edit','Modifica sponsor',['e'=>$e,'s'=>$s['id']],'button secondary').
-   a('admin-sponsors','Utenti associati ('.$s['members'].')',['e'=>$e,'s'=>$s['id']],'button secondary').'</div></section>';
+   ($globalAdmin?a('admin-sponsors','Utenti associati ('.$s['members'].')',['e'=>$e,'s'=>$s['id']],'button secondary'):'').'</div></section>';
  page('Sponsor',$html.'<section class=surface><h2>Nuovo sponsor</h2>'.sponsorEditorForm($e,null).'</section></div>');
 }
 
@@ -79,7 +81,7 @@ function editSponsor(int $eventId,bool $saving): void {
  if($saving)saveSponsor($event,$sponsor);
  $params=['e'=>$eventId,'s'=>$sponsor['id']];
  $body=heading('Modifica sponsor',$event['title']).'<div class=toolbar>'.a('admin-sponsors','Torna agli sponsor',['e'=>$eventId]).
-  a('admin-sponsors','Utenti associati',$params,'button secondary').'</div><section class="surface setup">'.
+  (flag(me()['admin'])?a('admin-sponsors','Utenti associati',$params,'button secondary'):'').'</div><section class="surface setup">'.
   sponsorMark($sponsor,'admin-sponsor-logo',$eventId).sponsorEditorForm($eventId,$sponsor).'</section>';
  page('Modifica sponsor',$body);
 }

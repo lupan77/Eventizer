@@ -62,8 +62,9 @@ function eventEditor(int $id,bool $saving): void {
  $event=$id?adminScopedEvent($id):[];
  if($saving)saveEventEditor($id);
  $GLOBALS['event_assets']=true;
- $body=heading($id?$event['title']:'Nuovo evento','Amministrazione').
-  '<div class="toolbar event-editor-toolbar">'.a('admin','Torna agli eventi').'</div>';
+ $globalAdmin=flag(me()['admin']);
+ $body=heading($id?$event['title']:'Nuovo evento',$globalAdmin?'Amministrazione':'Organizer').
+  '<div class="toolbar event-editor-toolbar">'.a($globalAdmin?'admin':'admin-assigned-events','Torna agli eventi').'</div>';
  $archived=$id&&flag($event['archived']);
  $editable=!$id||(!$archived&&!flag($event['test_only']));
  $tab=adminEventTab($_GET['scheda']??null);
@@ -79,7 +80,7 @@ function eventEditor(int $id,bool $saving): void {
    adminRosterLinks($overview).'<div class=row>'.a('admin-event-report','Report evento',['e'=>$id],'button secondary').
    a('admin-event-waitlist','Gestisci lista d’attesa',['e'=>$id],'button secondary').
    a('admin-registrations-csv','Scarica CSV completo iscritti',['e'=>$id],'button secondary').
-   (!flag($event['archived'])&&!flag($event['test_only'])?a('admin-campaign','Scrivi agli iscritti',['e'=>$id],'button secondary'):'').
+   ($globalAdmin&&!$archived&&!flag($event['test_only'])?a('admin-campaign','Scrivi agli iscritti',['e'=>$id],'button secondary'):'').
    '</div></section>';
   $body.='<div data-event-panel=iscrizioni>'.adminRegistrationLinks($event).'</div>'.
    '<section class="surface event-maintenance" data-event-panel=agenda><h2>Programma</h2>'.
@@ -150,10 +151,10 @@ function eventEditor(int $id,bool $saving): void {
    check('Abilita Area Sponsor','sponsors_open',flag($event['sponsors_open']??false)).
    '</section><section class=surface data-event-panel=pubblicazione><h2>Visibilità</h2>'.
    check('Pubblica nel catalogo','published',flag($event['published']??false)).
-   check('Metti in evidenza nella home','featured',flag($event['featured']??false)).
+   ($globalAdmin?check('Metti in evidenza nella home','featured',flag($event['featured']??false)):'').
    '</section><input type=hidden name=event_operations value=1><div class=event-save>'.button('Salva evento').'</div></form>';
  }
- if($id){
+ if($id&&$globalAdmin){
   $body.='<section class="surface event-maintenance" data-event-panel=pubblicazione><h2>Gestione evento</h2>'.post('admin-archive',['e'=>$id]).
    '<input type=hidden name=archived value="'.($archived?'0':'1').'">'.button($archived?'Ripristina evento':'Archivia evento','secondary').'</form>'.
    post('admin-duplicate',['e'=>$id]).button('Duplica come bozza','secondary').'</form>';
@@ -161,8 +162,9 @@ function eventEditor(int $id,bool $saving): void {
    '<p>L’eliminazione di iscritti, presenze, badge e contatti è definitiva.</p>'.
    in('Digita il nome univoco dell’evento: '.$event['slug'],'confirm_slug','','text',true,'maxlength=90 autocomplete=off').
    button('Elimina definitivamente','danger').'</form>';
-  $body.='</section></div>';
+  $body.='</section>';
  }
+ if($id)$body.='</div>';
  page('Evento',$body);
 }
 
@@ -268,6 +270,7 @@ function saveEventEditor(int $id): never {
   if($id){
    if(!$before||flag($before['archived'])||(flag(me()['test_only'])&&!flag($before['test_only'])))throw new DomainException('Ripristina l’evento prima di modificarlo.');
    if(flag($before['test_only']))throw new DomainException('Questo evento storico non è pubblico. Crea una copia per riutilizzarlo.');
+   if(!flag(me()['admin']))$params['featured']=(int)flag($before['featured']);
    if($before['sessionize_id']!==$params['sessionize_id'])query(
     'UPDATE events SET agenda=NULL,agenda_updated=NULL,agenda_attempted=NULL,agenda_sync_error=NULL WHERE id=?',[$id]);
    if($before['slug']!==$params['slug']){

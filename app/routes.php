@@ -22,6 +22,7 @@ const AMV_ROUTES = [
  'participant-agenda'=>'/i-miei-eventi/{event}/agenda', 'participant-feedback'=>'/i-miei-eventi/{event}/feedback',
  'setup'=>'/installazione',
  'admin'=>'/amministrazione', 'admin-login'=>'/amministrazione/accedi', 'admin-mail'=>'/amministrazione/email-iscritti',
+ 'admin-assigned-events'=>'/area-operativa/eventi',
  'admin-mail-inbox'=>'/amministrazione/email-iscritti/test', 'admin-mail-certificate'=>'/amministrazione/email-iscritti/certificato',
  'admin-campaigns'=>'/amministrazione/comunicazioni', 'admin-campaign'=>'/amministrazione/comunicazioni/messaggio',
  'admin-campaign-status'=>'/amministrazione/comunicazioni/stato', 'admin-campaign-csv'=>'/amministrazione/comunicazioni/report',
