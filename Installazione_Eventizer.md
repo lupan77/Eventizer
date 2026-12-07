@@ -90,6 +90,8 @@ Inserisci la stessa chiave, il tuo nome, l’email e la password dell’account 
 
 Da **Amministrazione** crea l’evento e, nella relativa scheda, gli stand. Vai in **Utenti e ruoli** e scegli **Gestisci** accanto alla persona già registrata. Per inserire un utente nuovo usa **Aggiungi utente**. Puoi assegnare più ruoli dalla stessa scheda. L’email identifica univocamente la persona anche quando esistono un account reale e un profilo di prova, che compaiono nella stessa scheda con abilitazioni separate.
 
+**Elimina utente globale** rimuove entrambi i contesti e i dati associati sul portale, comprese le presenze. Richiede la conferma dell’indirizzo e non è disponibile per il proprio account amministrativo. Per mantenere il profilo e gli altri eventi usa invece **Iscritti → Annulla iscrizione** nell’evento interessato: un eventuale check-in resta registrato.
+
 | Ruolo | Ambito |
 |---|---|
 | Admin | Gestione del portale, eventi, partecipanti, esportazioni, utenti e assegnazioni |

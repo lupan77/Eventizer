@@ -5,7 +5,8 @@ defined('AMV') || exit;
 function activeParticipant(): ?string {
  $identity=$_SESSION['participant']??null;
  if(!is_array($identity)||$identity['expires']<=time()||participantSessionIsTest())return null;
- if(!array_key_exists('operator',$identity)){
+ if(!array_key_exists('operator',$identity)||!isset($identity['account_id'])||!one('SELECT 1 FROM portal_accounts WHERE id=? AND identity_email=? AND NOT test_only',
+  [$identity['account_id'],$identity['email']])){
   unset($_SESSION['participant']);
   return null;
  }
@@ -51,16 +52,23 @@ function clearParticipantSession(): void {
   $_SESSION['participant_csrf'],$_SESSION['participant_password']);
 }
 
-function setParticipantSession(string $email,bool $unverified=false,?array $operator=null): void {
+function setParticipantSession(array $account,?array $operator=null): void {
  clearParticipantSession();
- $_SESSION['participant']=['email'=>$email,'expires'=>time()+8*3600,'unverified'=>$unverified,'operator'=>$operator];
+ $_SESSION['participant']=['email'=>$account['identity_email'],'account_id'=>(int)$account['id'],'expires'=>time()+8*3600,
+  'unverified'=>$operator===null&&flag($account['email_unverified']),'operator'=>$operator];
 }
 
 function signInPortalOperator(array $staff): void {
  $email=strtolower(trim($staff['email']));
- saveParticipantProfile($email,false,operatingName($staff['name']));
+ $account=atomic(function()use($email,$staff){
+  query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$email]);
+  if(!one('SELECT 1 FROM users WHERE id=? AND version=? AND active AND NOT test_only',[$staff['id'],$staff['version']]))
+   error(403,'Credenziali non più valide. Accedi di nuovo.');
+  saveParticipantProfile($email,false,operatingName($staff['name']));
+  return portalAccount($email,false)??error(404,'Profilo non disponibile.');
+ });
  signIn($staff);
- setParticipantSession($email,operator:['id'=>(int)$staff['id'],'version'=>(int)$staff['version']]);
+ setParticipantSession($account,['id'=>(int)$staff['id'],'version'=>(int)$staff['version']]);
 }
 
 function continueParticipantSignIn(int $eventId,string $destination,?string $invite): never {
@@ -150,7 +158,8 @@ function createUnverifiedParticipant(string $address,array $profile,string $hash
  return atomic(function()use($address,$profile,$hash){
   query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$address]);
   if(portalAccount($address,false)||one('SELECT 1 FROM users WHERE identity_email=? AND NOT test_only',[$address])||
-   one('SELECT 1 FROM people p JOIN events e ON e.id=p.event_id WHERE lower(btrim(p.email))=? AND NOT e.test_only LIMIT 1',[$address])||
+   one('SELECT 1 FROM people p JOIN events e ON e.id=p.event_id
+    WHERE p.portal_account_id IS NULL AND lower(btrim(p.email))=? AND NOT e.test_only LIMIT 1',[$address])||
    one('SELECT 1 FROM participant_applications WHERE email=? AND activation_until>clock_timestamp()',[$address]))
    throw new DomainException('Questo indirizzo è già in uso. Accedi con le credenziali esistenti o usa Exchange Online per verificare l’email.');
   return one('INSERT INTO portal_accounts(email,password_hash,first_name,last_name,company,job,linkedin,email_unverified,announcements)
@@ -160,13 +169,13 @@ function createUnverifiedParticipant(string $address,array $profile,string $hash
  });
 }
 
-function completeParticipantSignIn(string $address,bool $unverified=false): never {
+function completeParticipantSignIn(array $account): never {
  $eventId=(int)($_SESSION['participant_return_event']??0);
  $destination=$_SESSION['participant_return_route']??'participant-enrol';
  $invite=$_SESSION['participant_return_invite']??null;
  clearStaffSession();
  session_regenerate_id(true);
- setParticipantSession($address,$unverified);
+ setParticipantSession($account);
  continueParticipantSignIn($eventId,$destination,$invite);
 }
 
@@ -217,8 +226,7 @@ function participantEntry(string $route,bool $isPost): void {
   $linkedin=$register?linkedinProfileUrl(field('linkedin',512)):'';
   $profile=['first_name'=>$first,'last_name'=>$last,'company'=>$company,'job'=>$job,'linkedin'=>$linkedin];
   if($direct){
-   createUnverifiedParticipant($address,$profile,makePassword('password'));
-   completeParticipantSignIn($address,true);
+   completeParticipantSignIn(createUnverifiedParticipant($address,$profile,makePassword('password')));
   }
   sendParticipantCode($settings,$address,$profile+['register'=>$register]);
  }
@@ -246,7 +254,7 @@ function sendParticipantCode(array $settings,string $address,array $context): ne
 Scade tra 10 minuti. Inseriscilo nella pagina del portale aperta nel browser.",$expires);
   $_SESSION['participant_challenge']=[
    'email'=>$address,'hash'=>hash_hmac('sha256',$address.'|'.$code,$cfg['secret']),
-   'expires'=>$expires,'attempts'=>0,'issued'=>true,'mode'=>'graph',
+   'expires'=>$expires,'attempts'=>0,'outbox_id'=>$id,'mode'=>'graph',
   ]+$context;
   $async=function_exists('fastcgi_finish_request');
   if($async){
@@ -293,7 +301,7 @@ function participantStaffAccess(bool $isPost): void {
      unset($_SESSION['participant_password']);
      sendParticipantCode($settings,$address,['verify_account'=>(int)$account['id']]);
     }
-    completeParticipantSignIn($address,flag($account['email_unverified']));
+    completeParticipantSignIn($account);
    }
   }
   http_response_code(403);
@@ -310,7 +318,7 @@ function verifyParticipantCode(bool $isPost): void {
  $settings=participantMailSettings();
  $mode=mailMode($settings);
  $challenge=$_SESSION['participant_challenge']??null;
- if($mode!=='graph'||!$challenge||($challenge['mode']??null)!=='graph'||$challenge['expires']<=time()||$challenge['attempts']>=5){
+ if($mode!=='graph'||!isset($challenge['outbox_id'])||($challenge['mode']??null)!=='graph'||$challenge['expires']<=time()||$challenge['attempts']>=5){
   unset($_SESSION['participant_challenge']);
   amvRedirect('participant-login');
  }
@@ -320,24 +328,26 @@ function verifyParticipantCode(bool $isPost): void {
   $_SESSION['participant_challenge']['attempts']++;
   $address=$challenge['email'];
   $register=!empty($challenge['register']);
-  $valid=preg_match('/\A[0-9]{8}\z/',$code)&&$challenge['issued']&&hash_equals($challenge['hash'],hash_hmac('sha256',$address.'|'.$code,$cfg['secret']));
+  $valid=preg_match('/\A[0-9]{8}\z/',$code)&&hash_equals($challenge['hash'],hash_hmac('sha256',$address.'|'.$code,$cfg['secret']));
   if($valid&&($register||mailLoginEligible($address))){
    if(operatingAccountExists($address))participantPasswordStep($address);
-   $allowed=atomic(function()use($address,$challenge){
+   ensureMailQueue();
+   $verified=atomic(function()use($address,$challenge){
     query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$address]);
+    if(!one("SELECT 1 FROM mail_outbox WHERE id=? AND kind='code' AND recipient=? AND expires_at>clock_timestamp()",
+     [$challenge['outbox_id'],$address]))return null;
     $account=portalAccount($address,false);
     if(isset($challenge['verify_account'])){
-     if((int)($account['id']??0)!==$challenge['verify_account'])return false;
-     query('UPDATE portal_accounts SET email_unverified=false WHERE id=?',[$account['id']]);
+     if((int)($account['id']??0)!==$challenge['verify_account'])return null;
+     $account=one('UPDATE portal_accounts SET email_unverified=false WHERE id=? RETURNING *',[$account['id']]);
     }else{
-     if(!empty($account['password_hash']))return false;
-     verifiedParticipantAccount($address,$challenge);
+     if(!empty($account['password_hash']))return null;
+     $account=verifiedParticipantAccount($address,$challenge);
     }
     query('DELETE FROM participant_applications WHERE email=?',[$address]);
-    return true;
+    return $account;
    });
-   if(!$allowed)participantPasswordStep($address);
-   completeParticipantSignIn($address);
+   if($verified)completeParticipantSignIn($verified);
   }
   http_response_code(403);
   $message='<p role=alert class=alert>Codice non valido o scaduto.</p>';

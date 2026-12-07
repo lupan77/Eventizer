@@ -14,22 +14,30 @@ function participantCancellationToken(int $eventId,array $account,array $booking
   $_SESSION[csrfSessionKey()]);
 }
 
-function queueCancellationNotices(array $event,array $account,array $cancelled): void {
+function queueCancellationNotices(array $event,array $account,array $cancelled,bool $notifyAdmins=true): void {
  $address=$account['email'];
  $eventDetails=$event['title']."\n".formatEventTime($event['start_at']);
  enqueuePortalMail('live','cancellation',$address,'Iscrizione annullata | Eventizer',
   "La tua iscrizione è stata annullata.\n\n".$eventDetails,time()+86400,
   cancellation:['event_id'=>$event['id'],'account_id'=>$account['id'],'person_id'=>$cancelled['id'],
    'cancelled_at'=>$cancelled['cancelled_at']]);
+ if(!$notifyAdmins||mailMode(participantMailSettings())!=='graph')return;
  $name=trim($account['first_name'].' '.$account['last_name']);
  $participant=$name===''?$address:$name.' <'.$address.'>';
- if(mailMode(participantMailSettings())!=='graph')return;
  $admins=rows('SELECT DISTINCT identity_email AS email FROM users WHERE admin AND active
   AND NOT test_only AND identity_email<>?',[$address]);
  foreach($admins as $admin){
   enqueuePortalMail('live','admin-alert',$admin['email'],ADMIN_CANCELLATION_SUBJECT,
    "Un partecipante ha annullato la propria iscrizione.\n\n".$eventDetails."\n\nPartecipante\n".$participant,time()+86400);
  }
+}
+
+function cancelEventBookings(int $eventId,array $ids): array {
+ if(!$ids)throw new DomainException('Iscrizione non più disponibile.');
+ $marks=implode(',',array_fill(0,count($ids),'?'));
+ return one("UPDATE people SET eligible=false,sharing=false,sharing_registrants=false,registration_answers='{}',cancelled_at=statement_timestamp()
+  WHERE event_id=? AND eligible AND registered AND id IN ($marks) RETURNING id,cancelled_at",[$eventId,...$ids])
+  ??throw new DomainException('Iscrizione non più disponibile.');
 }
 
 function participantCancel(int $eventId,array $account,bool $isPost): void {
@@ -48,11 +56,7 @@ function participantCancel(int $eventId,array $account,bool $isPost): void {
    if(!$bookings)return 'missing';
    $token=$_POST['booking_token']??null;
    if(!is_string($token)||!hash_equals(participantCancellationToken($eventId,$account,$bookings),$token))return 'stale';
-   $ids=array_column($bookings,'id');
-   $marks=implode(',',array_fill(0,count($ids),'?'));
-   $cancelled=one("UPDATE people SET eligible=false,sharing=false,sharing_registrants=false,registration_answers='{}',cancelled_at=statement_timestamp()
-    WHERE event_id=? AND id IN ($marks) RETURNING id,cancelled_at",[$eventId,...$ids]);
-   if(!$cancelled)throw new DomainException('Iscrizione non più disponibile.');
+   $cancelled=cancelEventBookings($eventId,array_column($bookings,'id'));
    queueCancellationNotices($current,$account,$cancelled);
    promoteWaitlist($current);
    audit('iscrizione annullata dal partecipante',$eventId);

@@ -40,6 +40,12 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
  $test=flag($account['test_only']??$u['test_only']??$testAdmin);
  if($testAdmin&&!$test)error(404,'Utente non trovato.');
  $params=$identityId?['i'=>$identityId,'contesto'=>$selected]:($account?['a'=>$account['id']]:($uid?['u'=>$uid]:[]));
+ $targetEmail=$account['identity_email']??$u['identity_email']??null;
+ $target=($targetEmail!==null)?one('SELECT id,email FROM portal_identities WHERE email=?',[$targetEmail]):null;
+ if($saving&&field('action')==='delete-user'){
+  if(!$target||$testAdmin)error(403,'Eliminazione non disponibile.');
+  deleteGlobalUser((int)$target['id'],(int)me()['id']);
+ }
  $events=rows('SELECT id,title,test_only FROM events WHERE NOT archived AND (NOT CAST(? AS boolean) OR test_only) ORDER BY start_at DESC',[(int)$test]);
  $stands=rows('SELECT s.id,s.name,e.title FROM sponsors s JOIN events e ON e.id=s.event_id
   WHERE NOT e.archived AND (NOT CAST(? AS boolean) OR e.test_only) ORDER BY e.title,s.name',[(int)$test]);
@@ -113,9 +119,19 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   '<div class=toolbar>'.($assignment?
   a('admin-sponsors','Torna allo sponsor',['e'=>$assignment['event_id'],'s'=>$assignment['id']]):
   a('admin-users','Torna agli utenti')).'</div>'.$identityTabs;
+ $delete='';
+ if($target&&!$testAdmin&&strtolower(trim(me()['email']))!==$target['email']){
+  $delete='<section class=surface><details><summary>Elimina utente globale</summary>'.
+   '<p>Elimina definitivamente il profilo, i ruoli, le iscrizioni e le presenze da tutti gli eventi, anche storici. '.
+   'L’indirizzo potrà registrarsi di nuovo. Le email già spedite e le copie già esportate non vengono ritirate.</p>'.
+   post('admin-user',['i'=>$target['id']]+($identityId?['contesto'=>$selected]:[])).
+   '<input type=hidden name=action value=delete-user>'.
+   in('Per confermare digita '.$target['email'],'confirm_email','','email',true).
+   button('Elimina definitivamente','danger').'</form></details></section>';
+ }
  if($test){
   page('Profilo storico',$body.'<section class=surface><p>'.h($account['email']??$u['email']).
-   '</p><p>Le vecchie abilitazioni di prova non sono utilizzabili. Per riutilizzare l’indirizzo, verifica l’account tramite la normale procedura di registrazione.</p></section>');
+   '</p><p>Le vecchie abilitazioni di prova non sono utilizzabili. Per riutilizzare l’indirizzo, verifica l’account tramite la normale procedura di registrazione.</p></section>'.$delete);
   return;
  }
  if($account&&($account['company']!==''||$account['job']!==''||$account['linkedin']!=='')){
@@ -144,7 +160,65 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   $body.='<label class=toggle><input type=checkbox name="stands[]" value="'.h($s['id']).'" '.(in_array((int)$s['id'],array_map('intval',$assignedStand),true)?'checked':'').'>'.h($s['title'].' — '.$s['name']).'</label>';
  }
  if(!$stands)$body.='<p>Crea uno sponsor nell’evento per assegnare lo stand.</p>';
- page('Utente',$body.'</fieldset></div>'.button('Salva utente').'</form></section>');
+ page('Utente',$body.'</fieldset></div>'.button('Salva utente').'</form></section>'.$delete);
+}
+
+function deleteGlobalUser(int $identityId,int $adminId): never {
+ $address=strtolower(trim(field('confirm_email',320)));
+ ensureMailQueue();
+ ensureCampaignSchema();
+ $images=atomic(function()use($identityId,$adminId,$address){
+  query('SELECT pg_advisory_xact_lock(68170425)');
+  query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$address]);
+  $identity=one('SELECT email FROM portal_identities WHERE id=?',[$identityId]);
+  if(!$identity||$identity['email']!==$address)throw new DomainException('Digita l’indirizzo esatto dell’utente da eliminare.');
+  $admin=one('SELECT identity_email FROM users WHERE id=? AND version=? AND admin AND active AND NOT test_only',
+   [$adminId,$_SESSION['version']]);
+  if(!$admin||$admin['identity_email']===$address)throw new DomainException('Non puoi eliminare l’account con cui stai operando.');
+
+  $accounts='SELECT id FROM portal_accounts WHERE identity_email=?';
+  $staff='SELECT id FROM users WHERE identity_email=?';
+  $person="(portal_account_id IN ($accounts) OR (portal_account_id IS NULL AND lower(btrim(email))=?))";
+  $events=rows("SELECT * FROM events WHERE id IN (
+   SELECT event_id FROM people WHERE $person UNION SELECT event_id FROM event_waitlist WHERE account_id IN ($accounts)
+  ) ORDER BY id FOR UPDATE",[$address,$address,$address]);
+  query('SELECT id FROM portal_identities WHERE id=? FOR UPDATE',[$identityId]);
+  query("DELETE FROM desk_scan_receipts WHERE person_id IN (SELECT id FROM people WHERE $person)",[$address,$address]);
+  query("DELETE FROM people WHERE $person",[$address,$address]);
+  query('DELETE FROM participant_applications WHERE email=?',[$address]);
+  query('DELETE FROM mail_campaign_recipients WHERE lower(btrim(recipient))=?',[$address]);
+  query('DELETE FROM mail_outbox WHERE lower(btrim(recipient))=?',[$address]);
+  // Administrative cancellation notices may refer to the participant without using their address as recipient.
+  foreach(query("SELECT id,payload FROM mail_outbox WHERE payload IS NOT NULL AND kind IN ('admin-alert','cancellation')") as $mail){
+   $message=json_decode(openMailData($mail['payload'],'message'),true,8,JSON_THROW_ON_ERROR);
+   if($message['subject']===ADMIN_CANCELLATION_SUBJECT&&
+    (str_ends_with(strtolower($message['body']),"\npartecipante\n".$address)||
+     str_ends_with(strtolower($message['body']),'<'.$address.'>')))
+    query('DELETE FROM mail_outbox WHERE id=?',[$mail['id']]);
+  }
+  query("UPDATE sponsor_downloads SET actor='Utente eliminato',user_id=NULL WHERE user_id IN ($staff) OR lower(btrim(actor))=?",[$address,$address]);
+  query("UPDATE audit SET user_id=NULL WHERE user_id IN ($staff)",[$address]);
+  query("UPDATE mail_campaigns SET owner=NULL WHERE owner IN ($staff)",[$address]);
+  $images=rows("DELETE FROM mail_campaign_images WHERE campaign IS NULL AND admin_id IN ($staff) RETURNING token",[$address]);
+  query("UPDATE mail_campaign_images SET admin_id=0 WHERE admin_id IN ($staff)",[$address]);
+  query("DELETE FROM users WHERE identity_email=?",[$address]);
+  query("DELETE FROM portal_accounts WHERE identity_email=?",[$address]);
+  query('DELETE FROM portal_identities WHERE id=?',[$identityId]);
+  foreach($events as $event)promoteWaitlist($event);
+  audit('utente globale eliminato');
+  return $images;
+ });
+ $fileError=false;
+ foreach($images as $image){
+  $path=campaignImagePath($image['token']);
+  if(is_file($path)&&!unlink($path)){
+   error_log('AMV: rimozione del file immagine di una bozza non riuscita.');
+   $fileError=true;
+  }
+ }
+ flash($fileError?'Utente eliminato. Non è stato possibile rimuovere tutti i file immagine delle bozze dal server.':
+  'Utente eliminato definitivamente. L’indirizzo può registrarsi di nuovo.');
+ amvRedirect('admin-users');
 }
 
 function portalEnrolmentForm(array $account,array $events,array $params): string {
@@ -281,6 +355,7 @@ function management(string $r,bool $p): void {
  case 'admin-ticket-resend':if(!$p)break;adminTicketResend($e);
  case 'admin-registrations':
  case 'admin-participants':
+  if($p){adminRosterAction($e,$r);return;}
  case 'admin-registrations-csv':
  case 'admin-attendance':
   if($p||!$e)break;

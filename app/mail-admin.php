@@ -64,14 +64,24 @@ function mailAdminForm(bool $isPost): void {
  $modes=['off','graph'];
  foreach($modes as $choice)$select.='<option value="'.$choice.'"'.($choice===$mode?' selected':'').'>'.h(mailModeLabel($choice)).'</option>';
  $select.='</select></label>';
- $body=heading('Servizio email','Amministrazione').'<div class=toolbar>'.a('admin','Amministrazione').a('admin-campaigns','Comunicazioni').'</div>'.
+ $body=heading('Servizio email','Amministrazione').
   '<div class=layout><div><section class=surface><h2>Modalità di invio</h2>'.post('admin-mail').
   '<input type=hidden name=action value=save-mode>'.$select.
   '<p class=muted>Con l’invio disattivato non partono email. In collaudo, i nuovi partecipanti scelgono una password e si iscrivono senza verifica via email.</p>'.
   button('Salva modalità').'</form>'.
   ($mode!=='off'?'<hr>'.post('admin-mail').'<input type=hidden name=action value=send-test>'.
-   button('Invia una prova alla mia email','secondary').'</form>':'').'</section></div>'.
-  '<div><section class=surface><h2>Exchange Online</h2>'.post('admin-mail').'<input type=hidden name=action value=save-graph>'.
+   button('Invia una prova alla mia email','secondary').'</form>':'').'</section>';
+ expireQueuedMail();
+ $messages=rows('SELECT recipient,state,last_result,created_at FROM mail_outbox WHERE transport<>\'test\' ORDER BY id DESC LIMIT 20');
+ if($messages){
+  $body.='<section class=surface><h2>Ultimi invii</h2><ul class=list>';
+  foreach($messages as $row){
+   $body.='<li><div><strong>'.h($row['recipient']).'</strong><small>'.h(formatEventTime($row['created_at'])).' · '.
+    h($row['last_result']).'</small></div><span class=pill>'.h(mailStateLabel($row['state'])).'</span></li>';
+  }
+  $body.='</ul></section>';
+ }
+ $body.='</div><div><section class=surface><h2>Exchange Online</h2>'.post('admin-mail').'<input type=hidden name=action value=save-graph>'.
   in('ID tenant Entra','tenant',$graph['tenant']??'','text',true,'maxlength=36').
   in('ID applicazione Entra','client',$graph['client']??'','text',true,'maxlength=36').
   in('UPN o ID oggetto della casella','mailbox',$graph['mailbox']??'').
@@ -81,16 +91,6 @@ function mailAdminForm(bool $isPost): void {
  $body.=post('admin-mail').'<input type=hidden name=action value=generate-certificate>'.
   ($certificate?check('Confermo la sostituzione. Per gli invii servirà il nuovo certificato in Entra.','confirm_replace'):'').
   button($certificate?'Sostituisci certificato':'Genera certificato','secondary').'</form></section></div></div>';
- expireQueuedMail();
- $messages=rows('SELECT recipient,state,attempts,last_result,created_at FROM mail_outbox WHERE transport<>\'test\' ORDER BY id DESC LIMIT 20');
- if($messages){
-  $body.='<section class=surface><h2>Ultimi invii</h2><ul class=list>';
-  foreach($messages as $row){
-   $body.='<li><div><strong>'.h($row['recipient']).'</strong><small>'.h(formatEventTime($row['created_at'])).' · '.
-    h($row['last_result']).'</small></div><span class=pill>'.h(mailStateLabel($row['state'])).'</span></li>';
-  }
-  $body.='</ul></section>';
- }
  page('Servizio email',$body);
 }
 

@@ -53,6 +53,35 @@ function registrationBadgeLabel(string $kind): string {
  return $kind==='participant'?'Attendee':EVENT_REGISTRATION_KINDS[$kind];
 }
 
+function eventPersonCategoryForm(string $route,array $params,array $person,string $extra=''): string {
+ $options='';
+ foreach(EVENT_REGISTRATION_KINDS as $kind=>$label)
+  $options.='<option value="'.h($kind).'"'.($person['registration_kind']===$kind?' selected':'').'>'.h(registrationBadgeLabel($kind)).'</option>';
+ return '<details><summary>Modifica categoria</summary>'.post($route,$params+['person'=>$person['id']]).
+  '<input type=hidden name=action value=category>'.$extra.
+  '<label>Categoria badge<select name=registration_kind required>'.$options.'</select></label>'.
+  button('Salva categoria','secondary').'</form></details>';
+}
+
+function eventPersonPredicate(): string {
+ $key=eventPersonKey();
+ return "p.event_id=? AND p.id IN (
+  SELECT p.id FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
+  WHERE p.event_id=? AND $key=(
+   SELECT $key FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id WHERE p.event_id=? AND p.id=?
+  )
+ )";
+}
+
+function updateEventPersonCategory(int $eventId,int $personId): void {
+ $kind=field('registration_kind',32);
+ if(!isset(EVENT_REGISTRATION_KINDS[$kind]))throw new DomainException('Categoria badge non valida.');
+ if(!one('SELECT 1 FROM people WHERE event_id=? AND id=? AND (eligible OR checked_in IS NOT NULL)',[$eventId,$personId]))
+  throw new DomainException('Partecipante non disponibile.');
+ query('UPDATE people p SET registration_kind=? WHERE '.eventPersonPredicate(),[$kind,$eventId,$eventId,$eventId,$personId]);
+ audit('categoria badge modificata',$eventId);
+}
+
 function registrationInviteToken(): string {
  $alphabet='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
  for($attempt=0;$attempt<10;$attempt++){

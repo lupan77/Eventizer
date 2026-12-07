@@ -166,7 +166,21 @@ function reception(string $r,bool $p): void {
   query("UPDATE people SET badge_pdf=coalesce(badge_pdf,clock_timestamp()) WHERE event_id=? AND id IN ($marks)",[$id,...$keys]);
   printBadges($event,$people,$id,$block,$person>0&&id('stampa')===1);return;
  case 'desk':
-  if($p)break;
+  if($p){
+   if(field('action')!=='category')error(405,'Operazione non disponibile.');
+   atomic(function()use($id){
+    lockOpenDesk($id);
+    updateEventPersonCategory($id,id('person'));
+   });
+   flash('Categoria aggiornata. Puoi stampare il badge aggiornato.');
+   $filters=deskFilterParams();
+   $page=id('p')?:1;
+   if(isset($filters['categoria'])&&$filters['categoria']!==field('registration_kind',32)){
+    unset($filters['categoria']);
+    $page=1;
+   }
+   amvRedirect('desk',['e'=>$id,'vista'=>'registrazione','q'=>field('q',200),'size'=>(id('size')?:50),'p'=>$page]+$filters);
+  }
   deskView($event,$id);return;
  }
  error(405,'Operazione non disponibile.');
@@ -213,7 +227,10 @@ function deskView(array $e,int $id): void {
    return post($r,$args).'<input type=hidden name=q value="'.h($q).'">'.button($label,$class).'</form>';
   };
   if(!$x['checked_in']&&flag($x['eligible']))$results.=$action('desk-checkin','Check-in','');
-  if(flag($x['eligible'])||$x['checked_in'])$results.=deskPrintButton($id,(int)$x['id']);
+  if(flag($x['eligible'])||$x['checked_in']){
+   $results.=deskPrintButton($id,(int)$x['id'],(bool)($x['badge_pdf']||$x['delivered']));
+   $results.=eventPersonCategoryForm('desk',$args,$x,'<input type=hidden name=q value="'.h($q).'">');
+  }
   if($x['checked_in']&&!$x['delivered'])$results.=$action('desk-deliver','Consegnato');
   if($x['badge_pdf'])$results.=$action('desk-reset-pdf','Azzera stato');
   $results.='</div></li>';
@@ -284,10 +301,11 @@ function badgeBatches(int $id,array $event,bool $p): void {
  if($plan)$body.=post('desk-batches',['e'=>$id]).'<input type=hidden name=operation value=reset>'.button('Azzera divisione','secondary').'</form>';
  page('Lotti',$body.'</aside></div>');
 }
-function printBadges(array $e,array $people,int $id,int $block,bool $openPrint=false): void {
+function printBadges(array $e,array $people,int $id,int $block,bool $openPrint=false,?string $adminReturn=null): void {
  $title=$block?'Badge · blocco '.$block:'Etichette badge';
  $html=heading($title,$e['title']).'<div class="toolbar no-print"><button type=button id=print-page'.($openPrint?' data-open-print':'').'>Stampa o salva PDF</button>'.
-  a('desk-queue','Stampa e postazioni',['e'=>$id]).'<p>100 × 62 mm, orizzontale, scala 100%, senza margini o intestazioni.</p></div><div class=labels>';
+  ($adminReturn?a($adminReturn,'Torna all’elenco',['e'=>$id]):a('desk-queue','Stampa e postazioni',['e'=>$id])).
+  '<p>100 × 62 mm, orizzontale, scala 100%, senza margini o intestazioni.</p></div><div class=labels>';
  foreach($people as $x){
   $category=registrationBadgeLabel($x['registration_kind']);
   $html.='<article class=label-card><span class=label-brand>'.h($e['title']).'</span><div class=label-content><div><strong>'.

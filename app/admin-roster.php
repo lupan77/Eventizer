@@ -37,7 +37,7 @@ function adminRosterSql(bool $present,bool $report=false): string {
  return "SELECT * FROM (
   SELECT DISTINCT ON ($identity) p.first_name,p.last_name,coalesce(a.identity_email,lower(btrim(p.email))) AS email,
    p.company,p.job,coalesce(a.linkedin,legacy.linkedin,'') AS linkedin,e.title AS event_name,p.id,p.registration_kind,
-   p.registration_answers$status
+   p.registration_answers,p.badge$status
   FROM $people p JOIN events e ON e.id=p.event_id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
   LEFT JOIN LATERAL (
    SELECT linkedin FROM portal_accounts
@@ -78,6 +78,54 @@ function exportAdminRoster(array $event,bool $present=false,bool $report=false):
   }
  })();
  csv($report?'report-completo-evento.csv':(($present?'presenti':'iscritti').'.csv'),$columns,$exportRows);
+}
+
+function adminCancellationToken(int $id,int $person,string $badge): string {
+ return hash_hmac('sha256',"$id:$person:$badge",$_SESSION[csrfSessionKey()]);
+}
+
+function adminRosterAction(int $id,string $list): void {
+ $event=adminScopedEvent($id);
+ $person=id('person');
+ $action=field('action');
+ if($action==='print'){
+  $people=rows('UPDATE people SET badge_pdf=coalesce(badge_pdf,clock_timestamp())
+   WHERE id=? AND event_id=? AND (eligible OR checked_in IS NOT NULL) RETURNING *',[$person,$id]);
+  if(!$people)error(404,'Nessuna etichetta disponibile.');
+  printBadges($event,$people,$id,0,true,$list);
+  return;
+ }
+ if(!in_array($action,['category','cancel'],true)||($action==='cancel'&&$list!=='admin-registrations'))
+  error(405,'Operazione non disponibile.');
+ if($action==='cancel'){
+  if(($_POST['confirm']??null)!=='1')throw new DomainException('Conferma l’annullamento dell’iscrizione.');
+  ensureMailQueue();
+  ensureCampaignSchema();
+ }
+ atomic(function()use($id,$person,$action){
+  $current=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$id])??throw new DomainException('Evento non disponibile.');
+  if($action==='category'){
+   updateEventPersonCategory($id,$person);
+   return;
+  }
+  $badge=one('SELECT badge FROM people WHERE id=? AND event_id=? AND eligible AND registered FOR UPDATE',[$person,$id])['badge']??null;
+  if($badge===null||!hash_equals(adminCancellationToken($id,$person,$badge),field('booking_token',64)))
+   throw new DomainException('L’iscrizione è cambiata. Riapri l’elenco e conferma di nuovo.');
+  $bookings=rows('SELECT p.id,p.portal_account_id,p.email FROM people p WHERE p.eligible AND p.registered AND '.
+   eventPersonPredicate().' FOR UPDATE OF p',[$id,$id,$id,$person]);
+  $cancelled=cancelEventBookings($id,array_column($bookings,'id'));
+  if(!flag($current['test_only'])&&mailMode(participantMailSettings())==='graph'){
+   $booking=$bookings[0];
+   $account=$booking['portal_account_id']?one('SELECT * FROM portal_accounts WHERE id=?',[$booking['portal_account_id']]):
+    portalAccount($booking['email'],false);
+   if($account&&!flag($account['test_only'])&&!flag($account['email_unverified']))
+    queueCancellationNotices($current,$account,$cancelled,false);
+  }
+  promoteWaitlist($current);
+  audit('iscrizione annullata dall’amministratore',$id);
+ });
+ flash($action==='category'?'Categoria aggiornata. Puoi stampare il badge aggiornato.':'Iscrizione annullata. Un eventuale check-in è stato conservato.');
+ amvRedirect($list,['e'=>$id,'pagina'=>id('pagina')?:1]);
 }
 
 function adminEventRoster(int $id,bool $present,bool $export): void {
@@ -140,6 +188,13 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
    }
    $body.='</details>';
   }
+  $personParams=$params+['person'=>$person['id'],'pagina'=>$page];
+  $body.=eventPersonCategoryForm($list,$personParams,$person).
+   post($list,$personParams).'<input type=hidden name=action value=print>'.button('Stampa / ristampa badge','secondary').'</form>';
+  if(!$present)$body.='<details><summary>Annulla iscrizione</summary>'.post($list,$personParams).
+   '<input type=hidden name=action value=cancel><input type=hidden name=booking_token value="'.
+   h(adminCancellationToken($id,(int)$person['id'],$person['badge'])).'"><label class=toggle><input type=checkbox name=confirm value=1 required>'.
+   'Confermo: annulla solo l’iscrizione. Il check-in resta registrato.</label>'.button('Annulla iscrizione','danger').'</form></details>';
   $body.='</td>';
   if(!$present){
    $body.='<td role=cell data-column="Ticket (reinvia)">';
