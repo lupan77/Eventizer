@@ -46,7 +46,7 @@ function eventSeo(array $event,?array $social=null): array {
  $description=seoDescription($event['seo_description']?:$event['description'],$event['title'].' · '.formatEventTime($event['start_at']));
  $canonical=productionUrl('event',['e'=>$id]);
  $image=eventHasCover($event)?productionUrl('cover',['e'=>$id]):PRODUCT_URL.'/assets/global-azure.jpg';
- $socialImage=$social?productionUrl('social-image',['e'=>$id,'v'=>substr($social['hash'],0,12)]):$image;
+ $socialImage=$social?eventSocialImageUrl($id,$social['hash'],true):$image;
  $structured=['@context'=>'https://schema.org','@type'=>'Event','name'=>$event['title'],'url'=>$canonical,
   'description'=>$description,'startDate'=>date(DATE_ATOM,strtotime($event['start_at'])),
   'endDate'=>date(DATE_ATOM,strtotime($event['end_at'])),'eventStatus'=>'https://schema.org/EventScheduled','image'=>[$image],

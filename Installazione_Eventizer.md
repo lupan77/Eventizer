@@ -150,7 +150,7 @@ Il worker dà precedenza ai codici di accesso e applica il tempo di attesa resti
 
 1. Apri **Amministrazione → Nuovo evento**. Inserisci il nome, il nome univoco nell’URL, la località, l’indirizzo e gli orari di inizio e fine. L’editor propone un nome univoco mentre scrivi il nome dell’evento. Puoi modificarlo prima di salvare.
 2. Scrivi la descrizione con l’editor e carica l’immagine di intestazione, consigliata a 1200 × 400 pixel (rapporto 3:1). La stessa immagine compare nella scheda del catalogo. Per la sede, il portale mostra la mappa ricavata dall’indirizzo. Per scegliere un punto preciso incolla l’URL di incorporamento o il codice fornito da **Condividi → Incorpora una mappa**. [Guida di Google Maps](https://support.google.com/maps/answer/7101463?hl=it)
-3. Configura la capienza e scegli **Pubblica nel catalogo**, **Abilita Desk** e **Abilita Area Sponsor**. Puoi anche mettere in evidenza l’evento nella home. In **Pubblicazione → Immagine In evidenza** carica un JPG, PNG o WebP di **1200 × 640 pixel** (15:8) fino a 4 MB per riempire la scheda senza ritagli. Se non la carichi, la home usa la copertina, se disponibile. Salva e usa **Apri pagina pubblica**. La pagina è disponibile in `/eventi/nome-univoco`.
+3. Configura la capienza e scegli **Pubblica nel catalogo**, **Abilita Desk** e **Abilita Area Sponsor**. Puoi anche mettere in evidenza l’evento nella home. Salva e usa **Apri pagina pubblica**. La pagina è disponibile in `/eventi/nome-univoco`.
 4. I visitatori scelgono **Iscriviti**, accedono o creano un account e tornano alla conferma dell’evento. L’iscrizione compare al desk e in **I miei eventi**, dopo il controllo della capienza.
 
 ### Anteprima e orari delle iscrizioni
@@ -165,9 +165,9 @@ Nella creazione o modifica dell’evento, apri **Campi di iscrizione**. Scrivi f
 
 Le risposte sono disponibili agli amministratori nella voce **Richieste** dell’elenco e nel CSV **Iscritti**. Disattivare una domanda non cancella le risposte già raccolte. Non compaiono nel CSV **Presenti** né negli export sponsor. Prima di inviare dati al ristorante, estrai dal CSV solo le informazioni necessarie per preparare e distribuire i pasti.
 
-### Immagine social e condivisione
+### Immagine social e in evidenza
 
-In **Amministrazione → Evento → SEO e tag** puoi caricare l’immagine social e impostarne il testo alternativo. Il formato consigliato è 1200 × 630 pixel. Per le anteprime dei link il portale usa in ordine l’immagine social, l’intestazione dell’evento o l’immagine del portale. Poi l’anteprima è gestita dal servizio che riceve il link.
+In **Amministrazione → Evento → Pubblicazione → SEO - Immagine in evidenza** carica un JPG, PNG o WebP fino a 4 MB e impostane il testo alternativo. Le dimensioni consigliate sono **1200 × 630 pixel**. Lo stesso file viene usato per le anteprime dei link e, senza ritagli, nelle schede **In evidenza** e **I miei eventi**. Se manca, viene usata l’intestazione, se disponibile. Il servizio che riceve il link decide come mostrare l’anteprima social. All’aggiornamento, una vecchia immagine dedicata a **In evidenza** viene recuperata se l’evento non ha già un’immagine social.
 
 Nella pagina evento, **Condividi** apre i pulsanti per LinkedIn, WhatsApp e Telegram e l’opzione **Copia link**.
 

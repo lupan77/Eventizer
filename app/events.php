@@ -100,16 +100,17 @@ function eventEditor(int $id,bool $saving): void {
    in('Nome evento','title',$event['title']??'','text',true,'maxlength=160').
    in('Nome univoco nell’URL','slug',$event['slug']??'','text',true,'maxlength=90 pattern="[a-z0-9]+(-[a-z0-9]+)*" autocomplete=off').
    '</div><p class=muted>'.h(PRODUCT_URL).'/eventi/<span data-slug-preview>'.h($event['slug']??'nome-evento').'</span></p>'.
-   eventRichEditor($event).'</section><section class=surface data-event-panel=pubblicazione><h2>SEO e tag</h2><div class=split>'.
+   eventRichEditor($event).'</section><section class=surface data-event-panel=pubblicazione><h2>SEO - Immagine in evidenza</h2><div class=split>'.
    in('Titolo SEO (facoltativo)','seo_title',$event['seo_title']??'','text',false,'maxlength=180').
    in('Descrizione SEO (facoltativa)','seo_description',$event['seo_description']??'','text',false,'maxlength=450').
    '</div><label>Tag dell’evento, uno per riga<textarea name=public_tags rows=3 maxlength=1800>'.
-   h($event['public_tags']??'').'</textarea></label><div class=event-social-editor><h3>Immagine social</h3>';
+   h($event['public_tags']??'').'</textarea></label><div class=event-social-editor><h3>Immagine social e in evidenza</h3>';
   $social=$id?eventSocialImage($id):null;
-  if($social)$body.='<img class=event-cover-preview src="'.h(url('admin-social-preview',['e'=>$id])).'" alt="Anteprima social attuale">'.
-   check('Rimuovi l’immagine social','remove_social_image');
-  $body.='<label>Immagine per le condivisioni<input type=file name=social_image accept="image/jpeg,image/png,image/webp"></label>'.
-   '<p class=muted>JPG, PNG o WebP fino a 4 MB. Formato consigliato 1200 × 630 pixel. Se omessa, viene usata l’immagine di intestazione o quella del portale.</p>'.
+  if($social)$body.='<img class="event-cover-preview event-social-preview" src="'.h(url('admin-social-preview',['e'=>$id])).'" alt="Anteprima social e in evidenza">'.
+   check('Rimuovi l’immagine social e in evidenza','remove_social_image');
+  $body.='<label>Immagine condivisa<input type=file name=social_image accept="image/jpeg,image/png,image/webp" aria-describedby=event-social-help></label>'.
+   '<p class=muted id=event-social-help>Dimensioni consigliate: 1200 × 630 pixel. JPG, PNG o WebP fino a 4 MB. '.
+   'La stessa immagine è usata per le condivisioni social, In evidenza e I miei eventi. Se omessa, viene usata l’intestazione dell’evento, se disponibile.</p>'.
    in('Testo alternativo dell’immagine social','social_alt',$social['alt']??'','text',false,'maxlength=180').
    '</div></section><section class=surface data-event-panel=pubblicazione><h2>Immagine di intestazione</h2>';
   if($id&&eventHasCover($event)){
@@ -118,14 +119,6 @@ function eventEditor(int $id,bool $saving): void {
   }
   $body.='<label>Immagine orizzontale<input type=file name=cover accept="image/jpeg,image/png,image/webp" aria-describedby=event-cover-help></label>'.
    '<p class=muted id=event-cover-help>Dimensioni consigliate: 1200 × 400 pixel (rapporto 3:1). JPG, PNG o WebP fino a 4 MB.</p></section>'.
-   '<section class=surface data-event-panel=pubblicazione><h2>Immagine In evidenza</h2>';
-  if($id&&one('SELECT 1 FROM event_featured_images WHERE event_id=?',[$id])){
-   $body.='<img class="event-cover-preview event-featured-preview" src="'.h(url('admin-cover-preview',['e'=>$id,'tipo'=>'evidenza'])).
-    '" alt="Immagine In evidenza attuale">'.check('Rimuovi l’immagine In evidenza','remove_featured_image');
-  }
-  $body.='<label>Immagine per la scheda in home<input type=file name=featured_image accept="image/jpeg,image/png,image/webp" aria-describedby=featured-image-help></label>'.
-   '<p class=muted id=featured-image-help>Dimensioni richieste: 1200 × 640 pixel (rapporto 15:8). JPG, PNG o WebP fino a 4 MB. '.
-   'Usata nella sezione In evidenza della home e in I miei eventi. Se omessa, viene usata la copertina dell’evento, se disponibile.</p></section>'.
    '<div data-event-panel=iscrizioni>'.adminRegistrationFields($event).'</div><section class=surface data-event-panel=panoramica><h2>Luogo e date</h2><div class=split>'.
    in('Località per eventi in presenza','locality',$event['locality']??'','text',false,'maxlength=120 placeholder=Treviso').
    in('Nome della sede (facoltativo)','venue',$event['venue']??'','text',false,'maxlength=180').'</div>'.
@@ -248,12 +241,6 @@ function saveEventEditor(int $id): never {
  $contents=null;
  if(($_FILES['cover']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE)$contents=eventCoverUpload();
  $remove=isset($_POST['remove_cover']);
- $featuredImage=null;
- $removeFeatured=isset($_POST['remove_featured_image']);
- if(($_FILES['featured_image']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE){
-  if($removeFeatured)throw new DomainException('Scegli se sostituire o rimuovere l’immagine In evidenza.');
-  $featuredImage=eventFeaturedImageUpload();
- }
  $socialImage=null;
  $removeSocial=isset($_POST['remove_social_image']);
  $socialAlt=field('social_alt',720);
@@ -266,7 +253,7 @@ function saveEventEditor(int $id): never {
  }
  if($remove&&$contents!==null)throw new DomainException('Scegli se sostituire o rimuovere l’immagine.');
  ensureMailQueue();
- $id=atomic(function()use($id,$params,$contents,$remove,$featuredImage,$removeFeatured,$socialImage,$removeSocial,$socialAlt,$days,$window,$reminderBody,$offerHours){
+ $id=atomic(function()use($id,$params,$contents,$remove,$socialImage,$removeSocial,$socialAlt,$days,$window,$reminderBody,$offerHours){
   query('SELECT pg_advisory_xact_lock(68170434)');
   if(one('SELECT 1 FROM events WHERE slug=? AND id<>? UNION ALL
     SELECT 1 FROM event_slugs_history WHERE slug=? AND event_id<>? LIMIT 1',[$params['slug'],$id,$params['slug'],$id]))
@@ -325,7 +312,6 @@ function saveEventEditor(int $id): never {
     if(waitlistCanNotify($offer))queueWaitlistOffer($event,(int)$offer['account_id'],$offer['email'],$offer['offer_until']);
   }
   if($contents!==null||$remove)storeEventCover($id,$contents);
-  if($featuredImage!==null||$removeFeatured)storeEventFeaturedImage($id,$featuredImage);
   if(array_key_exists('social_alt',$_POST)||$socialImage!==null||$removeSocial)saveEventSocialImage($id,$socialImage,$removeSocial,$socialAlt);
   audit('evento salvato',$id);
   return $id;

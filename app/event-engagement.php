@@ -6,6 +6,11 @@ function eventSocialImage(int $id): ?array {
  return one('SELECT hash,alt FROM event_social_images WHERE event_id=?',[$id]);
 }
 
+function eventSocialImageUrl(int $id,string $hash,bool $absolute=false): string {
+ $params=['e'=>$id,'v'=>substr($hash,0,12)];
+ return $absolute?productionUrl('social-image',$params):url('social-image',$params);
+}
+
 function saveEventSocialImage(int $id,?string $image,bool $remove,string $alt): void {
  if($remove)query('DELETE FROM event_social_images WHERE event_id=?',[$id]);
  elseif($image!==null)query("INSERT INTO event_social_images(event_id,content,hash,alt) VALUES(?,decode(?,'base64'),?,?)

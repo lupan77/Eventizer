@@ -45,13 +45,8 @@ function eventHasCover(array $event): bool {
  return $present===null?is_file(coverPath((int)$event['id'])):flag($present);
 }
 
-function eventFeaturedImageRequested(): bool {
- return ($_GET['tipo']??null)==='evidenza';
-}
-
-function publicCoverMarkup(int $eventId,string $class,string $alt='',bool $important=false,bool $featured=false): string {
+function publicCoverMarkup(int $eventId,string $class,string $alt='',bool $important=false): string {
  $params=['e'=>$eventId];
- if($featured)$params['tipo']='evidenza';
  $small=url('cover',$params+['w'=>600]);
  $large=url('cover',$params+['w'=>1200]);
  $sizes=$important?'(max-width: 760px) 100vw, 1200px':'(max-width: 560px) 100vw, (max-width: 900px) 50vw, 300px';
@@ -93,29 +88,7 @@ function eventCoverUpload(): string {
  return $contents;
 }
 
-function eventFeaturedImageUpload(): string {
- $file=uploadedPortalImage('featured_image',4_000_000,400,180,5000,3500);
- [$width,$height]=getimagesize($file);
- if($width!==1200||$height!==640)
-  throw new DomainException('L’immagine In evidenza deve misurare 1200 × 640 pixel.');
- $contents=file_get_contents($file,false,null,0,4_000_001);
- if(!$contents||strlen($contents)>4_000_000)throw new DomainException('Impossibile leggere l’immagine In evidenza.');
- return $contents;
-}
-
-function storeEventFeaturedImage(int $id,?string $contents): void {
- if($contents===null)query('DELETE FROM event_featured_images WHERE event_id=?',[$id]);
- else query("INSERT INTO event_featured_images(event_id,content) VALUES(?,decode(?,'base64'))
-  ON CONFLICT(event_id) DO UPDATE SET content=excluded.content",[$id,base64_encode($contents)]);
-}
-
-function eventFeaturedImageContents(int $id): string|false {
- $image=one("SELECT encode(content,'base64') AS image FROM event_featured_images WHERE event_id=?",[$id]);
- return $image?base64_decode($image['image'],true):false;
-}
-
 function serveEventCover(array $event): never {
- if(eventFeaturedImageRequested())outputPortalImage(eventFeaturedImageContents((int)$event['id']));
  if(!eventHasCover($event))error(404,'Copertina non disponibile.');
  if($event['cover_present']===null)servePortalImage(coverPath((int)$event['id']));
  $image=one("SELECT encode(content,'base64') AS image FROM event_headers WHERE event_id=?",[$event['id']]);
@@ -124,16 +97,14 @@ function serveEventCover(array $event): never {
 
 function publicCover(int $eventId): never {
  $event=event($eventId);
- $featured=eventFeaturedImageRequested();
- if(!publicEventVisible($event)||(!$featured&&!eventHasCover($event)))error(404,'Copertina non disponibile.');
- if($featured)$contents=eventFeaturedImageContents($eventId);
- elseif($event['cover_present']===null)$contents=@file_get_contents(coverPath($eventId),false,null,0,4_000_001);
+ if(!publicEventVisible($event)||!eventHasCover($event))error(404,'Copertina non disponibile.');
+ if($event['cover_present']===null)$contents=@file_get_contents(coverPath($eventId),false,null,0,4_000_001);
  else{
   $image=one("SELECT encode(content,'base64') AS image FROM event_headers WHERE event_id=?",[$eventId]);
   $contents=$image?base64_decode($image['image'],true):false;
  }
  if(flag($event['test_only']))header('X-Robots-Tag: noindex, nofollow');
- elseif(isPublicProduction()&&!$featured)header('Cache-Control: public, max-age=300');
+ elseif(isPublicProduction())header('Cache-Control: public, max-age=300');
  $width=id('w');
  if($contents&&in_array($width,[600,1200],true))$contents=resizePublicCover($contents,$width);
  outputPortalImage($contents);

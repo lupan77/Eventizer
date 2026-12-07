@@ -250,15 +250,15 @@ SQL);
   });
  }
  $featuredImageCheck="SELECT to_regclass('amv_web.event_featured_images') AS name";
- if(!one($featuredImageCheck)['name']){
+ if(one($featuredImageCheck)['name']){
   atomic(function()use($featuredImageCheck){
    query("SET LOCAL lock_timeout='4s'");
    query('SELECT pg_advisory_xact_lock(68170433)');
-   if(one($featuredImageCheck)['name'])return;
-   query('CREATE TABLE event_featured_images (
-    event_id bigint PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
-    content bytea NOT NULL CHECK(octet_length(content) BETWEEN 1 AND 4000000)
-   )');
+   if(!one($featuredImageCheck)['name'])return;
+   query("INSERT INTO event_social_images(event_id,content,hash)
+    SELECT event_id,content,encode(sha256(content),'hex') FROM event_featured_images
+    ON CONFLICT(event_id) DO NOTHING");
+   query('ALTER TABLE event_featured_images RENAME TO event_featured_images_legacy');
   });
  }
  $ready=true;

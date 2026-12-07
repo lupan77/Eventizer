@@ -173,7 +173,7 @@ function publicCatalog(string $route): void {
  }
  ensureFeaturedColumn();
  $featured=rows("SELECT id,slug,title,venue,locality,online_url,cover_present,test_only,start_at,end_at,
-  EXISTS(SELECT 1 FROM event_featured_images WHERE event_id=events.id) AS has_featured_image
+  (SELECT hash FROM event_social_images WHERE event_id=events.id) AS social_image_hash
   FROM events WHERE published AND NOT archived AND NOT test_only
   ORDER BY CASE WHEN featured THEN 0 WHEN end_at<CURRENT_TIMESTAMP THEN 1 ELSE 2 END,
   (end_at>=CURRENT_TIMESTAMP) DESC,CASE WHEN end_at>=CURRENT_TIMESTAMP THEN start_at END,
@@ -189,9 +189,10 @@ function cards(array $events): string {
   $params=['e'=>$e['id']];
   $past=strtotime($e['end_at'])<time();
   $href=url('event',$params);
-  $featuredImage=flag($e['has_featured_image']??false);
-  $art=$featuredImage||eventHasCover($e)?publicCoverMarkup((int)$e['id'],'event-card-image',featured:$featuredImage):
-   '<div class="event-art art-'.(crc32($e['slug'])%4).'" aria-hidden=true></div>';
+  $art=isset($e['social_image_hash'])?
+   '<img class=event-card-image loading=lazy decoding=async alt="" src="'.h(eventSocialImageUrl((int)$e['id'],$e['social_image_hash'])).'">':
+   (eventHasCover($e)?publicCoverMarkup((int)$e['id'],'event-card-image'):
+    '<div class="event-art art-'.(crc32($e['slug'])%4).'" aria-hidden=true></div>');
   $s.='<article class="surface event-card"><a class=cover-link href="'.h($href).'" tabindex="-1" aria-hidden=true>'.$art.'</a><div class=card-content>'.
    '<p class=event-date>'.h(formatEventTime($e['start_at'])).'</p><h3><a href="'.h($href).'">'.h($e['title']).'</a></h3>'.
    '<p>'.h(eventLocation($e)).'</p>'.($past?'<span class="pill event-closed">Concluso</span>':'').
