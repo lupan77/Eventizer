@@ -108,9 +108,12 @@ details{margin:8px 0 12px;border-top:1px solid var(--line);padding-top:10px}summ
 .banner-next,.banner-pause{inset-inline-end:.45rem}
 .banner-controls .banner-pause{bottom:.75rem;font-size:.9rem}
 .banner-pause[aria-pressed=false] span:last-child,.banner-pause[aria-pressed=true] span:first-child{display:none}
-.banner-carousel.is-enhanced .banner-copy{padding-inline:max(2.75rem,clamp(1.45rem,5vw,4rem))}
+.banner-carousel.is-enhanced:has(.banner-prev) .banner-copy{padding-inline:max(2.75rem,clamp(1.45rem,5vw,4rem))}
 .banner-carousel.is-enhanced .banner-track{scrollbar-width:none}
 .appearance-banners>form{margin-bottom:1rem}
+.banner-settings-row{display:flex;flex-wrap:wrap;align-items:end;gap:.5rem 1rem;margin-bottom:.75rem}
+.banner-settings-row>label{flex:1 1 16rem;margin:0;min-width:0}
+.banner-settings-row>.toggle{flex:0 1 auto;align-items:center;padding-block:.65rem}
 .appearance-banners details{margin-block:.8rem}
 .appearance-banners details:target{border-color:var(--cyan)}
 #eventi h1,#eventi h2 { margin:0 0 .65rem; font-size:clamp(1.75rem,4vw,2.4rem); }
