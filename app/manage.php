@@ -371,7 +371,7 @@ function management(string $r,bool $p): void {
  $eventRoutes=[
   'admin-event','admin-cover','admin-registration-links','admin-sponsors','admin-sponsor-edit',
   'admin-sponsor-logo','admin-sponsor-log','admin-event-preview','admin-event-waitlist','admin-ticket-resend',
-  'admin-registrations','admin-participants','admin-registrations-csv','admin-attendance','admin-social-preview',
+  'admin-registrations','admin-participants','admin-cancelled','admin-registrations-csv','admin-attendance','admin-social-preview',
   'admin-event-report','admin-desk-stations','admin-cover-preview','admin-agenda',
  ];
  if(!$globalAdmin){
@@ -437,6 +437,7 @@ function management(string $r,bool $p): void {
  case 'admin-event-preview':if($p)break;publicEventPage(adminScopedEvent($e),true);return;
  case 'admin-event-waitlist':adminWaitlist($e,$p);return;
  case 'admin-ticket-resend':if(!$p)break;adminTicketResend($e);
+ case 'admin-cancelled':if($p||!$e)break;adminCancelledRoster($e);return;
  case 'admin-registrations':
  case 'admin-participants':
   if($p){adminRosterAction($e,$r);return;}

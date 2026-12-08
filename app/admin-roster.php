@@ -9,7 +9,9 @@ function adminEventOverview(?int $eventId=null): array {
   'NOT e.test_only AND EXISTS(SELECT 1 FROM event_organizers o WHERE o.event_id=e.id AND o.user_id=?)';
  return rows("SELECT e.id,e.title,e.start_at,e.venue,e.published,e.archived,e.test_only,
   count(DISTINCT $identity) FILTER (WHERE p.eligible AND p.registered) AS registrations,
-  count(DISTINCT $identity) FILTER (WHERE p.checked_in IS NOT NULL) AS arrivals
+  count(DISTINCT $identity) FILTER (WHERE p.checked_in IS NOT NULL) AS arrivals,
+  count(DISTINCT $identity) FILTER (WHERE p.registered AND (p.eligible OR p.cancelled_at IS NOT NULL))
+   - count(DISTINCT $identity) FILTER (WHERE p.eligible AND p.registered) AS cancellations
   FROM events e LEFT JOIN people p ON p.event_id=e.id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
   WHERE ".$scope.($eventId?' AND e.id=?':'').'
   GROUP BY e.id ORDER BY e.archived,e.start_at DESC,e.id',
@@ -20,9 +22,11 @@ function adminRosterLinks(array $item): string {
  $params=['e'=>$item['id']];
  $registered=(int)$item['registrations'];
  $present=(int)$item['arrivals'];
+ $cancelled=(int)$item['cancellations'];
  return '<div class=roster-links>'.
   a('admin-registrations',$registered.($registered===1?' iscritto':' iscritti'),$params,'button secondary').
-  a('admin-participants',$present.($present===1?' presente':' presenti'),$params,'button secondary').'</div>';
+  a('admin-participants',$present.($present===1?' presente':' presenti'),$params,'button secondary').
+  a('admin-cancelled',$cancelled.($cancelled===1?' cancellato':' cancellati'),$params,'button secondary').'</div>';
 }
 
 function adminRosterSql(bool $present,bool $report=false): string {
@@ -49,6 +53,37 @@ function adminRosterSql(bool $present,bool $report=false): string {
   WHERE $where
   ORDER BY $identity,$preference,p.id
  ) roster ORDER BY lower(last_name),lower(first_name),id";
+}
+
+function adminCancelledRoster(int $id): void {
+ $event=adminScopedEvent($id);
+ $overview=adminEventOverview($id)[0]??error(404,'Evento non disponibile.');
+ $total=(int)$overview['cancellations'];
+ $pages=max(1,(int)ceil($total/50));
+ $page=min(id('pagina')?:1,$pages);
+ $people=rows('SELECT first_name,last_name,email,cancellation FROM ('.adminRosterSql(false,true).') roster
+  WHERE cancellation IS NOT NULL ORDER BY lower(last_name),lower(first_name),id LIMIT 50 OFFSET ?',[$id,($page-1)*50]);
+ $params=['e'=>$id];
+ $body=heading('Cancellati',$event['title']).'<div class=toolbar>'.
+  a(flag(me()['admin'])?'admin':'admin-assigned-events','Torna agli eventi').
+  a('admin-registrations','Vedi iscritti',$params).a('admin-participants','Vedi presenti',$params).'</div>'.
+  '<section class=surface><h2>Cancellati <span class=pill>'.h($total).'</span></h2>';
+ if(!$people){
+  page('Cancellati',$body.'<p>Nessuna iscrizione cancellata.</p></section>');
+  return;
+ }
+ $body.='<ul class=list>';
+ foreach($people as $person)
+  $body.='<li><div><strong>'.h(trim($person['first_name'].' '.$person['last_name'])).'</strong><small>'.h($person['email']).
+   '</small></div><small>'.h(formatEventTime($person['cancellation'])).'</small></li>';
+ $body.='</ul>';
+ if($pages>1){
+  $body.='<nav class=pagination aria-label="Pagine elenco">'.
+   ($page>1?a('admin-cancelled','Precedente',$params+['pagina'=>$page-1],'button secondary'):'<span></span>').
+   '<span>Pagina '.h($page).' di '.h($pages).'</span>'.
+   ($page<$pages?a('admin-cancelled','Successiva',$params+['pagina'=>$page+1],'button secondary'):'<span></span>').'</nav>';
+ }
+ page('Cancellati',$body.'</section>');
 }
 
 function exportAdminRoster(array $event,bool $present=false,bool $report=false): never {
