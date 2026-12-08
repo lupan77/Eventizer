@@ -25,6 +25,42 @@ function lockOpenDesk(int $id): array {
  return $event;
 }
 
+function registerDeskArrival(int $id,array $details,string $key,bool $confirmed,bool $emailLogin): ?array {
+ return atomic(function()use($id,$details,$key,$confirmed,$emailLogin){
+  $email=$details['email'];
+  query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$email]);
+  $event=lockOpenDesk($id);
+  if(one('SELECT id FROM people WHERE event_id=? AND walkin_request=?',[$id,$key]))return null;
+  $existing=one('SELECT p.checked_in FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
+   WHERE p.event_id=? AND '.eventPersonKey()."='email:'||? AND (p.eligible OR p.checked_in IS NOT NULL)
+   ORDER BY p.checked_in DESC NULLS LAST LIMIT 1",[$id,$email]);
+  if($existing)throw new DomainException($existing['checked_in']!==null?
+   'Questa persona risulta già presente. Cerca il suo nominativo nel desk.':
+   'Esiste già un iscritto con questa email. Cercalo nel desk.');
+  $present=eventPresent($id);
+  if(!$confirmed&&$present>=(int)$event['capacity'])return [$present,(int)$event['capacity']];
+  [$first,$last,$company,$job]=[$details['first_name'],$details['last_name'],$details['company'],$details['job']];
+  $account=portalAccount($email,false)??one('INSERT INTO portal_accounts
+   (email,first_name,last_name,company,job,email_unverified,announcements) VALUES(?,?,?,?,?,true,false) RETURNING *',
+   [$email,$first,$last,$company,$job])??throw new DomainException('Impossibile salvare il profilo.');
+  $written=query('INSERT INTO people(event_id,first_name,last_name,email,company,job,badge,walkin_request,checked_in,
+    sharing,registered,portal_account_id) VALUES(?,?,?,?,?,?,?,?,clock_timestamp(),true,true,?)
+   ON CONFLICT(event_id,portal_account_id) DO UPDATE SET first_name=excluded.first_name,last_name=excluded.last_name,
+    email=excluded.email,company=excluded.company,job=excluded.job,badge=excluded.badge,walkin_request=excluded.walkin_request,
+    checked_in=excluded.checked_in,sharing=true,sharing_registrants=false,registered=true,eligible=true,cancelled_at=NULL,
+    badge_pdf=NULL,print_owner=NULL,printed=NULL,delivered=NULL
+   WHERE people.cancelled_at IS NOT NULL AND NOT people.eligible AND people.checked_in IS NULL',
+   [$id,$first,$last,$email,$company,$job,bin2hex(random_bytes(16)),$key,$account['id']])->rowCount();
+  if($written!==1)throw new DomainException('Iscrizione non disponibile. Cerca il nominativo nel desk.');
+  query('DELETE FROM event_waitlist WHERE event_id=? AND account_id=?',[$id,$account['id']]);
+  if(!$emailLogin&&$account['password_hash']===null&&!operatingAccountExists($email))
+   query("INSERT INTO participant_applications(email,first_name,last_name,company,job,linkedin)
+    VALUES(?,?,?,?,?,'') ON CONFLICT(email) DO NOTHING",[$email,$first,$last,$company,$job]);
+  audit('arrivo registrato',$id);
+  return null;
+ });
+}
+
 function reception(string $r,bool $p): void {
  global $cfg;
  $id=id('e');
@@ -110,36 +146,18 @@ function reception(string $r,bool $p): void {
  case 'desk-arrival':
   if(!$p)break;
   $first=field('first',100);$last=field('last',100);$email=email();$key=field('request',40);
-  if(!$first||!$last||!preg_match('/\A[a-f0-9]{32}\z/',$key))throw new DomainException('Controlla nome, cognome e richiesta.');
+  if($first===''||$last===''||!preg_match('/\A[a-f0-9]{32}\z/',$key))throw new DomainException('Controlla nome, cognome e richiesta.');
   if(($_POST['privacy']??null)!=='1')throw new DomainException('Conferma di aver mostrato l’informativa.');
-  $choice=field('arrival_sharing',8);
-  if(!in_array($choice,['yes','no'],true))
-   throw new DomainException('Indica se il partecipante ha autorizzato o rifiutato la condivisione.');
-  $sharing=$choice==='yes';
   $company=field('company',160);$job=field('job',160);
-  $confirmation=hash_hmac('sha256',serialize([$id,$key,$first,$last,$email,$company,$job,$choice,session_id()]),$cfg['secret']);
+  $confirmation=hash_hmac('sha256',serialize([$id,$key,$first,$last,$email,$company,$job,session_id()]),$cfg['secret']);
   $confirmed=hash_equals($confirmation,field('arrival_confirmation',64));
-  $warning=atomic(function()use($id,$first,$last,$email,$key,$sharing,$company,$job,$confirmed){
-   $locked=lockOpenDesk($id);
-   if(one('SELECT id FROM people WHERE event_id=? AND walkin_request=?',[$id,$key]))return null;
-   $existing=one('SELECT p.checked_in FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
-    WHERE p.event_id=? AND '.eventPersonKey()."='email:'||? AND (p.eligible OR p.checked_in IS NOT NULL)
-    ORDER BY p.checked_in DESC NULLS LAST LIMIT 1",[$id,$email]);
-   if($existing)throw new DomainException($existing['checked_in']!==null?
-    'Questa persona risulta già presente. Cerca il suo nominativo nel desk.':
-    'Esiste già un iscritto con questa email. Cercalo nel desk.');
-   $present=eventPresent($id);
-   if(!$confirmed&&$present>=(int)$locked['capacity'])return [$present,(int)$locked['capacity']];
-   query('INSERT INTO people(event_id,first_name,last_name,email,company,job,badge,walkin_request,checked_in,sharing)
-     VALUES(?,?,?,?,?,?,?,?,clock_timestamp(),?)',
-    [$id,$first,$last,$email,$company,$job,bin2hex(random_bytes(16)),$key,(int)$sharing]);
-   audit('arrivo registrato',$id);return null;
-  });
+  $warning=registerDeskArrival($id,['email'=>$email,'first_name'=>$first,'last_name'=>$last,'company'=>$company,'job'=>$job],
+   $key,$confirmed,mailMode(participantMailSettings())==='graph');
   if($warning){
    [$present,$capacity]=$warning;
    $form=post('desk-arrival',['e'=>$id]);
    foreach(['first'=>$first,'last'=>$last,'email'=>$email,'company'=>$company,'job'=>$job,'request'=>$key,
-    'privacy'=>'1','arrival_sharing'=>$choice,'arrival_confirmation'=>$confirmation] as $name=>$value)
+    'privacy'=>'1','arrival_confirmation'=>$confirmation] as $name=>$value)
     $form.='<input type=hidden name="'.$name.'" value="'.h($value).'">';
    page('Conferma arrivo oltre capienza',heading('Conferma arrivo oltre capienza',$event['title']).
     '<section class="surface setup"><p class=alert role=alert>Presenti: '.$present.' su '.$capacity.
@@ -147,7 +165,7 @@ function reception(string $r,bool $p): void {
     '<div class=booking-actions>'.a('desk','Annulla',['e'=>$id,'vista'=>'registrazione'],'button secondary').
     button('Conferma arrivo oltre capienza','danger').'</div></form></section>');return;
   }
-  flash('Partecipante salvato e ingresso registrato.');amvRedirect('desk',['e'=>$id,'q'=>$email]);
+  flash('Iscrizione e check-in registrati.');amvRedirect('desk',['e'=>$id,'q'=>$email]);
  case 'desk-batches':badgeBatches($id,$event,$p);return;
  case 'badge':
   if(!$p)break;
@@ -265,10 +283,6 @@ function deskView(array $e,int $id): void {
   '<input type=hidden name=request value="'.bin2hex(random_bytes(16)).'"><div class=split>'.in('Nome','first').in('Cognome','last').'</div>'.
   in('Email','email','','email').in('Azienda','company','','text',false).in('Ruolo','job','','text',false).
   '<label class=toggle><input type=checkbox name=privacy value=1 required checked autocomplete=off>Informativa mostrata</label>'.
-  '<fieldset><legend>Condivisione con gli sponsor</legend>'.
-  '<p class=muted>Chiedi al partecipante se acconsente prima di registrare l’arrivo.</p>'.
-  '<label class=toggle><input type=radio name=arrival_sharing value=yes required checked autocomplete=off>Il partecipante acconsente</label>'.
-  '<label class=toggle><input type=radio name=arrival_sharing value=no required autocomplete=off>Il partecipante non acconsente</label></fieldset>'.
   button('Registra arrivo').'</form></section></div>';
  page('Accoglienza',$html);
 }
