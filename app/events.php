@@ -526,7 +526,7 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
    promoteWaitlist($event);
    if(($selfService||waitlistOpen($event))&&!waitlistMayBook($event,$account,$person))return false;
   }
-  $answers=$selfService&&!$active?submittedEventAnswers($event):null;
+  $answers=$selfService&&!$active?submittedEventAnswers($event,$kind):null;
   $inviteOverCapacity=false;
   if(!$active&&$kind!=='participant'){
    $filled=eventFilled($id,(int)($person['id']??0));
@@ -562,7 +562,7 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
   if($selfService){
    if($answers!==null)query('UPDATE people SET registration_kind=?,
     registration_answers=jsonb_strip_nulls(registration_answers || CAST(? AS jsonb))
-    WHERE event_id=? AND portal_account_id=?',[$kind,$answers['values'],$id,$account['id']]);
+    WHERE event_id=? AND portal_account_id=?',[$kind,$answers,$id,$account['id']]);
    saveParticipantDetails((int)$account['id'],$details);
   }elseif($first!==''&&$last!==''&&($account['first_name']===''||$account['last_name']==='')){
    query("UPDATE portal_accounts SET first_name=coalesce(nullif(first_name,''),?),
@@ -636,7 +636,7 @@ function eventEnrolment(int $id,?string $identity,bool $isPost): void {
   '<p>'.h(formatEventTime($event['start_at']).' · '.eventLocation($event)).'</p><p>'.h($account['email']).'</p>'.
   '<p>Categoria di iscrizione: <strong>'.h(EVENT_REGISTRATION_KINDS[$kind]).'</strong></p>'.
   ($invite===null?waitlistPageSection($event,$account,$available):'').
-  ($available?post('participant-enrol',$params).($needsProfile?participantDetailFields($account):'').eventRegistrationExtraFields($event).
+  ($available?post('participant-enrol',$params).($needsProfile?participantDetailFields($account):'').eventRegistrationExtraFields($event,$kind).
    button('Conferma iscrizione').'</form>':'').
   '<p>'.a('event','Torna all’evento',['e'=>$id]).'</p></section>');
 }
