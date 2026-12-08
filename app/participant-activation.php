@@ -9,7 +9,11 @@ function verifiedParticipantAccount(string $address,array $details): array {
   $account=one('UPDATE portal_accounts SET test_only=false,announcements=false WHERE id=? RETURNING email',[$legacy['id']]);
  }
  saveParticipantProfile($account['email']??$address,false,$details);
- return portalAccount($address,false)??throw new DomainException('Impossibile salvare il profilo.');
+ $account=portalAccount($address,false)??throw new DomainException('Impossibile salvare il profilo.');
+ if(flag($account['email_unverified']))
+  return one('UPDATE portal_accounts SET email_unverified=false,verified_at=clock_timestamp() WHERE id=? RETURNING *',[$account['id']])
+   ??throw new DomainException('Impossibile verificare il profilo.');
+ return $account;
 }
 
 function manageParticipantApplications(bool $isPost): string {
