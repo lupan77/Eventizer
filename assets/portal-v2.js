@@ -19,7 +19,7 @@ const bannerCarousel=document.querySelector("[data-banner-carousel]");
 if(bannerCarousel){
     const track=bannerCarousel.querySelector(".banner-track");
     const controls=bannerCarousel.querySelector(".banner-controls");
-    const pause=controls.querySelector("[data-banner-pause]");
+    const pause=controls?.querySelector("[data-banner-pause]");
     const slides=[...track.children];
     const reducedMotion=window.matchMedia("(prefers-reduced-motion:reduce)");
     const delay=Number(bannerCarousel.dataset.bannerCarousel)*1000;
@@ -47,11 +47,11 @@ if(bannerCarousel){
         frame=requestAnimationFrame(updateCurrent);
         scheduleRotation();
     },{passive:true});
-    controls.querySelectorAll("[data-banner-step]").forEach(button=>button.addEventListener("click",()=>{
+    controls?.querySelectorAll("[data-banner-step]").forEach(button=>button.addEventListener("click",()=>{
         step(Number(button.dataset.bannerStep));
         scheduleRotation();
     }));
-    pause.addEventListener("click",()=>{
+    pause?.addEventListener("click",()=>{
         paused=!paused;
         pause.setAttribute("aria-pressed",String(paused));
         scheduleRotation();
@@ -73,11 +73,11 @@ if(bannerCarousel){
     }));
     document.addEventListener("visibilitychange",scheduleRotation);
     function updateMotion(){
-        pause.hidden=reducedMotion.matches;
+        if(pause)pause.hidden=reducedMotion.matches;
         scheduleRotation();
     }
     reducedMotion.addEventListener("change",updateMotion);
-    controls.hidden=false;
+    if(controls)controls.hidden=false;
     bannerCarousel.classList.add("is-enhanced");
     updateCurrent();
     updateMotion();

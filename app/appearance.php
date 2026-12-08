@@ -101,7 +101,7 @@ function saveHomeBannerSettings(): void {
  if($interval===false)throw new DomainException('Inserisci un intervallo intero da '.HOME_BANNER_INTERVAL_MIN.' a '.HOME_BANNER_INTERVAL_MAX.' secondi.');
  setupWrite([
   'home_banner_interval'=>$interval,
-  'home_banner_show_arrows'=>isset($_POST['home_banner_show_arrows']),
+  'home_banner_show_controls'=>isset($_POST['home_banner_show_controls']),
  ]+appearanceSettings(),APPEARANCE_SETTINGS);
 }
 
@@ -115,7 +115,7 @@ function homeBannerEditor(array $settings): string {
   in('Intervallo tra le varianti (secondi)','home_banner_interval',
    (string)($settings['home_banner_interval']??HOME_BANNER_INTERVAL_DEFAULT),'number',true,
    'min='.HOME_BANNER_INTERVAL_MIN.' max='.HOME_BANNER_INTERVAL_MAX).
-  check('Mostra i pulsanti Precedente e Successiva','home_banner_show_arrows',$settings['home_banner_show_arrows']??true).
+  check('Mostra i pulsanti Precedente, Successiva e Pausa','home_banner_show_controls',$settings['home_banner_show_controls']??false).
   '</div>'.button('Salva impostazioni della testata').'</form>'.
   '<p class=muted>Immagini JPG, PNG o WebP fino a 4 MB, da 600 × 180 a 4000 × 2200 pixel. '.
   'Consigliato: circa 1800 × 570 pixel, con il soggetto principale a destra. Senza caricamento viene usata l’immagine predefinita.</p>';

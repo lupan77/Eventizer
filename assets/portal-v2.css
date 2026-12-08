@@ -158,12 +158,17 @@ details{margin:8px 0 12px;border-top:1px solid var(--line);padding-top:10px}summ
 @media(max-width:760px){
  .catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .catalog-banner{aspect-ratio:auto;min-height:20rem}
+ .banner-track .catalog-banner{min-height:16rem}
+ .banner-track .banner-copy{padding-block:clamp(1.16rem,4vw,3.2rem);font-size:calc(1em - 1pt)}
+ .banner-track .banner-copy .kicker{font-size:calc(.8rem - 1pt)}
+ .banner-track .banner-copy :is(h1,h2){font-size:calc(clamp(2.35rem,5vw,4.4rem) - 1pt)}
  .catalog-banner img{object-position:67% 50%}
  .catalog-banner::after{background:linear-gradient(90deg,#06162bf5,#071a32c7 70%,#07213c85)}
 }
 @media(max-width:410px){
  .catalog-grid{grid-template-columns:1fr}
  .catalog-banner{min-height:19rem}
+ .banner-track .catalog-banner{min-height:15.2rem}
  .catalog-banner img{object-position:61% 50%}
  .banner-copy{align-self:end}
  .catalog-banner::after{background:linear-gradient(0deg,#06162bf5,#071a32b8 75%,#07213c80)}

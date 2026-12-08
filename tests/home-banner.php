@@ -21,23 +21,27 @@ try{
 
  $initial=['title'=>'Eventizer test','home_banners'=>[2=>homeBannerDefaults()]];
  setupWrite($initial,APPEARANCE_SETTINGS);
- checkBanner(substr_count(homeBannerMarkup(),'data-banner-step=')===2,'Existing setups must still show both arrows.');
+ checkBanner(!str_contains(homeBannerMarkup(),'class=banner-controls'),'Carousels must hide controls by default.');
+ checkBanner(str_contains(homeBannerEditor($initial),'name="home_banner_show_controls" value=1 >'),
+  'The editor option must be unchecked by default.');
 
- $_POST=['home_banner_interval'=>'7'];
+ $_POST=['home_banner_interval'=>'7','home_banner_show_controls'=>'1'];
  saveHomeBannerSettings();
  $settings=appearanceSettings();
- checkBanner($settings===['home_banner_interval'=>7,'home_banner_show_arrows'=>false]+$initial,
-  'Saving with the checkbox unchecked must persist both options and keep other settings.');
- checkBanner(str_contains(homeBannerEditor($settings),'name="home_banner_show_arrows" value=1 >'),
-  'The editor must reflect the saved unchecked state.');
+ checkBanner($settings===['home_banner_interval'=>7,'home_banner_show_controls'=>true]+$initial,
+  'Saving must persist both options and keep other settings.');
+ checkBanner(str_contains(homeBannerEditor($settings),'name="home_banner_show_controls" value=1 checked'),
+  'The editor must reflect the saved checked state.');
  $html=homeBannerMarkup();
- checkBanner(!str_contains($html,'data-banner-step=')&&str_contains($html,'data-banner-pause')&&
-  str_contains($html,'data-banner-carousel="7"')&&substr_count($html,'class=catalog-banner')===2,
-  'Hiding the arrows must keep both variants, the rotation interval and the pause control.');
+ checkBanner(substr_count($html,'data-banner-step=')===2&&str_contains($html,'data-banner-pause'),
+  'Checking the option must show both arrows and the pause control.');
 
- $_POST['home_banner_show_arrows']='1';
+ unset($_POST['home_banner_show_controls']);
  saveHomeBannerSettings();
- checkBanner(substr_count(homeBannerMarkup(),'data-banner-step=')===2,'Checking the option must restore both arrows.');
+ $html=homeBannerMarkup();
+ checkBanner(appearanceSettings()['home_banner_show_controls']===false&&!str_contains($html,'class=banner-controls')&&
+  str_contains($html,'data-banner-carousel="7"')&&substr_count($html,'class=catalog-banner')===2,
+  'Unchecking the option must remove the controls without removing the variants or rotation interval.');
 }finally{
  foreach([$root.'/storage/appearance.php',$root.'/app/base.php'] as $path)
   if(is_file($path))unlink($path);

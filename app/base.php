@@ -149,7 +149,7 @@ function error(int $code,string $m): never {
  page('Operazione non completata','<div class="surface alert" role=alert>'.h($m).'</div>'.a($route,$section,$params));exit;
 }
 function portalStylesheet(): string {
- return '<link rel=stylesheet href="'.h(asset('portal-v2.css').'?v=48').'">';
+ return '<link rel=stylesheet href="'.h(asset('portal-v2.css').'?v=49').'">';
 }
 function portalEditorAssets(): string {
  $extra=!empty($GLOBALS['campaign_assets'])?
@@ -169,7 +169,7 @@ function page(string $title,string $body,array $meta=[]): void {
  $search=$portal?publicSearchBar($route==='catalog'?publicSearchTerm():''):'';
  $subnav=$portal?portalAreaNavigation($staff):'';
  $notice=$_SESSION['notice']??null;unset($_SESSION['notice']);
- $js=h(asset('portal-v2.js').'?v=19');
+ $js=h(asset('portal-v2.js').'?v=20');
  $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-password-reset','participant-password-code','participant-unsubscribe','participant-enrol',
   'participant-cancel','participant-email-preference','participant-sponsor-preferences','participant-sharing','participant-real-access'],true)?
   'wrap account-entry':'wrap';
