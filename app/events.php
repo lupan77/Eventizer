@@ -121,7 +121,8 @@ function eventEditor(int $id,bool $saving): void {
   if($overview)$body.='<section class="surface event-maintenance" data-event-panel=iscrizioni><h2>Gestisci partecipanti</h2>'.
    '<div class=row>'.a('admin-registrations','Elenco iscritti · '.(int)$overview['registrations'],$params,'button').
    a('admin-event-waitlist','Gestisci lista d’attesa',$params,'button secondary').
-   a('admin-participants','Presenti · '.(int)$overview['arrivals'],$params,'button secondary').'</div>'.
+   a('admin-participants','Presenti · '.(int)$overview['arrivals'],$params,'button secondary').
+   a('admin-cancelled','Cancellati · '.(int)$overview['cancellations'],$params,'button secondary').'</div>'.
    '<details><summary>Report, esportazioni e comunicazioni</summary><div class=row>'.
    a('admin-event-report','Report evento',['e'=>$id],'button secondary').
    a('admin-registrations-csv','Scarica CSV completo iscritti',['e'=>$id],'button secondary').
