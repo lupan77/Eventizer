@@ -49,8 +49,8 @@ function initialize(): never {
     $phase='Connessione al database del portale';
     try{$db=db($c);}
     catch(PDOException $exception){
-     // PostgreSQL reports 3D000 for an absent database; some PDO builds return generic 08006.
-     if(!in_array((string)$exception->getCode(),['3D000','08006'],true)||setupFailureReason($exception)!==null)
+     // Some PDO builds report a generic connection SQLSTATE for an absent database.
+     if(!in_array(setupSqlState($exception),['3D000','08006'],true)||setupFailureReason($exception)!==null)
       throw $exception;
      $phase='Connessione al database di servizio postgres';
      $boot=field('boot_user',63);
@@ -99,7 +99,8 @@ function initialize(): never {
    amvRedirect('admin-login');
   }catch(DomainException $ex){$message=$ex->getMessage();}
   catch(PDOException $ex){
-   $code=preg_match('/\A[0-9A-Z]{5}\z/',(string)$ex->getCode())?$ex->getCode():'sconosciuto';
+   $state=setupSqlState($ex);
+   $code=preg_match('/\A[0-9A-Z]{5}\z/',$state)?$state:'sconosciuto';
    $reason=setupFailureReason($ex)??'PostgreSQL non ha completato l’operazione. Controlla i log del database per questo tentativo.';
    $message=$phase.'. '.$reason.' SQLSTATE '.$code.'.';
    error_log('AMV installazione. '.$message);
@@ -129,11 +130,16 @@ function limitSetupQueries(PDO $connection): void {
  $connection->exec("SET statement_timeout = '10s'");
 }
 
+function setupSqlState(PDOException $exception): string {
+ return (string)($exception->errorInfo[0]??$exception->getCode());
+}
+
 function setupFailureReason(PDOException $exception): ?string {
+ $state=setupSqlState($exception);
  $detail=strtolower($exception->getMessage());
  return match(true){
-  $exception->getCode()==='42501'=>'Il ruolo non dispone dei permessi richiesti in questa fase.',
-  $exception->getCode()==='28P01'||str_contains($detail,'password authentication failed')=>
+  $state==='42501'=>'Il ruolo non dispone dei permessi richiesti in questa fase.',
+  $state==='28P01'||str_contains($detail,'password authentication failed')=>
    'PostgreSQL ha rifiutato la password per il ruolo di questa fase.',
   str_contains($detail,'no pg_hba.conf entry')=>'Manca una regola corrispondente in pg_hba.conf.',
   str_contains($detail,'server does not support ssl')=>'Il server PostgreSQL non offre TLS nella modalità richiesta.',
@@ -141,7 +147,7 @@ function setupFailureReason(PDOException $exception): ?string {
   str_contains($detail,'connection refused')=>'La porta TCP ha rifiutato la connessione. Verifica che PostgreSQL ascolti su host e porta indicati.',
   str_contains($detail,'permission denied')=>'Il sistema operativo ha negato l’accesso. Su Red Hat verifica gli eventi SELinux di PHP-FPM.',
   str_contains($detail,'timeout expired')||str_contains($detail,'connection timed out')=>'PostgreSQL non ha risposto entro il tempo di connessione.',
-  in_array($exception->getCode(),['55P03','57014'],true)=>'L’operazione è scaduta mentre PostgreSQL stava elaborando la richiesta o attendeva un blocco.',
+  in_array($state,['55P03','57014'],true)=>'L’operazione è scaduta mentre PostgreSQL stava elaborando la richiesta o attendeva un blocco.',
   default=>null,
  };
 }
