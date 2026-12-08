@@ -5,6 +5,7 @@ const STORAGE = __DIR__.'/../storage';
 const STATE = STORAGE.'/config.php';
 const PRODUCT_NAME = 'Eventizer';
 const PRODUCT_URL = 'https://eventizer.it';
+const PASSWORD_RULES = 'Almeno 10 caratteri, con una maiuscola, un numero e un carattere speciale tra . , - _ ! @ # ? $ % & * + ; : =';
 date_default_timezone_set('Europe/Rome');
 
 function h(mixed $v): string {return htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
@@ -18,8 +19,14 @@ function inputPassword(string $name,int $limit=72): string {
  return $v;
 }
 function makePassword(string $name): string {
- $v=inputPassword($name); if(strlen($v)<8) throw new DomainException('Usa almeno 8 caratteri per la password.');
+ $v=inputPassword($name);
+ if(!preg_match('/\A.{10,}\z/us',$v)||!preg_match('/\p{Lu}/u',$v)||!preg_match('/[0-9]/',$v)||
+  !strpbrk($v,'.,-_!@#?$%&*+;:='))throw new DomainException(PASSWORD_RULES);
  return password_hash($v,PASSWORD_DEFAULT);
+}
+function newPasswordInput(string $label='Nuova password',bool $required=true): string {
+ return in($label,'password','','password',$required,'autocomplete=new-password minlength=10').
+  '<p class=muted>'.h(PASSWORD_RULES).'</p>';
 }
 function email(): string {
  $v=strtolower(field('email',254));if(!filter_var($v,FILTER_VALIDATE_EMAIL)) throw new DomainException('Inserisci un indirizzo email valido.');return $v;
@@ -153,7 +160,7 @@ function page(string $title,string $body,array $meta=[]): void {
  $subnav=$portal?portalAreaNavigation($staff):'';
  $notice=$_SESSION['notice']??null;unset($_SESSION['notice']);
  $css=h(asset('portal-v2.css').'?v=42');$js=h(asset('portal-v2.js').'?v=14');
- $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-unsubscribe','participant-enrol',
+ $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-password-reset','participant-password-code','participant-unsubscribe','participant-enrol',
   'participant-cancel','participant-email-preference','participant-sponsor-preferences','participant-sharing','participant-real-access'],true)?
   'wrap account-entry':'wrap';
  $extra=!empty($GLOBALS['campaign_assets'])?

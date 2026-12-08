@@ -75,6 +75,13 @@ SQL);
    query('ALTER TABLE portal_accounts ADD COLUMN IF NOT EXISTS email_unverified boolean NOT NULL DEFAULT false');
   });
  }
+ if(!one("SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='portal_accounts'::regclass AND attname='password_version' AND NOT attisdropped")){
+  atomic(function(){
+   query("SET LOCAL lock_timeout='4s'");
+   query('SELECT pg_advisory_xact_lock(68170432)');
+   query('ALTER TABLE portal_accounts ADD COLUMN IF NOT EXISTS password_version integer NOT NULL DEFAULT 0');
+  });
+ }
  $ready=true;
 }
 

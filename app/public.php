@@ -34,7 +34,8 @@ function catalog(string $r): void {
  if($r==='event'){
   $event=event(id('e'));
   if(!publicEventVisible($event))error(404,'Evento non pubblicato.');
-  publicEventPage($event);
+  $invite=$_GET['invito']??null;
+  publicEventPage($event,false,is_string($invite)&&preg_match('/\A(?:[A-Za-z0-9]{5}|[0-9a-f]{64})\z/',$invite)?$invite:null);
   return;
  }
  error(404,'Pagina non trovata.');

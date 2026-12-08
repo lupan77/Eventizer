@@ -322,7 +322,7 @@ function saveEventEditor(int $id): never {
  amvRedirect('admin-event',['e'=>$id,'scheda'=>adminEventTab($_POST['editor_tab']??null)]);
 }
 
-function publicEventPage(array $event,bool $preview=false): void {
+function publicEventPage(array $event,bool $preview=false,?string $invite=null): void {
  $GLOBALS['event_assets']=true;
  $id=(int)$event['id'];
  $social=eventSocialImage($id);
@@ -342,7 +342,7 @@ function publicEventPage(array $event,bool $preview=false): void {
  }
  $where=eventLocation($event);
  $description=eventDescription($event);
- $cta=$preview?'<span class=pill>'.h(eventRegistrationMessage($event)?:'Iscrizioni aperte').'</span>':eventBookingAction($event);
+ $cta=$preview?'<span class=pill>'.h(eventRegistrationMessage($event)?:'Iscrizioni aperte').'</span>':eventBookingAction($event,$invite);
  $meta=$preview?['noindex'=>true]:eventSeo($event,$social);
  $body=($preview?'<div class="surface event-maintenance"><strong>Anteprima riservata</strong><p>'.
   a('admin-event','Torna alla modifica',['e'=>$id]).'</p></div>':'').'<article class=event-public>'.$cover.'<header class=event-intro>'.
@@ -369,13 +369,14 @@ function eventAccountBooking(int $id,array $account): bool {
   [$id,$account['id'],(int)flag($account['email_unverified']),$account['identity_email']])!==null;
 }
 
-function eventBookingAction(array $event): string {
+function eventBookingAction(array $event,?string $invite=null): string {
  $id=(int)$event['id'];
  $identity=activeParticipant();
  if($identity&&participantHasEventBooking($event,$identity))
   return a('participant-event','Vedi la tua iscrizione',['e'=>$id],'button');
  if(strtotime($event['end_at'])<=time())return '<span class=pill>Evento concluso</span>';
  if(eventRegistrationStatus($event)!=='open')return '<span class=pill>'.h(eventRegistrationMessage($event)).'</span>';
+ if($invite!==null)return a('participant-enrol','Iscriviti',['e'=>$id,'invito'=>$invite],'button');
  $full=eventFilled($id)+(waitlistOpen($event)?waitlistHolds($id):0)>=(int)$event['capacity'];
  return a('participant-enrol',$full&&waitlistOpen($event)?'Lista d’attesa':'Iscriviti',['e'=>$id],'button');
 }

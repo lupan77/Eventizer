@@ -72,6 +72,6 @@ function participantActivate(bool $isPost): void {
  page('Attiva account',heading('Attiva account').'<section class="surface setup"><p>Inserisci il codice ricevuto in privato dall’amministratore e scegli una password.</p>'.
   post('participant-activate').in('Email','email','','email',true,'autocomplete=username').
   in('Codice di attivazione','code','','text',true,'maxlength=32 autocomplete=one-time-code').
-  in('Password, almeno 8 caratteri','password','','password',true,'autocomplete=new-password').
+  newPasswordInput('Password').
   button('Attiva account').'</form></section>');
 }

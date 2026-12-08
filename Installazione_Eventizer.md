@@ -106,6 +106,21 @@ Puoi partire anche da **Amministrazione → Gestisci evento → Sponsor → Uten
 
 Su un’istanza di collaudo separata, usa **Disattivata** e indirizzi fittizi. I nuovi utenti scelgono una password e si registrano direttamente. Gli indirizzi già in uso non possono essere reclamati senza verifica: gli utenti con password continuano a usarla, quelli che accedono solo con un codice richiedono **Exchange Online**. Con Exchange attivo, un account creato senza verifica deve confermare l’indirizzo dopo aver inserito la propria password.
 
+Il recupero via email per partecipanti e operatori usa **Exchange Online** e il worker della coda email. Il codice di sei cifre scade dopo cinque minuti. In **Amministrazione → Utenti e ruoli → Gestisci**, un amministratore globale può reimpostare la password di un partecipante nel riquadro **Password del partecipante**, oppure impostare una **Nuova password operativa**, anche per un altro amministratore globale. La sostituzione della password invalida le sessioni precedenti della credenziale modificata.
+
+### Recupero di emergenza dell'amministratore
+
+Se nessun amministratore riesce ad accedere, chi gestisce il server può reimpostare localmente la password di un amministratore globale attivo. Dalla directory di Eventizer, in una shell Bash, esegui il comando con un utente autorizzato a leggere `storage/config.php` e a usare la connessione PostgreSQL dell'applicazione. Sostituisci l'indirizzo di esempio con quello dell'amministratore. La password non è visibile mentre la digiti e non viene passata sulla riga di comando.
+
+```bash
+read -r -s -p 'Nuova password: ' EVENTIZER_NEW_PASSWORD
+printf '\n'
+printf '%s\n' "$EVENTIZER_NEW_PASSWORD" | php app/reset-admin-password.php admin@example.org
+unset EVENTIZER_NEW_PASSWORD
+```
+
+Il comando non crea account e non cambia ruoli o permessi. Dopo il messaggio di conferma, accedi da `/amministrazione/accedi` con la nuova password.
+
 ## Configura Microsoft 365 / Exchange Online
 
 1. Nel tenant della casella dedicata crea un’app a singolo tenant in **Microsoft Entra → Registrazioni app**. Annota l’ID tenant e l’ID applicazione (client). In **Applicazioni aziendali** apri la stessa app e annota l’ID oggetto del service principal.
@@ -315,7 +330,7 @@ I CSV si trovano nella scheda **Rubrica**. Il **CSV dei contatti dello stand** n
 ## Primo test
 
 1. Su un'istanza di collaudo separata, crea un evento con dati fittizi, abilita desk e sponsor e pubblicalo nel catalogo.
-2. Con l’invio disattivato, apri **Iscriviti**, inserisci un indirizzo fittizio e completa profilo e password senza codice. Al ritorno all’evento, compila le domande e conferma l’iscrizione; cerca poi il nominativo al desk.
+2. Con l’invio disattivato, apri **Iscriviti**, inserisci un indirizzo fittizio e completa profilo e password senza codice. Al ritorno alla pagina dell’evento premi **Iscriviti**, compila le domande e conferma l’iscrizione; cerca poi il nominativo al desk.
 3. Aggiungi un endpoint Sessionize **All data**. Usa **Agenda Sessionize → Aggiorna da Sessionize** e prova il filtro tra due o più sale.
 4. Registra un arrivo al desk, prepara la sua etichetta e salvala in PDF o stampala dal browser su formato orizzontale 100 × 62 mm. Controlla la coda da un secondo account. La conferma della stampa fisica è esplicita nella coda.
 5. Da telefono, scansiona un QR, conferma l’acquisizione e scansiona di nuovo lo stesso badge: deve aprirsi la stessa scheda. Aggiungi tag, nota e assegnatario, e cambia lo stato da un secondo account dello stand. Controlla riepilogo, CSV e isolamento tra stand. Per il CSV di tutti i presenti occorrono abilitazione dello stand, pubblicazione dell’export da parte dell’admin, termine dell’evento e autorizzazione alla condivisione per ciascun record.

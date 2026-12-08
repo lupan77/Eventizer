@@ -82,7 +82,7 @@ function staffLogin(string $route,bool $isPost,int $eventId=0): void {
  $alternate=$route==='desk-account'?'<p>'.a('desk-login','Usa il PIN della postazione',$params).'</p>':'';
  page($title,heading($title).'<section class="surface setup">'.$message.post($route,$params).
   in('Email','email','','email',true,'autocomplete=username').in('Password','password','','password',true,'autocomplete=current-password').
-  button('Accedi').'</form>'.$alternate.'</section>');
+  button('Accedi').'</form>'.($route==='admin-login'?'':passwordResetLink()).$alternate.'</section>');
 }
 
 function staffAreas(): void {
