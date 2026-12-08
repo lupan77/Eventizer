@@ -209,10 +209,15 @@ function editCampaign(?array $campaign): void {
  campaignPage('Comunicazione',$body);
 }
 
-function emailEditor(string $name,string $label,string $html,bool $withImages=false): string {
+function emailEditor(string $name,string $label,string $html,bool $withImages=false,bool $preview=false,
+ string $errorAttrs='',string $error=''): string {
  $GLOBALS['campaign_assets']=true;
  $id='mail-'.$name;
  [$content]=$withImages?campaignContent($html,false):[$html];
+ if($preview){
+  $images=[];
+  $content=class_exists(DOMDocument::class)?cleanRichText($html,$images,false,true):h($html);
+ }
  $tools=['bold'=>'Grassetto','italic'=>'Corsivo','underline'=>'Sottolineato','font-smaller'=>'Riduci testo',
   'font-larger'=>'Ingrandisci testo','heading'=>'Titolo','insertUnorderedList'=>'Elenco',
   'insertOrderedList'=>'Elenco numerato','link'=>'Link','removeFormat'=>'Rimuovi formattazione'];
@@ -220,12 +225,13 @@ function emailEditor(string $name,string $label,string $html,bool $withImages=fa
  $buttons='';
  foreach($tools as $command=>$text)$buttons.='<button type=button data-format="'.h($command).'">'.h($text).'</button>';
  return '<div class=campaign-editor data-campaign-editor'.($withImages?' data-upload="'.h(url('admin-campaign-image')).'"':'').'>'.
-  '<label id="'.h($id).'-label" for="'.h($id).'">'.h($label).'</label>'.
-  '<textarea id="'.h($id).'" name="'.h($name).'" rows=9>'.h($html).'</textarea>'.
-  '<div class=campaign-tools role=group aria-label="Formattazione messaggio" hidden>'.$buttons.
+  '<label id="'.h($id).'-label" for="'.h($errorAttrs===''?$id:'event-field-'.$name).'">'.h($label).'</label>'.
+  '<textarea'.($errorAttrs?:' id="'.h($id).'"').' name="'.h($name).'" rows=9>'.h($html).'</textarea>'.
+  '<div class="rich-editor-tools campaign-tools" role=group aria-label="Formattazione messaggio" hidden>'.$buttons.
   ($withImages?'<input type=file data-campaign-file accept="image/jpeg,image/png" hidden>':'').'</div>'.
-  '<div class=campaign-rich contenteditable=true role=textbox aria-multiline=true aria-labelledby="'.h($id).'-label" hidden>'.$content.'</div>'.
-  '<p class=muted data-editor-status role=status></p></div>';
+  ($preview?'<p class=muted data-email-preview hidden>Anteprima email · area modificabile</p>':'').
+  '<div class="rich-editor-input campaign-rich" contenteditable=true role=textbox aria-multiline=true aria-labelledby="'.h($id).'-label" hidden>'.$content.'</div>'.
+  $error.'<p class=muted data-editor-status role=status></p></div>';
 }
 
 function campaignReport(array $campaign): void {

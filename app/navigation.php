@@ -74,7 +74,7 @@ function adminEventNavigation(?array $staff): string {
  if($area!=='admin'||!$id||!$staff||!standard()||
   (!flag($staff['admin'])&&($GLOBALS['authorized_management_event']??null)!==$id))return '';
  $active=match($route){
-  'admin-event'=>adminEventTab($_GET['scheda']??null),
+  'admin-event'=>adminEventTab($_POST['editor_tab']??$_GET['scheda']??null),
   'admin-registrations','admin-attendance','admin-participants','admin-registration-links','admin-event-waitlist','admin-event-report'=>'iscrizioni',
   'admin-agenda'=>'agenda',
   'admin-desk-stations'=>'desk',

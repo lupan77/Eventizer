@@ -14,6 +14,9 @@ if (eventEditor) {
   editor.hidden = false;
   tools.hidden = false;
   eventEditor.querySelector('label').removeAttribute('for');
+  for (const attr of ['aria-invalid', 'aria-describedby']) {
+    if (source.hasAttribute(attr)) editor.setAttribute(attr, source.getAttribute(attr));
+  }
 
   document.addEventListener('selectionchange', () => {
     if (selection.rangeCount && editor.contains(selection.anchorNode) && editor.contains(selection.focusNode)) {
@@ -85,6 +88,7 @@ const eventForm = document.querySelector('.event-editor');
 if (eventForm) {
   const indicator = eventForm.querySelector('[data-event-dirty]');
   const editors = [...eventForm.querySelectorAll('[contenteditable=true]')];
+  const recovered = eventForm.hasAttribute('data-event-recovered');
   function snapshot() {
     const data = new FormData(eventForm);
     data.delete('editor_tab');
@@ -99,7 +103,7 @@ if (eventForm) {
     event.returnValue = '';
   }
   function updateDirty() {
-    const changed = snapshot() !== initial;
+    const changed = recovered || snapshot() !== initial;
     if (changed === dirty) return;
     dirty = changed;
     indicator.textContent = dirty ? 'Modifiche non salvate' : '';
@@ -112,6 +116,10 @@ if (eventForm) {
     if (event.target.closest('[data-event-format], [data-event-emoji], [data-format]')) updateDirty();
   });
   eventForm.addEventListener('submit', () => window.removeEventListener('beforeunload', warn));
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && dirty) window.addEventListener('beforeunload', warn);
+  });
+  updateDirty();
 }
 
 const agenda = document.querySelector('.event-agenda');

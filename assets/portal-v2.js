@@ -89,6 +89,16 @@ if(eventEditorTabs){
         }
     },true);
 }
+const eventErrorLink=document.querySelector("[data-event-error-link]");
+eventErrorLink?.addEventListener("click",event=>{
+    const field=document.getElementById(eventErrorLink.hash.slice(1));
+    if(!field)return;
+    event.preventDefault();
+    const panel=field.closest("[data-event-panel]");
+    if(panel?.hidden)document.querySelector(`[data-admin-event-tabs] [data-event-tab="${panel.dataset.eventPanel}"]`)?.click();
+    const editor=field.closest("[data-event-editor], [data-campaign-editor]");
+    (editor?.querySelector("[contenteditable]:not([hidden])")??field).focus();
+});
 const portalNav=document.querySelector("#portal-navigation");
 if(navToggle&&portalNav){
     const compact=window.matchMedia("(max-width:950px)");
@@ -221,7 +231,7 @@ if(search){
     let timer,controller;
     const status=document.querySelector("#search-status");
     const url=()=>new URL(search.action+"?"+new URLSearchParams(new FormData(search)),location.href);
-    const refresh=async requested=>{
+    const refresh=async (requested,paginationLink)=>{
         controller?.abort();
         if(!requested.searchParams.get("q")?.trim()&&!requested.searchParams.get("categoria")&&!requested.searchParams.get("stato")){
             const results=document.querySelector("#desk-results");
@@ -240,9 +250,12 @@ if(search){
             const fragment=new DOMParser().parseFromString(await response.text(),"text/html").querySelector("#desk-results");
             if(current.signal.aborted)return;
             if(!fragment)throw Error();
+            const moveFocus=paginationLink&&
+                (document.activeElement===paginationLink||document.activeElement===document.body);
             document.querySelector("#desk-results").replaceWith(fragment);
             history.replaceState(null,"",requested);
             status.textContent=fragment.querySelector("[data-desk-result-count]")?.textContent ?? "";
+            if(moveFocus)fragment.querySelector("#desk-results-heading")?.focus();
         }catch{if(!current.signal.aborted)status.textContent="Aggiornamento non riuscito. Premi Cerca per riprovare.";}
     };
     search.elements.q.addEventListener("input",()=>{
@@ -256,7 +269,7 @@ if(search){
     document.addEventListener("click",event=>{
         const link=event.target.closest("#desk-results .pagination a");
         if(!link||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
-        event.preventDefault();clearTimeout(timer);refresh(new URL(link.href));
+        event.preventDefault();clearTimeout(timer);refresh(new URL(link.href),link);
     });
 }
 

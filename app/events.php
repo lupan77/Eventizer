@@ -57,16 +57,57 @@ function sessionizeEndpointId(string $value): string {
  throw new DomainException('Usa l’ID oppure l’URL della vista JSON All data di Sessionize.');
 }
 
+final class EventEditorFieldError extends DomainException {
+ public function __construct(public readonly string $field,string $message){parent::__construct($message);}
+}
+
+function eventEditorValidate(string $name,callable $validate): mixed {
+ try{return $validate();}catch(DomainException $ex){throw new EventEditorFieldError($name,$ex->getMessage());}
+}
+
+function eventEditorField(string $name,int $limit=500): string {
+ return eventEditorValidate($name,fn()=>field($name,$limit));
+}
+
+function eventDraftValue(?array $draft,string $name,string $default=''): string {
+ return $draft===null?$default:(is_string($draft[$name]??null)?$draft[$name]:'');
+}
+
+function eventEditorError(?DomainException $failure,string $name): string {
+ return $failure instanceof EventEditorFieldError&&$failure->field===$name?
+  '<p class=event-field-error id=event-error-'.h($name).'>'.h($failure->getMessage()).'</p>':'';
+}
+
+function eventEditorErrorAttrs(?DomainException $failure,string $name,string $help=''): string {
+ if($failure instanceof EventEditorFieldError&&$failure->field===$name){
+  $help=trim($help.' event-error-'.$name);
+  return ' id=event-field-'.h($name).' aria-invalid=true aria-describedby="'.h($help).'"';
+ }
+ return $help!==''?' aria-describedby="'.h($help).'"':'';
+}
+
 function eventEditor(int $id,bool $saving): void {
  $event=$id?adminScopedEvent($id):[];
- if($saving)saveEventEditor($id);
+ $archived=$id&&flag($event['archived']);
+ $editable=!$id||(!$archived&&!flag($event['test_only']));
+ $failure=null;
+ $draft=null;
+ if($saving){
+  if(!$editable)throw new DomainException('Questo evento non è modificabile.');
+  try{saveEventEditor($id);}
+  catch(DomainException $ex){$failure=$ex;http_response_code(422);}
+  catch(PDOException $ex){
+   error_log('AMV SQLSTATE '.$ex->getCode());
+   $failure=new DomainException('Salvataggio non confermato. Verifica lo stato dell’evento prima di riprovare.');
+   http_response_code(503);
+  }
+  $draft=$_POST;
+ }
  $GLOBALS['event_assets']=true;
  $globalAdmin=flag(me()['admin']);
  $body=heading($id?$event['title']:'Nuovo evento',$globalAdmin?'Amministrazione':'Organizer').
   '<div class="toolbar event-editor-toolbar">'.a($globalAdmin?'admin':'admin-assigned-events','Torna agli eventi').'</div>';
- $archived=$id&&flag($event['archived']);
- $editable=!$id||(!$archived&&!flag($event['test_only']));
- $tab=adminEventTab($_GET['scheda']??null);
+ $tab=adminEventTab($saving?($_POST['editor_tab']??null):($_GET['scheda']??null));
  if($id){
   $params=['e'=>$id];
   $body.='<div data-event-editor-tabs="'.h($tab).'">';
@@ -97,66 +138,92 @@ function eventEditor(int $id,bool $saving): void {
  }
  if($editable){
   $date=fn($v)=>$v?(new DateTimeImmutable($v))->setTimezone(new DateTimeZone('Europe/Rome'))->format('Y-m-d\TH:i'):'';
-  $body.='<form class="event-editor" method=post enctype="multipart/form-data" action="'.h(url('admin-event',$id?['e'=>$id]:[])).'">'.csrf().
+  $value=fn(string $name,string $default='')=>eventDraftValue($draft,$name,$default);
+  $input=function(string $label,string $name,string $default='',string $type='text',bool $required=true,string $attrs='')use($value,$failure){
+   $control=in($label,$name,$value($name,$default),$type,$required,$attrs.eventEditorErrorAttrs($failure,$name));
+   $error=eventEditorError($failure,$name);
+   return $error===''?$control:'<div>'.$control.$error.'</div>';
+  };
+  $toggle=fn(string $label,string $name,bool $on=false)=>check($label,$name,$draft===null?$on:isset($draft[$name]));
+  $body.='<form class="event-editor" method=post enctype="multipart/form-data"'.($failure?' data-event-recovered':'').
+   ' action="'.h(url('admin-event',$id?['e'=>$id]:[])).'">'.csrf();
+  if($failure){
+   $message=h($failure->getMessage());
+   if($failure instanceof EventEditorFieldError)
+    $message='<a href="#event-field-'.h($failure->field).'" data-event-error-link>'.$message.'</a>';
+   $body.='<div class=alert role=alert><strong>Evento non salvato.</strong> '.$message;
+   foreach(['cover','social_image'] as $file){
+    if(($_FILES[$file]['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE){
+     $body.=' Seleziona di nuovo le immagini che avevi scelto.';break;
+    }
+   }
+   $body.='</div>';
+  }
+  $body.=
    '<input type=hidden name=editor_tab value="'.h($tab).'"><section class=surface data-event-panel=panoramica><h2>Informazioni</h2><div class=split>'.
-   in('Nome evento','title',$event['title']??'','text',true,'maxlength=160').
-   in('Nome univoco nell’URL','slug',$event['slug']??'','text',true,'maxlength=90 pattern="[a-z0-9]+(-[a-z0-9]+)*" autocomplete=off').
-   '</div><p class=muted>'.h(PRODUCT_URL).'/eventi/<span data-slug-preview>'.h($event['slug']??'nome-evento').'</span></p>'.
-   eventRichEditor($event).'</section><section class=surface data-event-panel=pubblicazione><h2>SEO - Immagine in evidenza</h2><div class=split>'.
-   in('Titolo SEO (facoltativo)','seo_title',$event['seo_title']??'','text',false,'maxlength=180').
-   in('Descrizione SEO (facoltativa)','seo_description',$event['seo_description']??'','text',false,'maxlength=450').
-   '</div><label>Tag dell’evento, uno per riga<textarea name=public_tags rows=3 maxlength=1800>'.
-   h($event['public_tags']??'').'</textarea></label><div class=event-social-editor><h3>Immagine social e in evidenza</h3>';
+   $input('Nome evento','title',$event['title']??'','text',true,'maxlength=160').
+   $input('Nome univoco nell’URL','slug',$event['slug']??'','text',true,'maxlength=90 pattern="[a-z0-9]+(-[a-z0-9]+)*" autocomplete=off').
+   '</div><p class=muted>'.h(PRODUCT_URL).'/eventi/<span data-slug-preview>'.h($value('slug',$event['slug']??'')?:'nome-evento').'</span></p>'.
+   eventRichEditor($event,$draft,$failure).'</section><section class=surface data-event-panel=pubblicazione><h2>SEO - Immagine in evidenza</h2><div class=split>'.
+   $input('Titolo SEO (facoltativo)','seo_title',$event['seo_title']??'','text',false,'maxlength=180').
+   $input('Descrizione SEO (facoltativa)','seo_description',$event['seo_description']??'','text',false,'maxlength=450').
+   '</div><label>Tag dell’evento, uno per riga<textarea name=public_tags rows=3 maxlength=1800'.eventEditorErrorAttrs($failure,'public_tags').'>'.
+   h($value('public_tags',$event['public_tags']??'')).'</textarea></label>'.eventEditorError($failure,'public_tags').
+   '<div class=event-social-editor><h3>Immagine social e in evidenza</h3>';
   $social=$id?eventSocialImage($id):null;
   if($social)$body.='<img class="event-cover-preview event-social-preview" src="'.h(url('admin-social-preview',['e'=>$id])).'" alt="Anteprima social e in evidenza">'.
-   check('Rimuovi l’immagine social e in evidenza','remove_social_image');
-  $body.='<label>Immagine condivisa<input type=file name=social_image accept="image/jpeg,image/png,image/webp" aria-describedby=event-social-help></label>'.
+   $toggle('Rimuovi l’immagine social e in evidenza','remove_social_image');
+  $body.='<label>Immagine condivisa<input type=file name=social_image accept="image/jpeg,image/png,image/webp"'.
+   eventEditorErrorAttrs($failure,'social_image','event-social-help').'></label>'.eventEditorError($failure,'social_image').
    '<p class=muted id=event-social-help>Dimensioni consigliate: 1200 × 630 pixel. JPG, PNG o WebP fino a 4 MB. '.
    'La stessa immagine è usata per le condivisioni social, In evidenza, I nostri eventi, I miei eventi e la scheda evento da mobile. Se omessa, viene usata l’intestazione dell’evento, se disponibile.</p>'.
-   in('Testo alternativo dell’immagine social','social_alt',$social['alt']??'','text',false,'maxlength=180').
+   $input('Testo alternativo dell’immagine social','social_alt',$social['alt']??'','text',false,'maxlength=180').
    '</div></section><section class=surface data-event-panel=pubblicazione><h2>Immagine di intestazione</h2>';
   if($id&&eventHasCover($event)){
    $body.='<img class=event-cover-preview src="'.h(url('admin-cover-preview',['e'=>$id])).'" alt="Intestazione attuale">'.
-    check('Rimuovi l’immagine attuale','remove_cover');
+    $toggle('Rimuovi l’immagine attuale','remove_cover');
   }
-  $body.='<label>Immagine orizzontale<input type=file name=cover accept="image/jpeg,image/png,image/webp" aria-describedby=event-cover-help></label>'.
+  $body.='<label>Immagine orizzontale<input type=file name=cover accept="image/jpeg,image/png,image/webp"'.
+   eventEditorErrorAttrs($failure,'cover','event-cover-help').'></label>'.eventEditorError($failure,'cover').
    '<p class=muted id=event-cover-help>Dimensioni consigliate: 1200 × 400 pixel (rapporto 3:1). JPG, PNG o WebP fino a 4 MB.</p></section>'.
    '<section class=surface data-event-panel=panoramica><h2>Luogo e date</h2><div class=split>'.
-   in('Località per eventi in presenza','locality',$event['locality']??'','text',false,'maxlength=120 placeholder=Treviso').
-   in('Nome della sede (facoltativo)','venue',$event['venue']??'','text',false,'maxlength=180').'</div>'.
-   in('Indirizzo','address',$event['address']??'','text',false,'maxlength=220 autocomplete=street-address').
-   in('Link pubblico per partecipare online (facoltativo)','online_url',$event['online_url']??'','url',false,'maxlength=1500').
-   '<label>Link di incorporamento Google Maps (facoltativo)<textarea name=maps_embed rows=2 maxlength=4000>'.h($event['maps_embed']??'').'</textarea></label>'.
+   $input('Località per eventi in presenza','locality',$event['locality']??'','text',false,'maxlength=120 placeholder=Treviso').
+   $input('Nome della sede (facoltativo)','venue',$event['venue']??'','text',false,'maxlength=180').'</div>'.
+   $input('Indirizzo','address',$event['address']??'','text',false,'maxlength=220 autocomplete=street-address').
+   $input('Link pubblico per partecipare online (facoltativo)','online_url',$event['online_url']??'','url',false,'maxlength=1500').
+   '<label>Link di incorporamento Google Maps (facoltativo)<textarea name=maps_embed rows=2 maxlength=4000'.
+   eventEditorErrorAttrs($failure,'maps_embed').'>'.h($value('maps_embed',$event['maps_embed']??'')).'</textarea></label>'.eventEditorError($failure,'maps_embed').
    '<p class=muted>Lascia il campo vuoto per ricavare la mappa dall’indirizzo. Per scegliere un punto preciso incolla l’URL o il codice da Condividi → Incorpora una mappa.</p><div class=split>'.
-   in('Inizio, ora italiana','start',$date($event['start_at']??null),'datetime-local').
-   in('Fine, ora italiana','end',$date($event['end_at']??null),'datetime-local').'</div></section>'.
+   $input('Inizio, ora italiana','start',$date($event['start_at']??null),'datetime-local').
+   $input('Fine, ora italiana','end',$date($event['end_at']??null),'datetime-local').'</div></section>'.
    '<section class=surface data-event-panel=agenda><h2>Agenda Sessionize</h2>'.
-   in('ID o URL della vista JSON All data','sessionize',$event['sessionize_id']??'','text',false,'maxlength=120').
+   $input('ID o URL della vista JSON All data','sessionize',$event['sessionize_id']??'','text',false,'maxlength=120').
    ($id&&!empty($event['sessionize_id'])?'<p>'.a('admin-agenda','Apri anteprima e sincronizzazione',['e'=>$id]).'</p>':'').'</section>'.
    '<section class=surface data-event-panel=iscrizioni><h2>Impostazioni iscrizione</h2><div class=split>'.
-   in('Apertura iscrizioni, ora italiana','registrations_open',$date($event['registrations_open_at']??null),'datetime-local',false).
-   in('Chiusura iscrizioni, ora italiana','registrations_close',$date($event['registrations_close_at']??null),'datetime-local',false).
+   $input('Apertura iscrizioni, ora italiana','registrations_open',$date($event['registrations_open_at']??null),'datetime-local',false).
+   $input('Chiusura iscrizioni, ora italiana','registrations_close',$date($event['registrations_close_at']??null),'datetime-local',false).
    '</div><p class=muted>Con le date vuote, ci si può iscrivere dalla pubblicazione fino alla fine dell’evento.</p><div class=split>'.
-   in('Capienza','capacity',(string)($event['capacity']??500),'number',true,'min=1 max=100000').'</div>'.
-   check('Abilita lista d’attesa alla capienza massima','waitlist_enabled',flag($event['waitlist_enabled']??false)).
-   in('Ore per confermare un posto riservato','waitlist_offer_hours',(string)($event['waitlist_offer_hours']??24),'number',true,'min=1 max=168').
+   $input('Capienza','capacity',(string)($event['capacity']??500),'number',true,'min=1 max=100000').'</div>'.
+   $toggle('Abilita lista d’attesa alla capienza massima','waitlist_enabled',flag($event['waitlist_enabled']??false)).
+   $input('Ore per confermare un posto riservato','waitlist_offer_hours',(string)($event['waitlist_offer_hours']??24),'number',true,'min=1 max=168').
    '<p class=muted>Per le nuove offerte, la scadenza non supera la chiusura delle iscrizioni o l’inizio dell’evento.</p>'.
-   '<hr>'.adminRegistrationFields($event).'</section>'.
+   '<hr>'.adminRegistrationFields($event,$input,$toggle).'</section>'.
    '<section class=surface data-event-panel=iscrizioni><h2>Promemoria e feedback</h2>'.
-   in('Promemoria automatico, giorni prima dell’evento (facoltativo)','reminder_days',(string)($event['reminder_days']??''),'number',false,'min=1 max=30').
+   $input('Promemoria automatico, giorni prima dell’evento (facoltativo)','reminder_days',(string)($event['reminder_days']??''),'number',false,'min=1 max=30').
    '<p class=muted>Se non scrivi un messaggio, viene usato il testo standard. Data, sede, link utili e biglietto QR restano automatici.</p>'.
-   emailEditor('reminder_body','Testo del promemoria automatico (facoltativo)',$event['reminder_body']??'').
-   check('Chiedi un feedback ai presenti dopo l’evento','feedback_enabled',flag($event['feedback_enabled']??false)).
+   emailEditor('reminder_body','Testo del promemoria automatico (facoltativo)',$value('reminder_body',$event['reminder_body']??''),
+    preview:true,errorAttrs:eventEditorErrorAttrs($failure,'reminder_body'),error:eventEditorError($failure,'reminder_body')).
+   $toggle('Chiedi un feedback ai presenti dopo l’evento','feedback_enabled',flag($event['feedback_enabled']??false)).
    '</section><section class=surface data-event-panel=desk><h2>Impostazioni Desk</h2>'.
-   check('Abilita Desk','desk_open',flag($event['desk_open']??false)).
-   in('Tentativi PIN per due minuti','pin_limit',(string)($event['pin_limit']??5),'number',true,'min=1 max=30').
+   $toggle('Abilita Desk','desk_open',flag($event['desk_open']??false)).
+   $input('Tentativi PIN per due minuti','pin_limit',(string)($event['pin_limit']??5),'number',true,'min=1 max=30').
    '</section><section class=surface data-event-panel=sponsor><h2>Area Sponsor</h2>'.
-   check('Abilita Area Sponsor','sponsors_open',flag($event['sponsors_open']??false)).
+   $toggle('Abilita Area Sponsor','sponsors_open',flag($event['sponsors_open']??false)).
    '</section><section class=surface data-event-panel=pubblicazione><h2>Visibilità</h2>'.
-   check('Pubblica nel catalogo','published',flag($event['published']??false)).
-   ($globalAdmin?check('Metti in evidenza nella home','featured',flag($event['featured']??false)):'').
+   $toggle('Pubblica nel catalogo','published',flag($event['published']??false)).
+   ($globalAdmin?$toggle('Metti in evidenza nella home','featured',flag($event['featured']??false)):'').
    '</section><input type=hidden name=event_operations value=1><div class="event-save row">'.button('Salva evento').
-   '<strong class=muted role=status data-event-dirty></strong></div></form>';
+   '<strong class=muted role=status data-event-dirty>'.($failure?'Modifiche non salvate':'').'</strong></div></form>';
  }
  if($id&&$editable)$body.='<div data-event-panel=iscrizioni>'.adminRegistrationLinks($event).'</div>';
  if($id&&$globalAdmin){
@@ -173,7 +240,14 @@ function eventEditor(int $id,bool $saving): void {
  page('Evento',$body);
 }
 
-function eventRichEditor(array $event): string {
+function eventRichEditor(array $event,?array $draft,?DomainException $failure): string {
+ $text=eventDraftValue($draft,'description',$event['description']??'');
+ $format=$draft!==null&&($draft['description_format']??null)==='html';
+ $images=[];
+ $content=$draft===null?eventDescription($event+['description'=>'']):
+  ($format&&class_exists(DOMDocument::class)?cleanRichText($text,$images,false):nl2br(h($text)));
+ $attrs=eventEditorErrorAttrs($failure,'description');
+ $id=$attrs===''?'event-description':'event-field-description';
  $tools='';
  foreach(['bold'=>'Grassetto','italic'=>'Corsivo','underline'=>'Sottolineato','heading'=>'Titolo','insertUnorderedList'=>'Elenco',
   'insertOrderedList'=>'Elenco numerato','link'=>'Link'] as $command=>$label)
@@ -181,95 +255,99 @@ function eventRichEditor(array $event): string {
  $emoji='';
  foreach(['😀','🎉','📍','🗓️','☁️','💻','🤝','🚀','✅'] as $symbol)
   $emoji.='<button type=button data-event-emoji="'.h($symbol).'">'.h($symbol).'</button>';
- return '<div class=event-rich-editor data-event-editor><label id=event-description-label for=event-description>Descrizione</label>'.
-  '<input type=hidden name=description_format value=text><textarea id=event-description name=description rows=7 maxlength=6000>'.
-  h($event['description']??'').'</textarea><div class=event-editor-tools aria-label="Formattazione descrizione" role=group hidden>'.
+ return '<div class=event-rich-editor data-event-editor><label id=event-description-label for='.$id.'>Descrizione</label>'.
+  '<input type=hidden name=description_format value='.($format?'html':'text').'><textarea'.
+  ($attrs?:' id=event-description').' name=description rows=7 maxlength=6000>'.
+  h($text).'</textarea><div class="rich-editor-tools event-editor-tools" aria-label="Formattazione descrizione" role=group hidden>'.
   $tools.'<details class=event-emoji><summary>Emoji</summary><div>'.$emoji.'</div></details></div>'.
-  '<div class=event-editor-input contenteditable=true role=textbox aria-multiline=true aria-labelledby=event-description-label hidden>'.
-  eventDescription($event+['description'=>'']).'</div><p data-editor-status role=status></p></div>';
+  '<div class="rich-editor-input event-editor-input" contenteditable=true role=textbox aria-multiline=true aria-labelledby=event-description-label hidden>'.
+  $content.'</div>'.eventEditorError($failure,'description').'<p data-editor-status role=status></p></div>';
 }
 
 function saveEventEditor(int $id): never {
- $title=field('title',160);
- $slug=strtolower(field('slug',90));
- $locality=field('locality',120);
- $online=field('online_url',1500);
- if($online!==''&&!campaignHttps($online))throw new DomainException('Inserisci un link HTTPS valido per l’evento online.');
- if($title===''||($locality===''&&$online==='')||!preg_match('/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/',$slug))
-  throw new DomainException('Controlla nome, nome univoco e località dell’evento.');
- $start=dateEventInput(field('start'));
- $end=dateEventInput(field('end'));
- if(strtotime($end)<=strtotime($start))throw new DomainException('La fine deve seguire l’inizio.');
+ $title=eventEditorField('title',160);
+ $slug=strtolower(eventEditorField('slug',90));
+ $locality=eventEditorField('locality',120);
+ $online=eventEditorField('online_url',1500);
+ if($online!==''&&!campaignHttps($online))throw new EventEditorFieldError('online_url','Inserisci un link HTTPS valido per l’evento online.');
+ if($title==='')throw new EventEditorFieldError('title','Inserisci il nome dell’evento.');
+ if(!preg_match('/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/',$slug))
+  throw new EventEditorFieldError('slug','Usa lettere minuscole, numeri e trattini per il nome nell’URL.');
+ if($locality===''&&$online==='')throw new EventEditorFieldError('locality','Indica la località o il link per partecipare online.');
+ $start=eventEditorValidate('start',fn()=>dateEventInput(field('start')));
+ $end=eventEditorValidate('end',fn()=>dateEventInput(field('end')));
+ if(strtotime($end)<=strtotime($start))throw new EventEditorFieldError('end','La fine deve seguire l’inizio.');
  $window=[];
  foreach(['registrations_open','registrations_close'] as $name){
   if(array_key_exists($name,$_POST)){
-   $value=field($name,40);
-   $window[$name]=$value===''?null:dateEventInput($value);
+   $value=eventEditorField($name,40);
+   $window[$name]=$value===''?null:eventEditorValidate($name,fn()=>dateEventInput($value));
   }
  }
- $capacity=filter_var(field('capacity'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>100000]]);
- $limit=filter_var(field('pin_limit'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>30]]);
- if(!$capacity||!$limit)throw new DomainException('Controlla capienza e limite PIN.');
- $daysValue=field('reminder_days',8);
+ $capacity=filter_var(eventEditorField('capacity'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>100000]]);
+ $limit=filter_var(eventEditorField('pin_limit'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>30]]);
+ if(!$capacity)throw new EventEditorFieldError('capacity','Imposta una capienza da 1 a 100000.');
+ if(!$limit)throw new EventEditorFieldError('pin_limit','Imposta da 1 a 30 tentativi PIN.');
+ $daysValue=eventEditorField('reminder_days',8);
  $days=$daysValue===''?null:filter_var($daysValue,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>30]]);
- if($days===false)throw new DomainException('Imposta il promemoria da 1 a 30 giorni prima.');
- $offerHours=isset($_POST['waitlist_offer_hours'])?filter_var(field('waitlist_offer_hours',8),FILTER_VALIDATE_INT,
+ if($days===false)throw new EventEditorFieldError('reminder_days','Imposta il promemoria da 1 a 30 giorni prima.');
+ $offerHours=isset($_POST['waitlist_offer_hours'])?filter_var(eventEditorField('waitlist_offer_hours',8),FILTER_VALIDATE_INT,
   ['options'=>['min_range'=>1,'max_range'=>168]]):null;
- if($offerHours===false)throw new DomainException('Imposta da 1 a 168 ore per confermare un posto riservato.');
+ if($offerHours===false)throw new EventEditorFieldError('waitlist_offer_hours','Imposta da 1 a 168 ore per confermare un posto riservato.');
  $reminderBody=null;
  if(array_key_exists('reminder_body',$_POST)){
-  $rawReminder=field('reminder_body',80000);
+  $rawReminder=eventEditorField('reminder_body',80000);
   if(!mb_check_encoding($rawReminder,'UTF-8')||!class_exists(DOMDocument::class))
-   throw new DomainException('Verifica che PHP DOM sia disponibile e il testo del promemoria sia UTF-8.');
+   throw new EventEditorFieldError('reminder_body','Verifica che PHP DOM sia disponibile e il testo del promemoria sia UTF-8.');
   $images=[];
   $reminderBody=cleanRichText($rawReminder,$images,false,true);
   if(!preg_match('/[^\s\p{Z}]/u',html_entity_decode(strip_tags($reminderBody),ENT_QUOTES|ENT_HTML5,'UTF-8')))$reminderBody='';
  }
- $description=field('description',80000);
+ $description=eventEditorField('description',80000);
  $html=null;
  if(field('description_format')==='html'){
-  if(!class_exists(DOMDocument::class))throw new DomainException('Abilita PHP DOM per l’editor della descrizione.');
+  if(!class_exists(DOMDocument::class))throw new EventEditorFieldError('description','Abilita PHP DOM per l’editor della descrizione.');
   $images=[];
   $html=cleanRichText($description,$images,false);
   $description=trim(html_entity_decode(strip_tags(preg_replace('~</(?:p|div|li|h[23]|blockquote)>|<br\s*/?>~i',"$0\n",$html)),
    ENT_QUOTES|ENT_HTML5,'UTF-8'));
  }
- if(strlen($description)>24000)throw new DomainException('Riduci la descrizione dell’evento.');
+ if(strlen($description)>24000)throw new EventEditorFieldError('description','Riduci la descrizione dell’evento.');
  $params=[
-  'title'=>$title,'slug'=>$slug,'venue'=>field('venue',180),'locality'=>$locality,'address'=>field('address',220),
-  'maps_embed'=>mapsEmbedInput(field('maps_embed',4000)),'description'=>$description,'description_html'=>$html,
+  'title'=>$title,'slug'=>$slug,'venue'=>eventEditorField('venue',180),'locality'=>$locality,'address'=>eventEditorField('address',220),
+  'maps_embed'=>eventEditorValidate('maps_embed',fn()=>mapsEmbedInput(field('maps_embed',4000))),'description'=>$description,'description_html'=>$html,
   'start_at'=>$start,'end_at'=>$end,'capacity'=>$capacity,'pin_limit'=>$limit,
-  'sessionize_id'=>sessionizeEndpointId(field('sessionize',120)),
-  'seo_title'=>field('seo_title',180),'seo_description'=>field('seo_description',450),
-  'public_tags'=>implode("\n",publicTags(field('public_tags',1800))),'online_url'=>$online,
+  'sessionize_id'=>eventEditorValidate('sessionize',fn()=>sessionizeEndpointId(field('sessionize',120))),
+  'seo_title'=>eventEditorField('seo_title',180),'seo_description'=>eventEditorField('seo_description',450),
+  'public_tags'=>eventEditorValidate('public_tags',fn()=>implode("\n",publicTags(field('public_tags',1800)))),'online_url'=>$online,
   'published'=>(int)isset($_POST['published']),'desk_open'=>(int)isset($_POST['desk_open']),
   'sponsors_open'=>(int)isset($_POST['sponsors_open']),'featured'=>(int)isset($_POST['featured']),'test_only'=>0,
  ];
  $contents=null;
- if(($_FILES['cover']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE)$contents=eventCoverUpload();
+ if(($_FILES['cover']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE)$contents=eventEditorValidate('cover',eventCoverUpload(...));
  $remove=isset($_POST['remove_cover']);
  $socialImage=null;
  $removeSocial=isset($_POST['remove_social_image']);
- $socialAlt=field('social_alt',720);
- if(mb_strlen($socialAlt)>180)throw new DomainException('Riduci il testo alternativo a 180 caratteri.');
+ $socialAlt=eventEditorField('social_alt',720);
+ if(mb_strlen($socialAlt)>180)throw new EventEditorFieldError('social_alt','Riduci il testo alternativo a 180 caratteri.');
  if(($_FILES['social_image']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE){
-  $socialFile=uploadedPortalImage('social_image',4_000_000,400,180,5000,3500);
-  $socialImage=portalImageContents($socialFile);
-  if($removeSocial)throw new DomainException('Scegli se sostituire o rimuovere l’immagine social.');
+  $socialImage=eventEditorValidate('social_image',fn()=>portalImageContents(uploadedPortalImage('social_image',4_000_000,400,180,5000,3500)));
+  if($removeSocial)throw new EventEditorFieldError('social_image','Scegli se sostituire o rimuovere l’immagine social.');
  }
- if($remove&&$contents!==null)throw new DomainException('Scegli se sostituire o rimuovere l’immagine.');
+ if($remove&&$contents!==null)throw new EventEditorFieldError('cover','Scegli se sostituire o rimuovere l’immagine.');
  $id=atomic(function()use($id,$params,$contents,$remove,$socialImage,$removeSocial,$socialAlt,$days,$window,$reminderBody,$offerHours){
   query('SELECT pg_advisory_xact_lock(68170434)');
   if(one('SELECT 1 FROM events WHERE slug=? AND id<>? UNION ALL
     SELECT 1 FROM event_slugs_history WHERE slug=? AND event_id<>? LIMIT 1',[$params['slug'],$id,$params['slug'],$id]))
-   throw new DomainException('Il nome univoco è già in uso.');
+   throw new EventEditorFieldError('slug','Il nome univoco è già in uso.');
   $before=$id?one('SELECT * FROM events WHERE id=? FOR UPDATE',[$id]):null;
   $window+=['registrations_open'=>$before['registrations_open_at']??null,'registrations_close'=>$before['registrations_close_at']??null];
   $open=$window['registrations_open'];
   $close=$window['registrations_close'];
-  if(($open&&strtotime($open)>=strtotime($close??$params['end_at']))||
-   ($close&&strtotime($close)>strtotime($params['end_at'])))
-   throw new DomainException('Programma l’apertura prima della chiusura e la chiusura entro la fine dell’evento.');
+  if($close&&strtotime($close)>strtotime($params['end_at']))
+   throw new EventEditorFieldError('registrations_close','Chiudi le iscrizioni entro la fine dell’evento.');
+  if($open&&strtotime($open)>=strtotime($close??$params['end_at']))
+   throw new EventEditorFieldError('registrations_open','Apri le iscrizioni prima della chiusura.');
   $params+=$window;
   if($id){
    if(!$before||flag($before['archived'])||(flag(me()['test_only'])&&!flag($before['test_only'])))throw new DomainException('Ripristina l’evento prima di modificarlo.');
@@ -300,7 +378,7 @@ function saveEventEditor(int $id): never {
    $reserved=waitlistHolds($id);
    if($enabled&&$params['published']&&$reserved&&$params['capacity']<(int)($before['capacity']??0)&&
     $params['capacity']<eventFilled($id)+$reserved)
-    throw new DomainException('La nuova capienza deve includere i posti già riservati in lista d’attesa.');
+    throw new EventEditorFieldError('capacity','La nuova capienza deve includere i posti già riservati in lista d’attesa.');
    query('UPDATE events SET waitlist_enabled=?,reminder_days=?,feedback_enabled=?,reminder_body=coalesce(?,reminder_body),
     waitlist_offer_hours=coalesce(?,waitlist_offer_hours) WHERE id=?',
     [(int)$enabled,$days,(int)isset($_POST['feedback_enabled']),$reminderBody,$offerHours,$id]);
@@ -388,10 +466,14 @@ function eventBookingAction(array $event,?string $invite=null): string {
  if(eventRegistrationStatus($event)!=='open')return '<span class=pill>'.h(eventRegistrationMessage($event)).'</span>';
  if($invite!==null)return a('participant-enrol','Iscriviti',['e'=>$id,'invito'=>$invite],'button');
  $account=$identity?participantEventAccount($identity,false):null;
+ $waitlist=waitlistOpen($event);
+ $entry=$account&&$waitlist?waitlistEntry($id,(int)$account['id']):null;
+ if($entry&&flag($entry['offered']))
+  return a('participant-enrol','Conferma il tuo posto',['e'=>$id],'button').
+   ' <span class=pill>Riservato fino al '.h(formatEventTime($entry['offer_until'])).'</span>';
  if(waitlistMayBook($event,$account,$account?eventArrivalForBooking($id,$account):null))
   return a('participant-enrol','Iscriviti',['e'=>$id],'button');
- if(!waitlistOpen($event))return '<span class=pill>Posti esauriti</span>';
- $entry=$account?waitlistEntry($id,(int)$account['id']):null;
+ if(!$waitlist)return '<span class=pill>Posti esauriti</span>';
  return a('participant-enrol',$entry&&!flag($entry['expired'])&&$entry['offer_until']===null?
   'Gestisci lista d’attesa':'Entra in lista d’attesa',['e'=>$id],'button');
 }

@@ -18,15 +18,15 @@ function configurableRegistrationFields(array $event): array {
  return array_intersect_key(registrationFields($event),array_flip($keys));
 }
 
-function adminRegistrationFields(array $event): string {
+function adminRegistrationFields(array $event,callable $input,callable $toggle): string {
  $fields=configurableRegistrationFields($event);
  $body='<h3>Campi di iscrizione</h3><p>Attiva i campi da mostrare anche nei moduli su invito. Le risposte sono facoltative e valgono solo per questo evento.</p>'.
   '<input type=hidden name=registration_fields_editor value=1>'.
   '<p class=muted>Puoi definire fino a sei domande di testo. Una domanda con risposte salvate può essere disattivata, ma non rinominata.</p><div class=split>';
  for($i=1;$i<=EVENT_CUSTOM_FIELD_COUNT;$i++){
   $key='field_'.$i;
-  $body.='<div>'.in('Testo domanda '.$i,'registration_label_'.$i,$fields[$key]['label']??'','text',false,'maxlength=120').
-   check('Mostra domanda '.$i,'registration_enabled_'.$i,$fields[$key]['enabled']??false).'</div>';
+  $body.='<div>'.$input('Testo domanda '.$i,'registration_label_'.$i,$fields[$key]['label']??'','text',false,'maxlength=120').
+   $toggle('Mostra domanda '.$i,'registration_enabled_'.$i,$fields[$key]['enabled']??false).'</div>';
  }
  return $body.'</div>';
 }
@@ -38,12 +38,13 @@ function saveRegistrationFields(int $eventId,array $previous): void {
  $fields=array_intersect_key($old,['field_7'=>true,'field_8'=>true]);
  for($i=1;$i<=EVENT_CUSTOM_FIELD_COUNT;$i++){
   $key='field_'.$i;
-  $label=eventRegistrationText('registration_label_'.$i,120);
+  $name='registration_label_'.$i;
+  $label=eventEditorValidate($name,fn()=>eventRegistrationText($name,120));
   $enabled=isset($_POST['registration_enabled_'.$i]);
-  if($label===''&&$enabled)throw new DomainException('Scrivi il testo della domanda '.$i.' prima di attivarla.');
+  if($label===''&&$enabled)throw new EventEditorFieldError($name,'Scrivi il testo della domanda '.$i.' prima di attivarla.');
   if(isset($old[$key])&&$old[$key]['label']!==$label&&
    one('SELECT 1 FROM people WHERE event_id=? AND jsonb_exists(registration_answers,?) LIMIT 1',[$eventId,$key]))
-   throw new DomainException('La domanda '.$i.' ha già ricevuto risposte. Disattivala e usa un altro campo.');
+   throw new EventEditorFieldError($name,'La domanda '.$i.' ha già ricevuto risposte. Disattivala e usa un altro campo.');
   if($label!=='')$fields[$key]=['label'=>$label,'enabled'=>$enabled];
  }
  query('UPDATE events SET registration_fields=CAST(? AS jsonb) WHERE id=?',[json_encode((object)$fields,JSON_THROW_ON_ERROR),$eventId]);
