@@ -183,6 +183,8 @@ function eventEditorForm(int $id,array $event,bool $globalAdmin,string $tab,?arr
    if($failure instanceof EventEditorFieldError)
     $message='<a href="#event-field-'.h($failure->field).'" data-event-error-link>'.$message.'</a>';
    $body.='<div class=alert role=alert>'.($offline?'':'<strong>Evento non salvato.</strong> ').$message;
+   if($offline)$body.=' <a href="'.h($id?url('admin-event',['e'=>$id]):url('admin')).
+    '" target=_blank rel=noopener>Controlla lo stato dell’evento</a>.';
    foreach(['cover','social_image'] as $file){
     if(($_FILES[$file]['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE){
      $body.=' Seleziona di nuovo le immagini che avevi scelto.';break;

@@ -264,10 +264,11 @@ function deskView(array $e,int $id): void {
   '<div class="layout desk-arrival-layout">'.$results.'<section class=surface id=desk-arrival><h2>Nuovo arrivo</h2>'.post('desk-arrival',['e'=>$id]).
   '<input type=hidden name=request value="'.bin2hex(random_bytes(16)).'"><div class=split>'.in('Nome','first').in('Cognome','last').'</div>'.
   in('Email','email','','email').in('Azienda','company','','text',false).in('Ruolo','job','','text',false).
-  '<label class=toggle><input type=checkbox name=privacy value=1 required>Informativa mostrata</label>'.
+  '<label class=toggle><input type=checkbox name=privacy value=1 required checked autocomplete=off>Informativa mostrata</label>'.
   '<fieldset><legend>Condivisione con gli sponsor</legend>'.
-  '<label class=toggle><input type=radio name=arrival_sharing value=yes required>Il partecipante acconsente</label>'.
-  '<label class=toggle><input type=radio name=arrival_sharing value=no required>Il partecipante non acconsente</label></fieldset>'.
+  '<p class=muted>Chiedi al partecipante se acconsente prima di registrare l’arrivo.</p>'.
+  '<label class=toggle><input type=radio name=arrival_sharing value=yes required checked autocomplete=off>Il partecipante acconsente</label>'.
+  '<label class=toggle><input type=radio name=arrival_sharing value=no required autocomplete=off>Il partecipante non acconsente</label></fieldset>'.
   button('Registra arrivo').'</form></section></div>';
  page('Accoglienza',$html);
 }

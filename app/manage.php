@@ -2,6 +2,27 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
+const ROLE_ASSIGNABLE_EVENT='NOT e.archived AND NOT e.test_only AND e.end_at>=CURRENT_TIMESTAMP';
+
+function roleAssignmentIds(string $field,array $options): array {
+ $values=$_POST[$field]??[];
+ if(!is_array($values))throw new DomainException('Controlla le assegnazioni dei ruoli.');
+ $allowed=array_fill_keys(array_column($options,'id'),true);
+ $ids=[];
+ foreach($values as $value){
+  $id=is_string($value)?filter_var($value,FILTER_VALIDATE_INT):false;
+  if($id===false||!isset($allowed[$id]))throw new DomainException('Un evento o stand selezionato non è più disponibile per l’assegnazione.');
+  $ids[$id]=true;
+ }
+ return $ids;
+}
+
+function roleAssignmentMenu(string $label,string $choices,string $empty): string {
+ return $choices===''?'<p class=muted>'.h($empty).'</p>':
+  '<details class=role-picker><summary>'.h($label).'<span class=muted data-role-count></span></summary>'.
+  '<div class=role-options>'.$choices.'</div></details>';
+}
+
 function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): void {
  global $cfg;
  $testAdmin=flag(me()['test_only']);
@@ -46,21 +67,20 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   if(!$target||$testAdmin)error(403,'Eliminazione non disponibile.');
   deleteGlobalUser((int)$target['id'],(int)me()['id']);
  }
- $events=rows('SELECT id,title,test_only FROM events WHERE NOT archived AND (NOT CAST(? AS boolean) OR test_only) ORDER BY start_at DESC',[(int)$test]);
- $stands=rows('SELECT s.id,s.name,e.title FROM sponsors s JOIN events e ON e.id=s.event_id
-  WHERE NOT e.archived AND (NOT CAST(? AS boolean) OR e.test_only) ORDER BY e.title,s.name',[(int)$test]);
+ $events=$test?[]:rows('SELECT e.id,e.title FROM events e WHERE '.ROLE_ASSIGNABLE_EVENT.' ORDER BY e.start_at,e.id');
+ $stands=$test?[]:rows('SELECT s.id,s.name,e.title FROM sponsors s JOIN events e ON e.id=s.event_id
+  WHERE '.ROLE_ASSIGNABLE_EVENT.' ORDER BY e.start_at,e.id,s.name,s.id');
  $assignedDesk=$uid?array_column(rows('SELECT event_id,pin_hash FROM desks WHERE user_id=?',[$uid]),'pin_hash','event_id'):[];
- $assignedStand=$uid?array_column(rows('SELECT sponsor_id FROM sponsor_users WHERE user_id=?',[$uid]),'sponsor_id'):[];
- $organizerEvents=$test?[]:rows('SELECT id,title,archived FROM events WHERE NOT test_only ORDER BY archived,start_at DESC,id');
- $assignedOrganizer=$uid?array_column(rows('SELECT event_id FROM event_organizers WHERE user_id=?',[$uid]),'event_id'):[];
+ $assignedStand=$uid?array_column(rows('SELECT sponsor_id FROM sponsor_users WHERE user_id=?',[$uid]),'sponsor_id','sponsor_id'):[];
+ $assignedOrganizer=$uid?array_column(rows('SELECT event_id FROM event_organizers WHERE user_id=?',[$uid]),'event_id','event_id'):[];
  $assignmentId=id('assegna');
  $assignment=null;
  if($assignmentId){
   $assignment=one('SELECT s.id,s.name,s.event_id FROM sponsors s JOIN events e ON e.id=s.event_id
-   WHERE s.id=? AND NOT e.archived AND (NOT CAST(? AS boolean) OR e.test_only)',[$assignmentId,(int)($test||$testAdmin)]);
-  if(!$assignment||(!$account&&!$u))error(404,'Sponsor non disponibile.');
+   WHERE s.id=? AND '.ROLE_ASSIGNABLE_EVENT,[$assignmentId]);
+  if($test||!$assignment||(!$account&&!$u))error(404,'Sponsor non disponibile.');
   $params['assegna']=$assignmentId;
-  $assignedStand[]=$assignmentId;
+  $assignedStand[$assignmentId]=$assignmentId;
  }
  if($saving){
   if($test)error(403,'Le abilitazioni di prova non possono essere riattivate.');
@@ -92,16 +112,9 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   if($name==='')throw new DomainException('Inserisci il nome della persona.');
   $hash=$password!==''||!$uid?makePassword('password'):null;
   $isAdmin=isset($_POST['admin']);$active=isset($_POST['active']);
-  $allowedOrganizerIds=array_map('intval',array_column($organizerEvents,'id'));
-  $organizerIds=$_POST['organizer_events']??[];
-  if(!is_array($organizerIds))throw new DomainException('Controlla gli eventi assegnati all’Organizer.');
-  foreach($organizerIds as &$organizerId){
-   $organizerId=is_string($organizerId)?filter_var($organizerId,FILTER_VALIDATE_INT):false;
-   if(!in_array($organizerId,$allowedOrganizerIds,true))throw new DomainException('Evento non disponibile per l’Organizer.');
-  }
-  unset($organizerId);
-  $deskIds=array_map('intval', is_array($_POST['desks']??null)?$_POST['desks']:[]);
-  $standIds=array_map('intval',is_array($_POST['stands']??null)?$_POST['stands']:[]);
+  $organizerIds=roleAssignmentIds('organizer_events',$events);
+  $deskIds=roleAssignmentIds('desks',$events);
+  $standIds=roleAssignmentIds('stands',$stands);
   $pins=is_array($_POST['pins']??null)?$_POST['pins']:[];
   atomic(function()use(&$uid,$name,$email,$hash,$isAdmin,$active,$events,$stands,$deskIds,$standIds,$pins,$cfg,$test,$organizerIds){
    query('SELECT pg_advisory_xact_lock(68170425)');
@@ -118,7 +131,10 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
    }
    foreach($events as $e){
     $id=(int)$e['id'];
-    if(!in_array($id,$deskIds,true)){query('DELETE FROM desks WHERE user_id=? AND event_id=?',[$uid,$id]);continue;}
+    if(isset($organizerIds[$id]))
+     query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,?) ON CONFLICT DO NOTHING',[$uid,$id]);
+    else query('DELETE FROM event_organizers WHERE user_id=? AND event_id=?',[$uid,$id]);
+    if(!isset($deskIds[$id])){query('DELETE FROM desks WHERE user_id=? AND event_id=?',[$uid,$id]);continue;}
     $pin=$pins[$id]??'';
     if(!is_string($pin)||($pin!==''&&!preg_match('/\A[0-9]{4}\z/',$pin)))throw new DomainException('Il PIN è composto da quattro cifre.');
     $digest=$pin!==''?hash_hmac('sha256',$id.':'.$pin,$cfg['secret']):null;
@@ -127,12 +143,9 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
    }
    foreach($stands as $s){
     $id=(int)$s['id'];
-    if(in_array($id,$standIds,true))query('INSERT INTO sponsor_users VALUES(?,?) ON CONFLICT DO NOTHING',[$uid,$id]);
+    if(isset($standIds[$id]))query('INSERT INTO sponsor_users VALUES(?,?) ON CONFLICT DO NOTHING',[$uid,$id]);
     else query('DELETE FROM sponsor_users WHERE user_id=? AND sponsor_id=?',[$uid,$id]);
    }
-   query('DELETE FROM event_organizers WHERE user_id=?',[$uid]);
-   foreach(array_unique($organizerIds) as $id)
-    query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,?)',[$uid,$id]);
    audit('utente salvato');
   });
   if($uid===(int)$_SESSION['uid'])$_SESSION['version']=(int)one('SELECT version FROM users WHERE id=?',[$uid])['version'];
@@ -165,7 +178,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
    ($account['job']!==''?'<p><strong>Ruolo</strong><br>'.h($account['job']).'</p>':'').
    ($account['linkedin']!==''?'<p><a href="'.h($account['linkedin']).'" rel="noopener noreferrer" target=_blank>Profilo LinkedIn</a></p>':'').'</section>';
  }
- if($account)$body.=portalEnrolmentForm($account,$events,$params);
+ if($account)$body.=portalEnrolmentForm($account,rows('SELECT id,title,test_only FROM events WHERE NOT archived ORDER BY start_at DESC'),$params);
  if(!empty($account['password_hash']))$body.='<section class=surface><h2>Password del partecipante</h2>'.
   post('admin-user',$params).'<input type=hidden name=action value=reset-participant-password>'.
   newPasswordInput().button('Reimposta password del partecipante').'</form></section>';
@@ -177,23 +190,27 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
  in('Email','email',$u['email']??$account['email']??'','email',true,$account||$u?'readonly':'').'</div>'.
  newPasswordInput($uid?'Nuova password operativa, facoltativa':'Password operativa',!$uid).
  check('Account attivo','active',!$u||flag($u['active'])).check('Amministratore della piattaforma','admin',flag($u['admin']??false)).
- '<fieldset><legend>Ruolo Organizer per evento</legend><p class=muted>Consente di gestire solo gli eventi selezionati.</p>';
- foreach($organizerEvents as $e)
-  $body.='<label class=toggle><input type=checkbox name="organizer_events[]" value="'.h($e['id']).'" '.
-   (in_array((int)$e['id'],array_map('intval',$assignedOrganizer),true)?'checked':'').'>'.h($e['title']).
-   (flag($e['archived'])?' (archiviato)':'').'</label>';
- if(!$organizerEvents)$body.='<p>Crea un evento per assegnare un Organizer.</p>';
- $body.='</fieldset><div class=split><fieldset><legend>Ruolo desk per evento</legend>';
+ '<p class=muted>Per i ruoli operativi sono disponibili solo gli eventi in corso o futuri.</p>';
+ $organizerChoices=$deskChoices=$standChoices='';
  foreach($events as $e){
-  $i=(int)$e['id'];$body.='<label class=toggle><input type=checkbox name="desks[]" value="'.$i.'" '.(array_key_exists($i,$assignedDesk)?'checked':'').'>'.h($e['title']).'</label>';
-  $body.=in(!empty($assignedDesk[$i])?'Cambia PIN, facoltativo':'PIN facoltativo','pins['.$i.']','','password',false,'inputmode=numeric maxlength=4 pattern="[0-9]{4}"');
+  $i=(int)$e['id'];
+  $organizerChoices.='<label class=toggle><input type=checkbox name="organizer_events[]" value="'.$i.'" '.
+   (isset($assignedOrganizer[$i])?'checked':'').'>'.h($e['title']).'</label>';
+  $deskChoices.='<div data-role-desk><label class=toggle><input type=checkbox name="desks[]" value="'.$i.'" '.
+   (array_key_exists($i,$assignedDesk)?'checked':'').'>'.h($e['title']).'</label>'.
+   in(!empty($assignedDesk[$i])?'Cambia PIN, facoltativo':'PIN facoltativo','pins['.$i.']','','password',false,
+    'autocomplete=new-password inputmode=numeric maxlength=4 pattern="[0-9]{4}"').'</div>';
  }
- if(!$events)$body.='<p>Crea un evento per assegnare il desk.</p>';
- $body.='</fieldset><fieldset><legend>Ruolo sponsor per stand</legend>';
  foreach($stands as $s){
-  $body.='<label class=toggle><input type=checkbox name="stands[]" value="'.h($s['id']).'" '.(in_array((int)$s['id'],array_map('intval',$assignedStand),true)?'checked':'').'>'.h($s['title'].' — '.$s['name']).'</label>';
+  $standChoices.='<label class=toggle><input type=checkbox name="stands[]" value="'.h($s['id']).'" '.
+   (isset($assignedStand[$s['id']])?'checked':'').'>'.h($s['title'].' — '.$s['name']).'</label>';
  }
- if(!$stands)$body.='<p>Crea uno sponsor nell’evento per assegnare lo stand.</p>';
+ $body.='<fieldset><legend>Ruolo Organizer per evento</legend><p class=muted>Consente di gestire solo gli eventi selezionati.</p>'.
+  roleAssignmentMenu('Seleziona eventi Organizer',$organizerChoices,'Nessun evento attivo disponibile.').
+  '</fieldset><div class=split><fieldset><legend>Ruolo desk per evento</legend>'.
+  roleAssignmentMenu('Seleziona eventi Desk',$deskChoices,'Nessun evento attivo disponibile.').
+  '</fieldset><fieldset><legend>Ruolo sponsor per stand</legend>'.
+  roleAssignmentMenu('Seleziona stand sponsor',$standChoices,'Nessuno stand disponibile per gli eventi attivi.');
  page('Utente',$body.'</fieldset></div>'.button('Salva utente').'</form></section>'.$delete);
 }
 
