@@ -8,7 +8,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 
 ### Sito pubblico
 
-- **Home e catalogo:** eventi pubblicati, appuntamenti in evidenza, ricerca con suggerimenti per titolo o sede e filtri per tag.
+- **Home e catalogo:** la home mostra fino a quattro eventi pubblicati: prima quelli attivi messi in evidenza, poi gli altri appuntamenti attivi. Gli eventi conclusi occupano solo i posti rimasti; tra questi hanno priorità quelli messi in evidenza. Nel catalogo puoi cercare per titolo o sede e filtrare per tag.
 - **Navigazione mobile:** il pulsante **Menu** raccoglie i link disponibili per il proprio ruolo; la ricerca resta visibile anche a menu chiuso.
 - **Scheda evento:** descrizione formattata, copertina, date, indirizzo e mappa Google Maps, link per partecipare online, stato delle iscrizioni ed esportazione calendario `.ics`. L'**Immagine social e in evidenza** è condivisa tra le anteprime social, **In evidenza** nella home, **I nostri eventi**, **I miei eventi** e il dettaglio evento su mobile, dove viene mostrata senza ritagli. Su desktop il dettaglio mantiene la copertina. **Condividi** apre il riquadro con le icone **LinkedIn**, **WhatsApp**, **Telegram**, **Mail** e **Copia link**.
 - **Informativa cookie:** il banner spiega l'uso dei cookie tecnici e segnala le mappe incorporate di Google Maps. **Accetto** chiude il banner e salva la presa visione nel browser.
@@ -211,6 +211,8 @@ Per un'installazione in sottocartella, su Nginx aggiungi il prefisso al `locatio
 
 3. Su un'istanza di collaudo separata con l'invio **Disattivato**, crea un evento con dati fittizi. Parti da **Iscriviti**, inserisci un'email nuova e completa profilo e password. Al ritorno all'evento, rispondi alle domande e conferma. Apri il QR da **I miei eventi** per il check-in. Prova anche **Accedi** dal menu e scegli l'evento dopo l'accesso.
 
+I codici di verifica e di recupero password passano dalla coda. In **Amministrazione → Servizio email → Stato del worker** controlla l'ultimo passaggio completato (anche a coda vuota), l'ultimo errore e da quanto aspetta il messaggio più vecchio. Il pannello segnala se non c'è stato un passaggio negli ultimi 3 minuti, se una campagna è ancora programmata dopo l'orario previsto o se un codice in attesa scade entro 2 minuti.
+
 I limiti iniziali per le campagne sono 20 tentativi al minuto e 4.000 in 24 ore; quelli complessivi del portale sono 30 e 10.000, rispettivamente. Sono limiti applicativi, non garanzie di recapito né quote del tenant: confrontali con i limiti effettivi di Exchange. Per la configurazione del certificato, le autorizzazioni ristrette alla singola casella e i dettagli della coda, consulta la [guida Microsoft 365](Installazione_Eventizer.md#configura-microsoft-365--exchange-online).
 
 | Area | Percorso |
@@ -259,7 +261,7 @@ La disattivazione di un account operativo o la modifica delle sue credenziali re
 | Il wizard non si apre | HTTPS riconosciuto da PHP, `EVENTIZER_INSTALLER_KEY` disponibile agli effettivi processi PHP, `storage/` scrivibile, riscrittura degli URL. Per Apache controlla `mod_rewrite`; per Nginx controlla `try_files` e FastCGI. |
 | Il wizard non si collega a PostgreSQL | Host, porta, rete e firewall, `pg_hba.conf`, nome e password del ruolo, TLS e CA. Il wizard mostra la fase e il codice `SQLSTATE`; consulta i log di PHP-FPM. |
 | Un utente con accesso solo tramite codice non riesce ad accedere | Deve essere attivo **Exchange Online**. Disattivare l'invio non assegna una password agli account esistenti. I profili creati con l'invio disattivato, invece, usano la password scelta e, al passaggio a Exchange, confermano la propria email. |
-| Le email rimangono in coda | Verifica modalità, validità del certificato, casella e autorizzazione Exchange, worker e quote. Controlla il report e la traccia Exchange prima di ripetere un invio dall'esito incerto. |
+| Le email rimangono in coda | Controlla **Servizio email → Stato del worker**. Se l'ultimo passaggio è assente o risale a più di 3 minuti prima, controlla cron e i suoi log. Se il worker è attivo, verifica modalità, certificato, casella, autorizzazione Exchange e quote. Prima di ripetere un invio dall'esito incerto, controlla il report e la traccia Exchange. |
 | L'agenda è vuota o non aggiornata | Usa l'ID o l'URL della vista **All data** corretta, verifica l'accesso HTTPS in uscita e ripeti l'importazione dall'amministrazione. |
 | La fotocamera non si avvia | Usa un URL HTTPS con certificato valido e verifica il permesso del browser. Usa lettore 2D o inserimento manuale come alternativa. |
 | Manca un export sponsor o un contatto | Verifica l'assegnazione, lo stato dello stand, il check-in e il consenso. Per gli export estesi controlla anche il termine dell'evento, il tipo di CSV abilitato e la scadenza della pubblicazione. |
