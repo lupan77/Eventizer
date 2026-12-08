@@ -123,7 +123,8 @@ function eventSuggestions(): never {
 }
 
 function homeBannerMarkup(): string {
- $saved=appearanceSettings()['home_banners']??[];
+ $settings=appearanceSettings();
+ $saved=$settings['home_banners']??[];
  $slides=[];
  for($slot=1;$slot<=HOME_BANNER_LIMIT;$slot++){
   $banner=$saved[$slot]??($slot===1?homeBannerDefaults():null);
@@ -131,9 +132,14 @@ function homeBannerMarkup(): string {
  }
  if(!$slides)$slides=[0=>homeBannerDefaults()];
  $multiple=count($slides)>1;
- $html=$multiple?'<section class=banner-carousel data-banner-carousel aria-label="Testata della home">'.
+ $html=$multiple?'<section class=banner-carousel data-banner-carousel="'.
+  h($settings['home_banner_interval']??HOME_BANNER_INTERVAL_DEFAULT).'" aria-label="Testata della home">'.
+  '<div class=banner-controls hidden>'.
+  '<button type=button class=banner-pause data-banner-pause aria-controls=home-banner-track aria-label="Pausa dello scorrimento automatico" aria-pressed=false>'.
+  '<span aria-hidden=true>&#x23F8;&#xFE0E;</span><span aria-hidden=true>&#x25B8;</span></button>'.
+  '<button type=button class=banner-prev data-banner-step="-1" aria-controls=home-banner-track aria-label="Variante precedente">&#x2039;</button>'.
+  '<button type=button class=banner-next data-banner-step="1" aria-controls=home-banner-track aria-label="Variante successiva">&#x203A;</button></div>'.
   '<div class=banner-track id=home-banner-track tabindex=0 aria-label="Varianti della testata">':'';
- $dots='';
  foreach($slides as $slot=>$banner){
   $first=$slot===array_key_first($slides);
   $titleTag=$first?'h1':'h2';
@@ -151,12 +157,8 @@ function homeBannerMarkup(): string {
    '<'.$titleTag.'>'.nl2br(h($banner['title']),false).'</'.$titleTag.'>'.
    ($banner['description']!==''?'<p class=banner-description>'.nl2br(h($banner['description']),false).'</p>':'').
    ($banner['button']!==''?a('catalog',$banner['button'],[],'button'):'').'</div></article>';
-  if($multiple)$dots.='<button type=button class=banner-dot data-banner-dot aria-label="'.h('Mostra: '.$banner['title']).'"'.
-   ($first?' aria-current=true':'').'></button>';
  }
- return $multiple?$html.'</div><div class=banner-controls hidden>'.
-  '<button type=button class=secondary data-banner-step="-1" aria-label="Variante precedente">‹</button>'.
-  $dots.'<button type=button class=secondary data-banner-step="1" aria-label="Variante successiva">›</button></div></section>':$html;
+ return $multiple?$html.'</div></section>':$html;
 }
 
 function publicCatalog(string $route): void {

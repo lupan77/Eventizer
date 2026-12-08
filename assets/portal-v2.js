@@ -19,34 +19,68 @@ const bannerCarousel=document.querySelector("[data-banner-carousel]");
 if(bannerCarousel){
     const track=bannerCarousel.querySelector(".banner-track");
     const controls=bannerCarousel.querySelector(".banner-controls");
-    const dots=[...controls.querySelectorAll("[data-banner-dot]")];
+    const pause=controls.querySelector("[data-banner-pause]");
     const slides=[...track.children];
     const reducedMotion=window.matchMedia("(prefers-reduced-motion:reduce)");
-    let frame;
-    const active=()=>Math.min(dots.length-1,Math.max(0,Math.round(track.scrollLeft/track.clientWidth)||0));
+    const delay=Number(bannerCarousel.dataset.bannerCarousel)*1000;
+    let frame,timer,paused=false;
+    let hovered=window.matchMedia("(hover:hover)").matches&&bannerCarousel.matches(":hover");
+    const active=()=>Math.min(slides.length-1,Math.max(0,Math.round(track.scrollLeft/track.clientWidth)||0));
     const go=index=>track.scrollTo({left:index*track.clientWidth,behavior:reducedMotion.matches?"instant":"smooth"});
-    const step=offset=>go((active()+offset+dots.length)%dots.length);
-
+    const step=offset=>go((active()+offset+slides.length)%slides.length);
+    function scheduleRotation(){
+        clearTimeout(timer);
+        if(paused||hovered||document.hidden||reducedMotion.matches||bannerCarousel.querySelector(":focus-visible"))return;
+        timer=setTimeout(()=>{
+            step(1);
+            scheduleRotation();
+        },delay);
+    }
     function updateCurrent(){
         const current=active();
-        dots.forEach((dot,index)=>{
-            if(index===current)dot.setAttribute("aria-current","true");
-            else dot.removeAttribute("aria-current");
-            slides[index].inert=index!==current&&!slides[index].contains(document.activeElement);
+        slides.forEach((slide,index)=>{
+            slide.inert=index!==current&&!slide.contains(document.activeElement);
         });
     }
     track.addEventListener("scroll",()=>{
         cancelAnimationFrame(frame);
         frame=requestAnimationFrame(updateCurrent);
+        scheduleRotation();
     },{passive:true});
-    dots.forEach((dot,index)=>dot.addEventListener("click",()=>go(index)));
     controls.querySelectorAll("[data-banner-step]").forEach(button=>button.addEventListener("click",()=>{
         step(Number(button.dataset.bannerStep));
+        scheduleRotation();
     }));
-    bannerCarousel.addEventListener("focusout",()=>requestAnimationFrame(updateCurrent));
+    pause.addEventListener("click",()=>{
+        paused=!paused;
+        pause.setAttribute("aria-pressed",String(paused));
+        scheduleRotation();
+    });
+    bannerCarousel.addEventListener("pointerenter",event=>{
+        if(event.pointerType!=="mouse")return;
+        hovered=true;
+        scheduleRotation();
+    });
+    bannerCarousel.addEventListener("pointerleave",event=>{
+        if(event.pointerType!=="mouse")return;
+        hovered=false;
+        scheduleRotation();
+    });
+    bannerCarousel.addEventListener("focusin",scheduleRotation);
+    bannerCarousel.addEventListener("focusout",()=>requestAnimationFrame(()=>{
+        updateCurrent();
+        scheduleRotation();
+    }));
+    document.addEventListener("visibilitychange",scheduleRotation);
+    function updateMotion(){
+        pause.hidden=reducedMotion.matches;
+        scheduleRotation();
+    }
+    reducedMotion.addEventListener("change",updateMotion);
     controls.hidden=false;
     bannerCarousel.classList.add("is-enhanced");
     updateCurrent();
+    updateMotion();
 }
 
 const navToggle=document.querySelector(".nav-toggle");
