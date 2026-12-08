@@ -119,10 +119,10 @@ function changeWaitlist(int $eventId,array $account,bool $join): void {
  });
 }
 
-function waitlistMayBook(array $event,array $account,?array $person): bool {
+function waitlistMayBook(array $event,?array $account,?array $person=null): bool {
  $id=(int)$event['id'];
  if(waitlistOpen($event)){
-  $myOffer=waitlistEntry($id,(int)$account['id']);
+  $myOffer=$account?waitlistEntry($id,(int)$account['id']):null;
   if($myOffer&&flag($myOffer['offered']))return true;
   $waiting=one('SELECT 1 FROM event_waitlist WHERE event_id=? AND NOT expired
    AND (offer_until IS NULL OR offer_until<=clock_timestamp()) LIMIT 1',[$id]);

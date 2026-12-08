@@ -224,11 +224,11 @@ if(search){
         controller?.abort();
         if(!requested.searchParams.get("q")?.trim()&&!requested.searchParams.get("categoria")&&!requested.searchParams.get("stato")){
             const results=document.querySelector("#desk-results");
-            results.querySelector(".section-head .pill")?.remove();
+            results.querySelector("[data-desk-result-count]")?.remove();
             results.replaceChildren(results.querySelector(".section-head"));
             requested.searchParams.delete("q");
             history.replaceState(null,"",requested);
-            status.textContent="";
+            status.textContent="Ricerca azzerata.";
             return;
         }
         const current=new AbortController();controller=current;
@@ -241,7 +241,7 @@ if(search){
             if(!fragment)throw Error();
             document.querySelector("#desk-results").replaceWith(fragment);
             history.replaceState(null,"",requested);
-            status.textContent="";
+            status.textContent=fragment.querySelector("[data-desk-result-count]")?.textContent ?? "";
         }catch{if(!current.signal.aborted)status.textContent="Aggiornamento non riuscito. Premi Cerca per riprovare.";}
     };
     search.elements.q.addEventListener("input",()=>{

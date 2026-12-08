@@ -76,14 +76,16 @@ function eventEditor(int $id,bool $saving): void {
    (publicEventVisible($event)?a('event','Apri pagina pubblica',$params):'').'</div>'.
    eventPublicationChecklist($event).'</div>';
   $overview=adminEventOverview($id)[0]??null;
-  if($overview)$body.='<section class="surface event-maintenance" data-event-panel=iscrizioni><h2>Iscrizioni e presenze</h2>'.
-   adminRosterLinks($overview).'<div class=row>'.a('admin-event-report','Report evento',['e'=>$id],'button secondary').
-   a('admin-event-waitlist','Gestisci lista d’attesa',['e'=>$id],'button secondary').
+  if($overview)$body.='<section class="surface event-maintenance" data-event-panel=iscrizioni><h2>Gestisci partecipanti</h2>'.
+   '<div class=row>'.a('admin-registrations','Elenco iscritti · '.(int)$overview['registrations'],$params,'button').
+   a('admin-event-waitlist','Gestisci lista d’attesa',$params,'button secondary').
+   a('admin-participants','Presenti · '.(int)$overview['arrivals'],$params,'button secondary').'</div>'.
+   '<details><summary>Report, esportazioni e comunicazioni</summary><div class=row>'.
+   a('admin-event-report','Report evento',['e'=>$id],'button secondary').
    a('admin-registrations-csv','Scarica CSV completo iscritti',['e'=>$id],'button secondary').
    ($globalAdmin&&!$archived&&!flag($event['test_only'])?a('admin-campaign','Scrivi agli iscritti',['e'=>$id],'button secondary'):'').
-   '</div></section>';
-  $body.='<div data-event-panel=iscrizioni>'.adminRegistrationLinks($event).'</div>'.
-   '<section class="surface event-maintenance" data-event-panel=agenda><h2>Programma</h2>'.
+   '</div></details></section>';
+  $body.='<section class="surface event-maintenance" data-event-panel=agenda><h2>Programma</h2>'.
    a('admin-agenda','Anteprima e sincronizzazione',$params,'button secondary').'</section>'.
    '<section class="surface event-maintenance" data-event-panel=desk><h2>Postazioni</h2><div class=row>'.
    (flag($event['desk_open'])&&!$archived&&!flag($event['test_only'])?a('desk','Apri Desk',$params,'button'):'').
@@ -120,7 +122,7 @@ function eventEditor(int $id,bool $saving): void {
   }
   $body.='<label>Immagine orizzontale<input type=file name=cover accept="image/jpeg,image/png,image/webp" aria-describedby=event-cover-help></label>'.
    '<p class=muted id=event-cover-help>Dimensioni consigliate: 1200 × 400 pixel (rapporto 3:1). JPG, PNG o WebP fino a 4 MB.</p></section>'.
-   '<div data-event-panel=iscrizioni>'.adminRegistrationFields($event).'</div><section class=surface data-event-panel=panoramica><h2>Luogo e date</h2><div class=split>'.
+   '<section class=surface data-event-panel=panoramica><h2>Luogo e date</h2><div class=split>'.
    in('Località per eventi in presenza','locality',$event['locality']??'','text',false,'maxlength=120 placeholder=Treviso').
    in('Nome della sede (facoltativo)','venue',$event['venue']??'','text',false,'maxlength=180').'</div>'.
    in('Indirizzo','address',$event['address']??'','text',false,'maxlength=220 autocomplete=street-address').
@@ -132,7 +134,7 @@ function eventEditor(int $id,bool $saving): void {
    '<section class=surface data-event-panel=agenda><h2>Agenda Sessionize</h2>'.
    in('ID o URL della vista JSON All data','sessionize',$event['sessionize_id']??'','text',false,'maxlength=120').
    ($id&&!empty($event['sessionize_id'])?'<p>'.a('admin-agenda','Apri anteprima e sincronizzazione',['e'=>$id]).'</p>':'').'</section>'.
-   '<section class=surface data-event-panel=iscrizioni><h2>Disponibilità delle iscrizioni</h2><div class=split>'.
+   '<section class=surface data-event-panel=iscrizioni><h2>Impostazioni iscrizione</h2><div class=split>'.
    in('Apertura iscrizioni, ora italiana','registrations_open',$date($event['registrations_open_at']??null),'datetime-local',false).
    in('Chiusura iscrizioni, ora italiana','registrations_close',$date($event['registrations_close_at']??null),'datetime-local',false).
    '</div><p class=muted>Con le date vuote, ci si può iscrivere dalla pubblicazione fino alla fine dell’evento.</p><div class=split>'.
@@ -140,6 +142,8 @@ function eventEditor(int $id,bool $saving): void {
    check('Abilita lista d’attesa alla capienza massima','waitlist_enabled',flag($event['waitlist_enabled']??false)).
    in('Ore per confermare un posto riservato','waitlist_offer_hours',(string)($event['waitlist_offer_hours']??24),'number',true,'min=1 max=168').
    '<p class=muted>Per le nuove offerte, la scadenza non supera la chiusura delle iscrizioni o l’inizio dell’evento.</p>'.
+   '<hr>'.adminRegistrationFields($event).'</section>'.
+   '<section class=surface data-event-panel=iscrizioni><h2>Promemoria e feedback</h2>'.
    in('Promemoria automatico, giorni prima dell’evento (facoltativo)','reminder_days',(string)($event['reminder_days']??''),'number',false,'min=1 max=30').
    '<p class=muted>Se non scrivi un messaggio, viene usato il testo standard. Data, sede, link utili e biglietto QR restano automatici.</p>'.
    emailEditor('reminder_body','Testo del promemoria automatico (facoltativo)',$event['reminder_body']??'').
@@ -152,8 +156,10 @@ function eventEditor(int $id,bool $saving): void {
    '</section><section class=surface data-event-panel=pubblicazione><h2>Visibilità</h2>'.
    check('Pubblica nel catalogo','published',flag($event['published']??false)).
    ($globalAdmin?check('Metti in evidenza nella home','featured',flag($event['featured']??false)):'').
-   '</section><input type=hidden name=event_operations value=1><div class=event-save>'.button('Salva evento').'</div></form>';
+   '</section><input type=hidden name=event_operations value=1><div class="event-save row">'.button('Salva evento').
+   '<strong class=muted role=status data-event-dirty></strong></div></form>';
  }
+ if($id&&$editable)$body.='<div data-event-panel=iscrizioni>'.adminRegistrationLinks($event).'</div>';
  if($id&&$globalAdmin){
   $body.='<section class="surface event-maintenance" data-event-panel=pubblicazione><h2>Gestione evento</h2>'.post('admin-archive',['e'=>$id]).
    '<input type=hidden name=archived value="'.($archived?'0':'1').'">'.button($archived?'Ripristina evento':'Archivia evento','secondary').'</form>'.
@@ -369,6 +375,12 @@ function eventAccountBooking(int $id,array $account): bool {
   [$id,$account['id'],(int)flag($account['email_unverified']),$account['identity_email']])!==null;
 }
 
+function eventArrivalForBooking(int $id,array $account): ?array {
+ return one('SELECT id FROM people WHERE event_id=? AND checked_in IS NOT NULL
+  AND (portal_account_id=? OR (NOT CAST(? AS boolean) AND portal_account_id IS NULL AND lower(btrim(email))=?)) LIMIT 1',
+  [$id,$account['id'],(int)flag($account['email_unverified']),$account['identity_email']]);
+}
+
 function eventBookingAction(array $event,?string $invite=null): string {
  $id=(int)$event['id'];
  $identity=activeParticipant();
@@ -377,8 +389,13 @@ function eventBookingAction(array $event,?string $invite=null): string {
  if(strtotime($event['end_at'])<=time())return '<span class=pill>Evento concluso</span>';
  if(eventRegistrationStatus($event)!=='open')return '<span class=pill>'.h(eventRegistrationMessage($event)).'</span>';
  if($invite!==null)return a('participant-enrol','Iscriviti',['e'=>$id,'invito'=>$invite],'button');
- $full=eventFilled($id)+(waitlistOpen($event)?waitlistHolds($id):0)>=(int)$event['capacity'];
- return a('participant-enrol',$full&&waitlistOpen($event)?'Lista d’attesa':'Iscriviti',['e'=>$id],'button');
+ $account=$identity?participantEventAccount($identity,false):null;
+ if(waitlistMayBook($event,$account,$account?eventArrivalForBooking($id,$account):null))
+  return a('participant-enrol','Iscriviti',['e'=>$id],'button');
+ if(!waitlistOpen($event))return '<span class=pill>Posti esauriti</span>';
+ $entry=$account?waitlistEntry($id,(int)$account['id']):null;
+ return a('participant-enrol',$entry&&!flag($entry['expired'])&&$entry['offer_until']===null?
+  'Gestisci lista d’attesa':'Entra in lista d’attesa',['e'=>$id],'button');
 }
 
 function bookEvent(int $id,array $account,array $details,bool $selfService,?string $invite=null): bool {
@@ -467,6 +484,12 @@ function eventEnrolment(int $id,?string $identity,bool $isPost): void {
  if($identity&&participantHasEventBooking($event,$identity))amvRedirect('participant-event',['e'=>$id]);
  if(eventRegistrationStatus($event)!=='open')error(409,eventRegistrationMessage($event).'.');
  if(!$account){
+  if($invite===null&&!waitlistOpen($event)&&!waitlistMayBook($event,null)){
+   page('Posti esauriti',heading('Posti esauriti',$event['title']).'<section class="surface setup">'.
+    '<p>I posti disponibili sono esauriti e la lista d’attesa non è attiva.</p>'.
+    a('event','Torna all’evento',['e'=>$id],'button secondary').'</section>');
+   return;
+  }
   if($isPost&&field('action')==='change-account'){
    clearParticipantSession();
    clearStaffSession();
@@ -498,11 +521,8 @@ function eventEnrolment(int $id,?string $identity,bool $isPost): void {
   }
   amvRedirect('participant-enrol',$params);
  }
- $person=$invite!==null?null:one('SELECT id FROM people WHERE event_id=? AND checked_in IS NOT NULL
-  AND (portal_account_id=? OR (NOT CAST(? AS boolean) AND portal_account_id IS NULL AND lower(btrim(email))=?)) LIMIT 1',
-  [$id,$account['id'],(int)flag($account['email_unverified']),$account['identity_email']]);
- $available=$invite!==null||waitlistMayBook($event,$account,$person);
- $title=$available?'Iscriviti':(waitlistOpen($event)?'Lista d’attesa':'Iscrizioni');
+ $available=$invite!==null||waitlistMayBook($event,$account,eventArrivalForBooking($id,$account));
+ $title=$available?'Conferma iscrizione':(waitlistOpen($event)?'Lista d’attesa':'Posti esauriti');
  page($title,heading($title,$event['title']).'<section class="surface setup">'.
   '<p>'.h(formatEventTime($event['start_at']).' · '.eventLocation($event)).'</p><p>'.h($account['email']).'</p>'.
   '<p>Categoria di iscrizione: <strong>'.h(EVENT_REGISTRATION_KINDS[$kind]).'</strong></p>'.
