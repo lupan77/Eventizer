@@ -153,8 +153,10 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
   $delivery=array_column(rows("SELECT t.person_id,m.state FROM ticket_resends t JOIN mail_outbox m ON m.id=t.outbox_id
    WHERE t.person_id IN ($marks)",$ids),'state','person_id');
  }
+ $globalAdmin=flag(me()['admin']);
  $body=heading($title,$event['title']).'<div class=toolbar>'.
-  a('admin','Torna agli eventi').a('admin-users','Utenti e ruoli').
+  a($globalAdmin?'admin':'admin-assigned-events','Torna agli eventi').
+  ($globalAdmin?a('admin-users','Utenti e ruoli'):'').
   a($other,$present?'Vedi iscritti':'Vedi presenti',$params).
   a($csvRoute,'Esporta CSV',$params,'button').'</div>'.
   '<section class=surface><div class=section-head><h2>'.h($title).' <span class=pill>'.h($total).'</span></h2></div>'.
