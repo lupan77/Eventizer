@@ -72,7 +72,7 @@ try{
  if(portalSchemaVersion()!==PORTAL_SCHEMA_VERSION)error(503,'Aggiornamento del portale in corso. Riprova più tardi.');
  $portalSchemaReady=true;
  bindRoute($routeParams);
- if(!isPublicProduction()||!in_array($route,['home','catalog','event','cover','social-image','site-logo','robots','sitemap'],true))
+ if(!isPublicProduction()||!in_array($route,['home','catalog','event','cover','social-image','home-social-image','site-logo','robots','sitemap'],true))
   header('X-Robots-Tag: noindex, nofollow');
  if($route==='logout' && $isPost){
   $where=$_GET['area']??'';

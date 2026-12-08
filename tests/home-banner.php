@@ -18,6 +18,9 @@ try{
  require __DIR__.'/../app/install.php';
  require __DIR__.'/../app/appearance.php';
  require __DIR__.'/../app/public.php';
+ require __DIR__.'/../app/seo.php';
+ require __DIR__.'/../app/covers.php';
+ require __DIR__.'/../app/event-engagement.php';
 
  $initial=['title'=>'Eventizer test','home_banners'=>[2=>homeBannerDefaults()]];
  setupWrite($initial,APPEARANCE_SETTINGS);
@@ -42,8 +45,43 @@ try{
  checkBanner(appearanceSettings()['home_banner_show_controls']===false&&!str_contains($html,'class=banner-controls')&&
   str_contains($html,'data-banner-carousel="7"')&&substr_count($html,'class=catalog-banner')===2,
   'Unchecking the option must remove the controls without removing the variants or rotation interval.');
+
+ $_SERVER['HTTP_HOST']='eventizer.it';
+ http_response_code(200);
+ $event=['id'=>1,'slug'=>'test-event','title'=>'Test event','seo_title'=>'','seo_description'=>'','description'=>'Test',
+  'start_at'=>'2025-01-01T09:00:00Z','end_at'=>'2025-01-01T17:00:00Z','public_tags'=>'','address'=>'','locality'=>'',
+  'venue'=>'','online_url'=>'','test_only'=>false,'cover_present'=>false];
+ routeEvent($event);
+ $social=['hash'=>str_repeat('a',64),'alt'=>'Event image'];
+ $default=PRODUCT_URL.'/assets/global-azure.jpg';
+ checkBanner(catalogSeo('home')['image']===$default,'Without a custom image, the home must use the default.');
+ $catalog=catalogSeo('catalog');
+ $withSocial=eventSeo($event,$social);
+ $withCover=eventSeo(['cover_present'=>true]+$event);
+ $withoutImages=eventSeo($event);
+
+ $path=__DIR__.'/../assets/global-azure';
+ storePortalImageFile(HOME_SOCIAL_IMAGE,portalImageContents($path.'.jpg'));
+ $homeMeta=catalogSeo('home');
+ $newImage=$homeMeta['image'];
+ $tags=seoHead('Eventi',$homeMeta);
+ checkBanner(str_starts_with($newImage,PRODUCT_URL.'/immagine-social?v=')&&
+  str_contains($tags,'property="og:image" content="'.h($newImage).'"')&&
+  str_contains($tags,'name="twitter:image" content="'.h($newImage).'"'),
+  'Both social tags must use the absolute, versioned home image URL.');
+ $_SERVER['REQUEST_URI']=substr($newImage,strlen(PRODUCT_URL));
+ checkBanner(requestRoute()===['home-social-image',[]]&&routeArea('home-social-image')==='public',
+  'The home image URL must resolve to its own public route.');
+ checkBanner(catalogSeo('catalog')===$catalog&&eventSeo($event,$social)===$withSocial&&
+  eventSeo(['cover_present'=>true]+$event)===$withCover&&eventSeo($event)===$withoutImages&&homeBannerMarkup()===$html,
+  'The home image must not change the catalog, event sharing metadata, or the banner.');
+
+ storePortalImageFile(HOME_SOCIAL_IMAGE,portalImageContents($path.'-mobile.jpg'));
+ checkBanner(catalogSeo('home')['image']!==$newImage,'Replacing the image must change its URL.');
+ unlink(HOME_SOCIAL_IMAGE);
+ checkBanner(catalogSeo('home')['image']===$default,'Removing the image must restore the default.');
 }finally{
- foreach([$root.'/storage/appearance.php',$root.'/app/base.php'] as $path)
+ foreach([$root.'/storage/appearance.php',$root.'/storage/home-social.image',$root.'/app/base.php'] as $path)
   if(is_file($path))unlink($path);
  foreach([$root.'/storage',$root.'/app',$root] as $path)
   if(is_dir($path))rmdir($path);
