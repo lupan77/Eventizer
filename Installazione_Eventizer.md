@@ -112,7 +112,7 @@ Puoi partire anche da **Amministrazione → Gestisci evento → Sponsor → Uten
 
 Su un’istanza di collaudo separata, usa **Disattivata** e indirizzi fittizi. I nuovi utenti scelgono una password e si registrano direttamente. Gli indirizzi già in uso non possono essere reclamati senza verifica: gli utenti con password continuano a usarla, quelli che accedono solo con un codice richiedono **Exchange Online**. Con Exchange attivo, un account creato senza verifica deve confermare l’indirizzo dopo aver inserito la propria password.
 
-Il recupero via email per partecipanti e operatori usa **Exchange Online** e il worker della coda email. Il codice di sei cifre scade dopo cinque minuti. In **Amministrazione → Utenti e ruoli → Gestisci**, un amministratore globale può reimpostare la password di un partecipante nel riquadro **Password del partecipante**, oppure impostare una **Nuova password operativa**, anche per un altro amministratore globale. La sostituzione della password invalida le sessioni precedenti della credenziale modificata.
+Il recupero via email per partecipanti, operatori e amministratori della piattaforma usa **Exchange Online** e il worker della coda email. Il codice di sei cifre scade dopo cinque minuti. In **Amministrazione → Utenti e ruoli → Gestisci**, un amministratore globale può reimpostare la password di un partecipante nel riquadro **Password del partecipante**, oppure impostare una **Nuova password operativa**, anche per un altro amministratore globale. La sostituzione della password invalida le sessioni precedenti della credenziale modificata.
 
 ### Recupero di emergenza dell'amministratore
 

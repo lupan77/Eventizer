@@ -78,10 +78,20 @@ try{
  checkReset(activeParticipant()===null,'The session opened before the password change must be invalid.');
  session_write_close();
 
- $excluded=createPasswordResetChallenge($settings,$admin);
- checkReset($excluded['account']===null&&!isset($excluded['outbox_id'])&&
-  !one("SELECT 1 FROM mail_outbox WHERE kind='code' AND recipient=?",[$admin]),
-  'The global admin must not receive a reset code, even with a participant account on the same address.');
+ $adminReset=createPasswordResetChallenge($settings,$admin);
+ checkReset(isset($adminReset['outbox_id']),'A global admin must be able to request a reset code.');
+ $adminCode='';
+ $result=processOneMail($settings,$adminReset['outbox_id'],transport:static function(string $to,string $subject,string $body)use($admin,&$adminCode){
+  if($to===$admin&&preg_match('/\b([0-9]{6})\b/',$body,$match))$adminCode=$match[1];
+ });
+ $_POST=['code'=>$adminCode,'password'=>'NewAdminPassword2!'];
+ checkReset(($result['state']??null)==='accepted'&&verifyEmailCode($adminReset),'The global admin must receive a valid reset code.');
+ checkReset(updatePasswordFromCode($adminReset,makePassword('password')),'The valid code must reset the global admin password.');
+ $adminMatches=staffPasswordMatches($admin,$_POST['password']);
+ checkReset(count($adminMatches)===1&&flag($adminMatches[0]['admin'])&&staffPasswordMatches($admin,$oldPassword)===[],
+  'Only the new password must work for the global admin, without changing the role.');
+ checkReset(!updatePasswordFromCode($adminReset,$oldHash)&&password_verify($oldPassword,portalAccount($admin,false)['password_hash']),
+  'Admin reset must be single-use and leave the separate participant password unchanged.');
 
  $pending='pending-admin@example.test';
  query("INSERT INTO users(name,email,admin) VALUES('Pending admin',?,true)",[$pending]);

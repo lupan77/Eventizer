@@ -17,10 +17,10 @@ function startOperatingPasswordSetup(string $address): never {
 }
 
 function resettablePassword(string $address,bool $setup=false): ?array {
- $operators=rows('SELECT id,version,admin,password_hash IS NULL AS pending FROM users
+ $operators=rows('SELECT id,version,password_hash IS NULL AS pending FROM users
   WHERE identity_email=? AND active AND NOT test_only LIMIT 2',[$address]);
  if($operators){
-  if(count($operators)!==1||flag($operators[0]['pending'])!==$setup||(!$setup&&flag($operators[0]['admin'])))return null;
+  if(count($operators)!==1||flag($operators[0]['pending'])!==$setup)return null;
   return ['type'=>'operator','id'=>(int)$operators[0]['id'],'version'=>(int)$operators[0]['version']];
  }
  if($setup)return null;
@@ -62,7 +62,7 @@ function requestPasswordReset(bool $isPost,bool $setup=false): void {
  }
  page($title,heading($title).'<section class="surface setup"><p>'.
   ($setup?'Verifica il tuo indirizzo email per scegliere la prima password operativa.':
-   'Inserisci l’indirizzo che usi per accedere. Il recupero via email non è disponibile per gli amministratori della piattaforma.').'</p>'.
+   'Inserisci l’indirizzo che usi per accedere.').'</p>'.
   post($route).in('Email','email',$setup?($_SESSION['participant_prefill'][$route]??''):'','email',true,'autocomplete=username').
   button('Invia codice').'</form><p>'.a($login,'Torna all’accesso').'</p></section>');
 }
@@ -78,7 +78,7 @@ function updatePasswordFromCode(array $challenge,string $hash): bool {
   if($account['type']==='operator')
    $updated=query('UPDATE users SET password_hash=?,version=version+1
     WHERE id=? AND version=? AND identity_email=? AND active AND NOT test_only AND '.
-    ($setup?'password_hash IS NULL':'password_hash IS NOT NULL AND NOT admin'),
+    ($setup?'password_hash IS NULL':'password_hash IS NOT NULL'),
     [$hash,$account['id'],$account['version'],$address]);
   else
    $updated=query('UPDATE portal_accounts SET password_hash=?,password_version=password_version+1
