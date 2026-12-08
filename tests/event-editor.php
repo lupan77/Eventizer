@@ -49,6 +49,49 @@ checkEditor(eventContactButton('')==='','Events without a contact address must n
 checkEditor(str_contains(eventContactButton('info+evento?@example.org'),'href="mailto:info%2Bevento%3F@example.org">Contattaci</a>'),
  'The contact button must encode reserved characters in the recipient.');
 
+$registrationFields=[
+ 'field_1'=>['label'=>'Domanda comune','enabled'=>true],
+ 'field_2'=>['label'=>'Domanda Sponsor e Speaker','enabled'=>true,'kinds'=>['sponsor','speaker']],
+ 'field_3'=>['label'=>'Domanda Partecipante','enabled'=>true,'kinds'=>['participant']],
+ 'field_4'=>['label'=>'Domanda disattivata','enabled'=>false,'kinds'=>['staff']],
+ 'field_7'=>['label'=>'Domanda storica','enabled'=>true],
+];
+$registrationEvent=static fn(array $fields): array=>['registration_fields'=>json_encode($fields,JSON_THROW_ON_ERROR)];
+$event=$registrationEvent($registrationFields);
+$versionFromForm=static function(string $kind,array $expected)use($event): string {
+ $form=eventRegistrationExtraFields($event,$kind);
+ preg_match_all('/name="registration_(field_[0-9]+)"/',$form,$names);
+ checkEditor($names[1]===$expected,'The confirmation form must show only active questions for '.$kind.'.');
+ preg_match('/name=registration_fields_version value="([a-f0-9]{64})"/',$form,$version);
+ checkEditor(isset($version[1]),'The confirmation form must include its question version.');
+ return $version[1];
+};
+$versionFromForm('participant',['field_1','field_3']);
+$version=$versionFromForm('sponsor',['field_1','field_2']);
+$versionFromForm('speaker',['field_1','field_2']);
+$versionFromForm('staff',['field_1']);
+$_POST=['registration_fields_version'=>$version,'registration_field_2'=>'Risposta','registration_field_3'=>['ignored']];
+$answers=json_decode(submittedEventAnswers($event,'sponsor'),true,8,JSON_THROW_ON_ERROR);
+checkEditor(array_filter($answers,static fn($answer)=>$answer!==null)===['field_2'=>'Risposta'],
+ 'Submission must save only answers visible to the resolved category.');
+$registrationFields['field_2']['kinds']=['speaker'];
+foreach([[$event,'speaker'],[$registrationEvent($registrationFields),'sponsor']] as [$current,$kind]){
+ try{
+  submittedEventAnswers($current,$kind);
+  throw new RuntimeException('A form from another category or before a visibility change was accepted.');
+ }catch(DomainException $error){
+  checkEditor(str_contains($error->getMessage(),'sono cambiate'),'A stale form must ask the user to reopen it.');
+ }
+}
+$_POST=['registration_label_1'=>'Solo su invito','registration_enabled_1'=>'1','registration_kind_1_unknown'=>'1'];
+try{
+ saveRegistrationFields(42,[]);
+ throw new RuntimeException('An enabled question without a supported category was accepted.');
+}catch(EventEditorFieldError $error){
+ checkEditor($error->field==='registration_label_1'&&str_contains($error->getMessage(),'almeno una categoria'),
+  'An enabled question must have at least one supported category.');
+}
+
 $submitted='<p><strong>Modifica</strong><img src=x onerror=alert(1)><script>alert(2)</script></p>';
 $draft=['description'=>$submitted,'description_format'=>'html'];
 $description=eventRichEditor(['description'=>'Salvata'],$draft,null);
@@ -62,7 +105,8 @@ foreach([$description,$reminder] as $editor){
 $area='admin';
 $_SESSION=['csrf'=>'existing-token','uid'=>7,'version'=>1];
 $_POST=$draft+['title'=>'Bozza <da recuperare>','editor_tab'=>'iscrizioni','reminder_body'=>$submitted,
- 'published'=>'1','remove_cover'=>'1','registration_label_1'=>'Di cosa ti occupi?','contact_email'=>'info@example.org'];
+ 'published'=>'1','remove_cover'=>'1','registration_label_1'=>'Di cosa ti occupi?','registration_kind_1_sponsor'=>'1',
+ 'contact_email'=>'info@example.org'];
 $_FILES=['social_image'=>['error'=>UPLOAD_ERR_OK]];
 $db=new class extends PDO {
  public function __construct(){}
@@ -78,6 +122,8 @@ checkEditor(str_contains($html,h(url('admin-event',['e'=>42])))&&str_contains($h
  'Retry must target the same event and keep the session CSRF token.');
 checkEditor(str_contains($html,'value="Bozza &lt;da recuperare&gt;"')&&str_contains($html,'value="Di cosa ti occupi?"')&&
  str_contains($html,'name=editor_tab value="iscrizioni"'),'Recovery must render the submitted fields and tab.');
+checkEditor(str_contains($html,'name="registration_kind_1_sponsor" value=1 checked')&&
+ !str_contains($html,'name="registration_kind_1_participant" value=1 checked'),'Recovery must retain the chosen question categories.');
 checkEditor(str_contains($html,'type="email" name="contact_email" value="info@example.org"'),
  'Recovery must retain the submitted contact address.');
 checkEditor(str_contains($html,'name="published" value=1 checked')&&str_contains($html,'name="remove_cover" value=1 checked'),

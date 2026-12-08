@@ -9,8 +9,8 @@ function registrationFields(array $event): array {
  return json_decode($event['registration_fields']??'{}',true,8,JSON_THROW_ON_ERROR);
 }
 
-function eventRegistrationFieldVersion(array $fields): string {
- return hash('sha256',json_encode($fields,JSON_THROW_ON_ERROR));
+function eventRegistrationFieldVersion(string $kind,array $fields): string {
+ return hash('sha256',json_encode([$kind,$fields],JSON_THROW_ON_ERROR));
 }
 
 function configurableRegistrationFields(array $event): array {
@@ -18,15 +18,27 @@ function configurableRegistrationFields(array $event): array {
  return array_intersect_key(registrationFields($event),array_flip($keys));
 }
 
+function visibleRegistrationFields(array $event,string $kind): array {
+ $fields=array_filter(configurableRegistrationFields($event),static fn($field)=>
+  $field['enabled']&&in_array($kind,$field['kinds']??array_keys(EVENT_REGISTRATION_KINDS),true));
+ return array_map(static fn($field)=>$field['label'],$fields);
+}
+
 function adminRegistrationFields(array $event,callable $input,callable $toggle): string {
  $fields=configurableRegistrationFields($event);
- $body='<h3>Campi di iscrizione</h3><p>Attiva i campi da mostrare anche nei moduli su invito. Le risposte sono facoltative e valgono solo per questo evento.</p>'.
+ $body='<h3 id=campi-iscrizione>Campi di iscrizione</h3><p>Per ogni domanda, scegli in quali moduli di iscrizione mostrarla. '.
+  'Seleziona tutte le categorie per una domanda comune. Le risposte sono facoltative e valgono solo per questo evento.</p>'.
   '<input type=hidden name=registration_fields_editor value=1>'.
   '<p class=muted>Puoi definire fino a sei domande di testo. Una domanda con risposte salvate può essere disattivata, ma non rinominata.</p><div class=split>';
  for($i=1;$i<=EVENT_CUSTOM_FIELD_COUNT;$i++){
-  $key='field_'.$i;
-  $body.='<div>'.$input('Testo domanda '.$i,'registration_label_'.$i,$fields[$key]['label']??'','text',false,'maxlength=120').
-   $toggle('Mostra domanda '.$i,'registration_enabled_'.$i,$fields[$key]['enabled']??false).'</div>';
+  $field=$fields['field_'.$i]??[];
+  $kinds=$field['kinds']??array_keys(EVENT_REGISTRATION_KINDS);
+  $body.='<div>'.$input('Testo domanda '.$i,'registration_label_'.$i,$field['label']??'','text',false,'maxlength=120').
+   $toggle('Mostra domanda '.$i,'registration_enabled_'.$i,$field['enabled']??false).
+   '<fieldset><legend>Categorie per la domanda '.$i.'</legend><div class=split>';
+  foreach(EVENT_REGISTRATION_KINDS as $kind=>$label)
+   $body.=$toggle($label,'registration_kind_'.$i.'_'.$kind,in_array($kind,$kinds,true));
+  $body.='</div></fieldset></div>';
  }
  return $body.'</div>';
 }
@@ -41,11 +53,14 @@ function saveRegistrationFields(int $eventId,array $previous): void {
   $name='registration_label_'.$i;
   $label=eventEditorField($name,120);
   $enabled=isset($_POST['registration_enabled_'.$i]);
+  $kinds=array_values(array_filter(array_keys(EVENT_REGISTRATION_KINDS),
+   static fn($kind)=>isset($_POST['registration_kind_'.$i.'_'.$kind])));
   if($label===''&&$enabled)throw new EventEditorFieldError($name,'Scrivi il testo della domanda '.$i.' prima di attivarla.');
+  if($enabled&&!$kinds)throw new EventEditorFieldError($name,'Seleziona almeno una categoria per la domanda '.$i.'.');
   if(isset($old[$key])&&$old[$key]['label']!==$label&&
    one('SELECT 1 FROM people WHERE event_id=? AND jsonb_exists(registration_answers,?) LIMIT 1',[$eventId,$key]))
    throw new EventEditorFieldError($name,'La domanda '.$i.' ha già ricevuto risposte. Disattivala e usa un altro campo.');
-  if($label!=='')$fields[$key]=['label'=>$label,'enabled'=>$enabled];
+  if($label!=='')$fields[$key]=['label'=>$label,'enabled'=>$enabled,'kinds'=>$kinds];
  }
  query('UPDATE events SET registration_fields=CAST(? AS jsonb) WHERE id=?',[json_encode((object)$fields,JSON_THROW_ON_ERROR),$eventId]);
 }
@@ -113,27 +128,25 @@ function eventRegistrationText(string $key,int $limit): string {
  return $text;
 }
 
-function submittedEventAnswers(array $event): array {
- $fields=configurableRegistrationFields($event);
- if(!hash_equals(eventRegistrationFieldVersion($fields),field('registration_fields_version',64)))
+function submittedEventAnswers(array $event,string $kind): string {
+ $fields=visibleRegistrationFields($event,$kind);
+ if(!hash_equals(eventRegistrationFieldVersion($kind,$fields),field('registration_fields_version',64)))
   throw new DomainException('Le domande di iscrizione sono cambiate. Riapri il modulo prima di confermare.');
  $answers=[];
  for($i=1;$i<=EVENT_CUSTOM_FIELD_COUNT;$i++){
   $key='field_'.$i;
-  $answer=($fields[$key]['enabled']??false)?eventRegistrationText('registration_'.$key,1000):'';
+  $answer=isset($fields[$key])?eventRegistrationText('registration_'.$key,1000):'';
   $answers[$key]=$answer===''?null:$answer;
  }
- return ['version'=>eventRegistrationFieldVersion($fields),'values'=>json_encode($answers,JSON_THROW_ON_ERROR)];
+ return json_encode($answers,JSON_THROW_ON_ERROR);
 }
 
-function eventRegistrationExtraFields(array $event): string {
- $fields=configurableRegistrationFields($event);
+function eventRegistrationExtraFields(array $event,string $kind): string {
+ $fields=visibleRegistrationFields($event,$kind);
  $html='';
- foreach($fields as $key=>$value){
-  if(is_array($value)&&$value['enabled'])
-   $html.='<label>'.h($value['label']).' (facoltativa)<textarea name="registration_'.h($key).'" rows=2 maxlength=1000></textarea></label>';
- }
- return '<input type=hidden name=registration_fields_version value="'.eventRegistrationFieldVersion($fields).'">'.($html===''?'':$html.
+ foreach($fields as $key=>$label)
+  $html.='<label>'.h($label).' (facoltativa)<textarea name="registration_'.h($key).'" rows=2 maxlength=1000></textarea></label>';
+ return '<input type=hidden name=registration_fields_version value="'.eventRegistrationFieldVersion($kind,$fields).'">'.($html===''?'':$html.
   '<p class=muted>Gli amministratori possono consultare ed esportare le richieste. Le informazioni necessarie per il pasto possono essere comunicate al servizio di ristorazione. Indica solo ciò che serve all’organizzazione, senza aggiungere dettagli medici non necessari.</p>');
 }
 
@@ -144,6 +157,7 @@ function adminRegistrationLinks(array $event): string {
  $body='<section class="surface event-maintenance"><h2>Link di iscrizione</h2>'.
   '<p>Il link Partecipante è pubblico. Invia gli altri link solo agli invitati: chi riceve un link riservato può iscriversi anche a capienza raggiunta, ma non ottiene permessi operativi. Rigenerando un link, quello precedente smette di funzionare.</p>'.
   '<p class=muted>I link funzionano quando l’evento è pubblicato e le iscrizioni sono aperte.</p>'.
+  '<p>In <a href="#campi-iscrizione">Campi di iscrizione</a> puoi scegliere quali domande mostrare per ogni categoria.</p>'.
   in('Partecipante','public_registration_link',eventAbsoluteUrl('event',['e'=>$id]),'url',false,'readonly').'<div class=split>';
  foreach(EVENT_REGISTRATION_KINDS as $kind=>$label){
   if($kind==='participant')continue;
