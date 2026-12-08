@@ -508,12 +508,8 @@ function eventBookingAction(array $event,?string $invite=null): string {
   'Gestisci lista d’attesa':'Entra in lista d’attesa',['e'=>$id],'button');
 }
 
-function eventSponsorSharingField(): string {
- return check('Condividi nome, cognome, azienda, ruolo ed email con gli sponsor dell’evento dopo il check-in. Puoi disattivare la condivisione in Profilo → Dati Sponsor.','sponsor_sharing',true);
-}
-
-function bookEvent(int $id,array $account,array $details,bool $selfService,bool $shareWithSponsors,?string $invite=null): bool {
- return atomic(function()use($id,$account,$details,$selfService,$shareWithSponsors,$invite){
+function bookEvent(int $id,array $account,array $details,bool $selfService,?string $invite=null): bool {
+ return atomic(function()use($id,$account,$details,$selfService,$invite){
   $event=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$id]);
   if(!$event||flag($event['archived'])||flag($event['test_only'])!==flag($account['test_only']))
    throw new DomainException('Scegli un evento compatibile con il tipo di account.');
@@ -559,9 +555,9 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,bool 
   }else{
    if($first===''||$last==='')throw new DomainException('Per l’iscrizione servono nome e cognome.');
    query('INSERT INTO people(event_id,first_name,last_name,email,company,job,badge,portal_account_id,registered,sharing)
-    VALUES(?,?,?,?,?,?,?,?,true,?) ON CONFLICT(event_id,portal_account_id) DO UPDATE SET eligible=true,registered=true,
+    VALUES(?,?,?,?,?,?,?,?,true,true) ON CONFLICT(event_id,portal_account_id) DO UPDATE SET eligible=true,registered=true,
       first_name=excluded.first_name,last_name=excluded.last_name,company=excluded.company,job=excluded.job',
-    [$id,$first,$last,$account['email'],$company,$job,bin2hex(random_bytes(16)),$account['id'],(int)$shareWithSponsors]);
+    [$id,$first,$last,$account['email'],$company,$job,bin2hex(random_bytes(16)),$account['id']]);
   }
   if($selfService){
    if($answers!==null)query('UPDATE people SET registration_kind=?,
@@ -628,7 +624,7 @@ function eventEnrolment(int $id,?string $identity,bool $isPost): void {
    changeWaitlist($id,$account,$action==='join-waitlist');
    amvRedirect('participant-enrol',$params);
   }
-  if(bookEvent($id,$account,$needsProfile?participantDetailInput():$account,true,field('sponsor_sharing',1)==='1',$invite)){
+  if(bookEvent($id,$account,$needsProfile?participantDetailInput():$account,true,$invite)){
    flash('Iscrizione confermata.');
    amvRedirect('participant-event',['e'=>$id]);
   }
@@ -640,7 +636,7 @@ function eventEnrolment(int $id,?string $identity,bool $isPost): void {
   '<p>'.h(formatEventTime($event['start_at']).' · '.eventLocation($event)).'</p><p>'.h($account['email']).'</p>'.
   '<p>Categoria di iscrizione: <strong>'.h(EVENT_REGISTRATION_KINDS[$kind]).'</strong></p>'.
   ($invite===null?waitlistPageSection($event,$account,$available):'').
-  ($available?post('participant-enrol',$params).($needsProfile?participantDetailFields($account):'').eventRegistrationExtraFields($event).eventSponsorSharingField().
+  ($available?post('participant-enrol',$params).($needsProfile?participantDetailFields($account):'').eventRegistrationExtraFields($event).
    button('Conferma iscrizione').'</form>':'').
   '<p>'.a('event','Torna all’evento',['e'=>$id]).'</p></section>');
 }
