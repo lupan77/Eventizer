@@ -66,7 +66,14 @@ function eventEditorValidate(string $name,callable $validate): mixed {
 }
 
 function eventEditorField(string $name,int $limit=500): string {
- return eventEditorValidate($name,fn()=>field($name,$limit));
+ $value=$_POST[$name]??'';
+ if(!is_string($value)||!mb_check_encoding($value,'UTF-8')||str_contains($value,"\0"))
+  throw new EventEditorFieldError($name,'Inserisci un testo valido per questo campo.');
+ // Native maxlength counts UTF-16 units and textarea line endings as one unit.
+ $value=str_replace(["\r\n","\r"],"\n",$value);
+ if(strlen(mb_convert_encoding($value,'UTF-16LE','UTF-8'))>2*$limit)
+  throw new EventEditorFieldError($name,'Riduci questo campo a un massimo di '.$limit.' caratteri.');
+ return trim($value);
 }
 
 function eventDraftValue(?array $draft,string $name,string $default=''): string {
@@ -96,11 +103,6 @@ function eventEditor(int $id,bool $saving): void {
   if(!$editable)throw new DomainException('Questo evento non è modificabile.');
   try{saveEventEditor($id);}
   catch(DomainException $ex){$failure=$ex;http_response_code(422);}
-  catch(PDOException $ex){
-   error_log('AMV SQLSTATE '.$ex->getCode());
-   $failure=new DomainException('Salvataggio non confermato. Verifica lo stato dell’evento prima di riprovare.');
-   http_response_code(503);
-  }
   $draft=$_POST;
  }
  $GLOBALS['event_assets']=true;
@@ -136,7 +138,36 @@ function eventEditor(int $id,bool $saving): void {
    '</div></section>';
   if(!$editable)$body.='<p class=muted>Le impostazioni di questo evento non sono modificabili.</p>';
  }
- if($editable){
+ if($editable)$body.=eventEditorForm($id,$event,$globalAdmin,$tab,$draft,$failure,$id?eventSocialImage($id):null);
+ if($id&&$editable)$body.='<div data-event-panel=iscrizioni>'.adminRegistrationLinks($event).'</div>';
+ if($id&&$globalAdmin){
+  $body.='<section class="surface event-maintenance" data-event-panel=pubblicazione><h2>Gestione evento</h2>'.post('admin-archive',['e'=>$id]).
+   '<input type=hidden name=archived value="'.($archived?'0':'1').'">'.button($archived?'Ripristina evento':'Archivia evento','secondary').'</form>'.
+   post('admin-duplicate',['e'=>$id]).button('Duplica come bozza','secondary').'</form>';
+  if($archived)$body.=post('admin-delete',['e'=>$id]).
+   '<p>L’eliminazione di iscritti, presenze, badge e contatti è definitiva.</p>'.
+   in('Digita il nome univoco dell’evento: '.$event['slug'],'confirm_slug','','text',true,'maxlength=90 autocomplete=off').
+   button('Elimina definitivamente','danger').'</form>';
+  $body.='</section>';
+ }
+ if($id)$body.='</div>';
+ page('Evento',$body);
+}
+
+function eventEditorRecovery(int $id): void {
+ http_response_code(503);
+ header('X-Robots-Tag: noindex, nofollow');
+ $title='Recupero modifiche evento';
+ $failure=new DomainException('Un errore del database ha impedito di confermare il salvataggio. Le modifiche inviate sono in questo modulo. Prima di riprovare, verifica lo stato dell’evento in un’altra scheda quando il portale è disponibile.');
+ $GLOBALS['event_assets']=true;
+ $body=eventEditorForm($id,[],isset($_POST['featured']),adminEventTab($_POST['editor_tab']??null),$_POST,$failure,null,true);
+ echo '<!doctype html><html lang=it><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>'.
+  h($title).'</title>'.portalStylesheet().portalEditorAssets().'</head><body class=area-admin><main class=wrap>'.
+  heading($title).$body.'</main></body></html>';
+}
+
+function eventEditorForm(int $id,array $event,bool $globalAdmin,string $tab,?array $draft,?DomainException $failure,
+ ?array $social,bool $offline=false): string {
   $date=fn($v)=>$v?(new DateTimeImmutable($v))->setTimezone(new DateTimeZone('Europe/Rome'))->format('Y-m-d\TH:i'):'';
   $value=fn(string $name,string $default='')=>eventDraftValue($draft,$name,$default);
   $input=function(string $label,string $name,string $default='',string $type='text',bool $required=true,string $attrs='')use($value,$failure){
@@ -145,13 +176,13 @@ function eventEditor(int $id,bool $saving): void {
    return $error===''?$control:'<div>'.$control.$error.'</div>';
   };
   $toggle=fn(string $label,string $name,bool $on=false)=>check($label,$name,$draft===null?$on:isset($draft[$name]));
-  $body.='<form class="event-editor" method=post enctype="multipart/form-data"'.($failure?' data-event-recovered':'').
+  $body='<form class="event-editor" method=post enctype="multipart/form-data"'.($failure?' data-event-recovered':'').
    ' action="'.h(url('admin-event',$id?['e'=>$id]:[])).'">'.csrf();
   if($failure){
    $message=h($failure->getMessage());
    if($failure instanceof EventEditorFieldError)
     $message='<a href="#event-field-'.h($failure->field).'" data-event-error-link>'.$message.'</a>';
-   $body.='<div class=alert role=alert><strong>Evento non salvato.</strong> '.$message;
+   $body.='<div class=alert role=alert>'.($offline?'':'<strong>Evento non salvato.</strong> ').$message;
    foreach(['cover','social_image'] as $file){
     if(($_FILES[$file]['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE){
      $body.=' Seleziona di nuovo le immagini che avevi scelto.';break;
@@ -170,19 +201,18 @@ function eventEditor(int $id,bool $saving): void {
    '</div><label>Tag dell’evento, uno per riga<textarea name=public_tags rows=3 maxlength=1800'.eventEditorErrorAttrs($failure,'public_tags').'>'.
    h($value('public_tags',$event['public_tags']??'')).'</textarea></label>'.eventEditorError($failure,'public_tags').
    '<div class=event-social-editor><h3>Immagine social e in evidenza</h3>';
-  $social=$id?eventSocialImage($id):null;
-  if($social)$body.='<img class="event-cover-preview event-social-preview" src="'.h(url('admin-social-preview',['e'=>$id])).'" alt="Anteprima social e in evidenza">'.
-   $toggle('Rimuovi l’immagine social e in evidenza','remove_social_image');
+  if($social)$body.='<img class="event-cover-preview event-social-preview" src="'.h(url('admin-social-preview',['e'=>$id])).'" alt="Anteprima social e in evidenza">';
+  if($social||($offline&&isset($draft['remove_social_image'])))
+   $body.=$toggle('Rimuovi l’immagine social e in evidenza','remove_social_image');
   $body.='<label>Immagine condivisa<input type=file name=social_image accept="image/jpeg,image/png,image/webp"'.
    eventEditorErrorAttrs($failure,'social_image','event-social-help').'></label>'.eventEditorError($failure,'social_image').
    '<p class=muted id=event-social-help>Dimensioni consigliate: 1200 × 630 pixel. JPG, PNG o WebP fino a 4 MB. '.
    'La stessa immagine è usata per le condivisioni social, In evidenza, I nostri eventi, I miei eventi e la scheda evento da mobile. Se omessa, viene usata l’intestazione dell’evento, se disponibile.</p>'.
    $input('Testo alternativo dell’immagine social','social_alt',$social['alt']??'','text',false,'maxlength=180').
    '</div></section><section class=surface data-event-panel=pubblicazione><h2>Immagine di intestazione</h2>';
-  if($id&&eventHasCover($event)){
-   $body.='<img class=event-cover-preview src="'.h(url('admin-cover-preview',['e'=>$id])).'" alt="Intestazione attuale">'.
-    $toggle('Rimuovi l’immagine attuale','remove_cover');
-  }
+  $hasCover=$id&&!$offline&&eventHasCover($event);
+  if($hasCover)$body.='<img class=event-cover-preview src="'.h(url('admin-cover-preview',['e'=>$id])).'" alt="Intestazione attuale">';
+  if($hasCover||($offline&&isset($draft['remove_cover'])))$body.=$toggle('Rimuovi l’immagine attuale','remove_cover');
   $body.='<label>Immagine orizzontale<input type=file name=cover accept="image/jpeg,image/png,image/webp"'.
    eventEditorErrorAttrs($failure,'cover','event-cover-help').'></label>'.eventEditorError($failure,'cover').
    '<p class=muted id=event-cover-help>Dimensioni consigliate: 1200 × 400 pixel (rapporto 3:1). JPG, PNG o WebP fino a 4 MB.</p></section>'.
@@ -224,20 +254,7 @@ function eventEditor(int $id,bool $saving): void {
    ($globalAdmin?$toggle('Metti in evidenza nella home','featured',flag($event['featured']??false)):'').
    '</section><input type=hidden name=event_operations value=1><div class="event-save row">'.button('Salva evento').
    '<strong class=muted role=status data-event-dirty>'.($failure?'Modifiche non salvate':'').'</strong></div></form>';
- }
- if($id&&$editable)$body.='<div data-event-panel=iscrizioni>'.adminRegistrationLinks($event).'</div>';
- if($id&&$globalAdmin){
-  $body.='<section class="surface event-maintenance" data-event-panel=pubblicazione><h2>Gestione evento</h2>'.post('admin-archive',['e'=>$id]).
-   '<input type=hidden name=archived value="'.($archived?'0':'1').'">'.button($archived?'Ripristina evento':'Archivia evento','secondary').'</form>'.
-   post('admin-duplicate',['e'=>$id]).button('Duplica come bozza','secondary').'</form>';
-  if($archived)$body.=post('admin-delete',['e'=>$id]).
-   '<p>L’eliminazione di iscritti, presenze, badge e contatti è definitiva.</p>'.
-   in('Digita il nome univoco dell’evento: '.$event['slug'],'confirm_slug','','text',true,'maxlength=90 autocomplete=off').
-   button('Elimina definitivamente','danger').'</form>';
-  $body.='</section>';
- }
- if($id)$body.='</div>';
- page('Evento',$body);
+  return $body;
 }
 
 function eventRichEditor(array $event,?array $draft,?DomainException $failure): string {
@@ -296,16 +313,17 @@ function saveEventEditor(int $id): never {
  if($offerHours===false)throw new EventEditorFieldError('waitlist_offer_hours','Imposta da 1 a 168 ore per confermare un posto riservato.');
  $reminderBody=null;
  if(array_key_exists('reminder_body',$_POST)){
-  $rawReminder=eventEditorField('reminder_body',80000);
+  $rawReminder=eventEditorValidate('reminder_body',fn()=>field('reminder_body',80000));
   if(!mb_check_encoding($rawReminder,'UTF-8')||!class_exists(DOMDocument::class))
    throw new EventEditorFieldError('reminder_body','Verifica che PHP DOM sia disponibile e il testo del promemoria sia UTF-8.');
   $images=[];
   $reminderBody=cleanRichText($rawReminder,$images,false,true);
   if(!preg_match('/[^\s\p{Z}]/u',html_entity_decode(strip_tags($reminderBody),ENT_QUOTES|ENT_HTML5,'UTF-8')))$reminderBody='';
  }
- $description=eventEditorField('description',80000);
+ $richDescription=field('description_format')==='html';
+ $description=$richDescription?eventEditorValidate('description',fn()=>field('description',80000)):eventEditorField('description',6000);
  $html=null;
- if(field('description_format')==='html'){
+ if($richDescription){
   if(!class_exists(DOMDocument::class))throw new EventEditorFieldError('description','Abilita PHP DOM per l’editor della descrizione.');
   $images=[];
   $html=cleanRichText($description,$images,false);
@@ -315,11 +333,11 @@ function saveEventEditor(int $id): never {
  if(strlen($description)>24000)throw new EventEditorFieldError('description','Riduci la descrizione dell’evento.');
  $params=[
   'title'=>$title,'slug'=>$slug,'venue'=>eventEditorField('venue',180),'locality'=>$locality,'address'=>eventEditorField('address',220),
-  'maps_embed'=>eventEditorValidate('maps_embed',fn()=>mapsEmbedInput(field('maps_embed',4000))),'description'=>$description,'description_html'=>$html,
+  'maps_embed'=>eventEditorValidate('maps_embed',fn()=>mapsEmbedInput(eventEditorField('maps_embed',4000))),'description'=>$description,'description_html'=>$html,
   'start_at'=>$start,'end_at'=>$end,'capacity'=>$capacity,'pin_limit'=>$limit,
-  'sessionize_id'=>eventEditorValidate('sessionize',fn()=>sessionizeEndpointId(field('sessionize',120))),
+  'sessionize_id'=>eventEditorValidate('sessionize',fn()=>sessionizeEndpointId(eventEditorField('sessionize',120))),
   'seo_title'=>eventEditorField('seo_title',180),'seo_description'=>eventEditorField('seo_description',450),
-  'public_tags'=>eventEditorValidate('public_tags',fn()=>implode("\n",publicTags(field('public_tags',1800)))),'online_url'=>$online,
+  'public_tags'=>implode("\n",publicTags(eventEditorField('public_tags',1800))),'online_url'=>$online,
   'published'=>(int)isset($_POST['published']),'desk_open'=>(int)isset($_POST['desk_open']),
   'sponsors_open'=>(int)isset($_POST['sponsors_open']),'featured'=>(int)isset($_POST['featured']),'test_only'=>0,
  ];
@@ -328,8 +346,7 @@ function saveEventEditor(int $id): never {
  $remove=isset($_POST['remove_cover']);
  $socialImage=null;
  $removeSocial=isset($_POST['remove_social_image']);
- $socialAlt=eventEditorField('social_alt',720);
- if(mb_strlen($socialAlt)>180)throw new EventEditorFieldError('social_alt','Riduci il testo alternativo a 180 caratteri.');
+ $socialAlt=eventEditorField('social_alt',180);
  if(($_FILES['social_image']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE){
   $socialImage=eventEditorValidate('social_image',fn()=>portalImageContents(uploadedPortalImage('social_image',4_000_000,400,180,5000,3500)));
   if($removeSocial)throw new EventEditorFieldError('social_image','Scegli se sostituire o rimuovere l’immagine social.');
@@ -469,8 +486,8 @@ function eventBookingAction(array $event,?string $invite=null): string {
  $waitlist=waitlistOpen($event);
  $entry=$account&&$waitlist?waitlistEntry($id,(int)$account['id']):null;
  if($entry&&flag($entry['offered']))
-  return a('participant-enrol','Conferma il tuo posto',['e'=>$id],'button').
-   ' <span class=pill>Riservato fino al '.h(formatEventTime($entry['offer_until'])).'</span>';
+  return '<div class=event-offer-cta>'.a('participant-enrol','Conferma il tuo posto',['e'=>$id],'button').
+   '<span class=pill>Riservato fino al '.h(formatEventTime($entry['offer_until'])).'</span></div>';
  if(waitlistMayBook($event,$account,$account?eventArrivalForBooking($id,$account):null))
   return a('participant-enrol','Iscriviti',['e'=>$id],'button');
  if(!$waitlist)return '<span class=pill>Posti esauriti</span>';

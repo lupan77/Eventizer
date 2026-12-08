@@ -181,9 +181,11 @@ html { scrollbar-gutter:stable both-edges; }
 .identity-mobile{max-width:18rem}
 .identity-mobile>p{margin:.5rem 0 0}
 .event-secondary-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.event-offer-cta{display:inline-flex;align-items:center;flex-wrap:wrap;gap:.5rem;max-width:100%}
 @media(max-width:600px){
  .event-main-actions{align-items:stretch;flex-direction:column}
- .event-main-cta>.button{width:100%;justify-content:center}
+ .event-offer-cta{display:flex;flex-direction:column;align-items:flex-start}
+ .event-main-cta>.button,.event-offer-cta>.button{width:100%;justify-content:center}
  .identity-previews,.identity-previews+.split,.stand-workspace .split{grid-template-columns:1fr}
 }
 .portal-header .top {

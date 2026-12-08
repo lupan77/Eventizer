@@ -148,6 +148,15 @@ function error(int $code,string $m): never {
  [$route,$section,$params]=areaHome();
  page('Operazione non completata','<div class="surface alert" role=alert>'.h($m).'</div>'.a($route,$section,$params));exit;
 }
+function portalStylesheet(): string {
+ return '<link rel=stylesheet href="'.h(asset('portal-v2.css').'?v=45').'">';
+}
+function portalEditorAssets(): string {
+ $extra=!empty($GLOBALS['campaign_assets'])?
+  '<link rel=stylesheet href="'.h(asset('campaigns.css').'?v=3').'"><script defer src="'.h(asset('campaigns.js').'?v=3').'"></script>':'';
+ if(!empty($GLOBALS['event_assets']))$extra.='<link rel=stylesheet href="'.h(asset('events.css').'?v=12').'"><script defer src="'.h(asset('events.js').'?v=3').'"></script>';
+ return $extra;
+}
 function page(string $title,string $body,array $meta=[]): void {
  global $area,$route;
  $site=h(siteTitle());
@@ -160,13 +169,11 @@ function page(string $title,string $body,array $meta=[]): void {
  $search=$portal?publicSearchBar($route==='catalog'?publicSearchTerm():''):'';
  $subnav=$portal?portalAreaNavigation($staff):'';
  $notice=$_SESSION['notice']??null;unset($_SESSION['notice']);
- $css=h(asset('portal-v2.css').'?v=44');$js=h(asset('portal-v2.js').'?v=17');
+ $js=h(asset('portal-v2.js').'?v=17');
  $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-password-reset','participant-password-code','participant-unsubscribe','participant-enrol',
   'participant-cancel','participant-email-preference','participant-sponsor-preferences','participant-sharing','participant-real-access'],true)?
   'wrap account-entry':'wrap';
- $extra=!empty($GLOBALS['campaign_assets'])?
-  '<link rel=stylesheet href="'.h(asset('campaigns.css').'?v=3').'"><script defer src="'.h(asset('campaigns.js').'?v=3').'"></script>':'';
- if(!empty($GLOBALS['event_assets']))$extra.='<link rel=stylesheet href="'.h(asset('events.css').'?v=12').'"><script defer src="'.h(asset('events.js').'?v=3').'"></script>';
+ $extra=portalEditorAssets();
  $title=($meta['title']??'')?:$title;
  $browserTitle=$meta['browser_title']??$title.' | '.siteBrowserTitle();
  $showHeading=!$portal||siteShowHeading();
@@ -184,7 +191,7 @@ function page(string $title,string $body,array $meta=[]): void {
   '<noscript><aside class="cookie-notice no-print" aria-label="Informativa cookie"><div class=wrap>'.
   $cookieText.'</div></aside></noscript>':'';
  echo '<!doctype html><html lang=it><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>'.h($browserTitle).
-  '</title><link rel=stylesheet href="'.$css.'"><script defer src="'.$js.'"></script>'.$extra.'</head><body class="area-'.h($area).
+  '</title>'.portalStylesheet().'<script defer src="'.$js.'"></script>'.$extra.'</head><body class="area-'.h($area).
   ($staff&&standard()?' has-role-nav':'').(!empty($meta['desk_camera'])?' desk-camera-page':'').'">'.
   '<a class=skip href=#content>Vai al contenuto</a><header'.($portal?' class=portal-header':'').'><div class="wrap top"><a class=brand href="'.
   h(url($portal?'home':$sectionRoute)).'"'.($showHeading?'':' aria-label="'.$site.'"').'>'.siteMark().

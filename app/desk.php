@@ -105,7 +105,7 @@ function reception(string $r,bool $p): void {
    return query($statement,$args)->rowCount();
   }):query($statement,$args)->rowCount();
   if($n)audit($r,$id);
-  flash(!$n?'Operazione non disponibile.':match($r){'desk-checkin'=>'Presenza registrata.','desk-deliver'=>'Consegna registrata.',default=>'Stato di stampa azzerato.'});
+  flash(!$n?'Operazione non disponibile.':match($r){'desk-checkin'=>'Presenza registrata.','desk-deliver'=>'Consegna registrata.',default=>'Preparazione etichetta azzerata.'});
   amvRedirect('desk',['e'=>$id,'q'=>isset($_POST['q'])?field('q',200):'','size'=>(id('size')?:50),'p'=>(id('p')?:1)]+deskFilterParams());
  case 'desk-arrival':
   if(!$p)break;
@@ -232,7 +232,7 @@ function deskView(array $e,int $id): void {
    $results.=eventPersonCategoryForm('desk',$args,$x,'<input type=hidden name=q value="'.h($q).'">');
   }
   if($x['checked_in']&&!$x['delivered'])$results.=$action('desk-deliver','Segna come consegnato');
-  if($x['badge_pdf'])$results.=$action('desk-reset-pdf','Azzera stato di stampa');
+  if($x['badge_pdf'])$results.=$action('desk-reset-pdf','Azzera preparazione etichetta');
   $results.='</div></li>';
  }
  $params=['e'=>$id,'vista'=>'registrazione','size'=>$size,'q'=>$q]+$filters;
