@@ -134,7 +134,7 @@ Nello stand assegnato, apri la fotocamera, inquadra il badge e premi **Registra 
 
 La rubrica è condivisa tra gli operatori dello stesso stand. Cerca un contatto per nome, cognome o azienda. Nella scheda puoi salvare una nota interna, fino a 10 tag separati da virgole (per esempio `Demo, Partnership`), scegliere un operatore attivo dello stand come assegnatario e impostare **Da ricontattare**, **In corso** o **Completato**. Il riepilogo mostra i contatti unici, i follow-up aperti (i primi due stati) e, per operatore, le acquisizioni e i follow-up attualmente assegnati. Le acquisizioni precedenti all'aggiornamento, prive di autore, sono conteggiate come non attribuite.
 
-Nelle nuove iscrizioni la condivisione dopo il check-in è preselezionata: si può togliere la spunta prima di confermare o disattivarla in **Profilo → Dati Sponsor**. Le preferenze già salvate non vengono sovrascritte. Un contatto è visibile in rubrica, nel riepilogo e nel CSV solo finché è condivisibile; i file già scaricati non vengono revocati retroattivamente. I recapiti associati a un account con email non verificata non sono disponibili agli sponsor.
+Nelle nuove iscrizioni la condivisione dopo il check-in è attiva per impostazione predefinita. Le preferenze si gestiscono in **Profilo → Dati Sponsor** e quelle già salvate non vengono sovrascritte. Un contatto è visibile in rubrica, nel riepilogo e nel CSV solo finché è condivisibile; i file già scaricati non vengono revocati retroattivamente. I recapiti associati a un account con email non verificata non sono disponibili agli sponsor.
 
 ### 6. Personalizza il portale
 

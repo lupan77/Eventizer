@@ -300,7 +300,7 @@ function portalEnrolmentForm(array $account,array $events,array $params): string
    $body.='<div class=split>'.in('Nome','participant_first',$account['first_name'],'text',true,'maxlength=100').
     in('Cognome','participant_last',$account['last_name'],'text',true,'maxlength=100').'</div>';
   }
-  $body.=eventSponsorSharingField().button('Aggiungi come partecipante').'</form>';
+  $body.=button('Aggiungi come partecipante').'</form>';
  }
  else $body.='<p>'.(flag($account['test_only'])?'Nessun evento di prova disponibile per una nuova iscrizione.':
   'Nessun evento disponibile per una nuova iscrizione.').'</p>';
@@ -312,8 +312,7 @@ function enrolPortalAccount(array $account,array $params): never {
  if(!$eventId)throw new DomainException('Scegli un evento.');
  $first=$account['first_name']!==''?$account['first_name']:field('participant_first',100);
  $last=$account['last_name']!==''?$account['last_name']:field('participant_last',100);
- if(!bookEvent($eventId,$account,['first_name'=>$first,'last_name'=>$last,'company'=>$account['company'],'job'=>$account['job']],
-  false,field('sponsor_sharing',1)==='1'))
+ if(!bookEvent($eventId,$account,['first_name'=>$first,'last_name'=>$last,'company'=>$account['company'],'job'=>$account['job']],false))
   throw new DomainException('I posti disponibili sono riservati alla lista d’attesa.');
  flash('Iscrizione all’evento salvata.');amvRedirect('admin-user',$params);
 }

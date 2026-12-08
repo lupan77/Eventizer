@@ -22,19 +22,17 @@ $event=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at
  VALUES('Conference','conference','Venue','Description',now()+interval '1 day',now()+interval '2 days',true,true) RETURNING id")['id'];
 $details=['first_name'=>'Test','last_name'=>'Participant','company'=>'','job'=>''];
 $_POST['registration_fields_version']=eventRegistrationFieldVersion([]);
-checkSponsorSharing(str_contains(eventSponsorSharingField(),'name="sponsor_sharing" value=1 checked'),
- 'The booking form must preselect sharing.');
-foreach([true,false] as $sharing){
- $account=one('INSERT INTO portal_accounts(email) VALUES(?) RETURNING *',[$sharing?'sharing@example.test':'private@example.test']);
- checkSponsorSharing(bookEvent($event,$account,$details,true,$sharing),'Booking must succeed with either sharing choice.');
+foreach([true,false] as $selfService){
+ $account=one('INSERT INTO portal_accounts(email) VALUES(?) RETURNING *',[$selfService?'self@example.test':'admin-booked@example.test']);
+ checkSponsorSharing(bookEvent($event,$account,$details,$selfService),'Booking must succeed without a sponsor form field.');
  $person=one('SELECT id,sharing,sharing_registrants FROM people WHERE event_id=? AND portal_account_id=?',[$event,$account['id']]);
- checkSponsorSharing(flag($person['sharing'])===$sharing&&!flag($person['sharing_registrants']),
-  'Booking must save the selected choice without enabling sharing before check-in.');
+ checkSponsorSharing(flag($person['sharing'])&&!flag($person['sharing_registrants']),
+  'New bookings must default to sharing after check-in only.');
  query('UPDATE people SET checked_in=now() WHERE id=?',[$person['id']]);
- checkSponsorSharing((one('SELECT 1 FROM people p WHERE p.id=? AND '.SPONSOR_SHAREABLE,[$person['id']])!==null)===$sharing,
-  'After check-in only a participant who enabled sharing must be available to the stand.');
+ checkSponsorSharing(one('SELECT 1 FROM people p WHERE p.id=? AND '.SPONSOR_SHAREABLE,[$person['id']])!==null,
+  'The participant must be available to the stand after check-in.');
  query('UPDATE people SET sharing=false WHERE id=?',[$person['id']]);
- checkSponsorSharing(bookEvent($event,$account,$details,true,true)&&
+ checkSponsorSharing(bookEvent($event,$account,$details,$selfService)&&
   !flag(one('SELECT sharing FROM people WHERE id=?',[$person['id']])['sharing']),
   'Repeating a booking must not re-enable sharing.');
 }
