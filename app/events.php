@@ -197,6 +197,7 @@ function eventEditorForm(int $id,array $event,bool $globalAdmin,string $tab,?arr
    $input('Nome evento','title',$event['title']??'','text',true,'maxlength=160').
    $input('Nome univoco nell’URL','slug',$event['slug']??'','text',true,'maxlength=90 pattern="[a-z0-9]+(-[a-z0-9]+)*" autocomplete=off').
    '</div><p class=muted>'.h(PRODUCT_URL).'/eventi/<span data-slug-preview>'.h($value('slug',$event['slug']??'')?:'nome-evento').'</span></p>'.
+   $input('Email pubblica di contatto (facoltativa)','contact_email',$event['contact_email']??'','email',false,'maxlength=254').
    eventRichEditor($event,$draft,$failure).'</section><section class=surface data-event-panel=pubblicazione><h2>SEO - Immagine in evidenza</h2><div class=split>'.
    $input('Titolo SEO (facoltativo)','seo_title',$event['seo_title']??'','text',false,'maxlength=180').
    $input('Descrizione SEO (facoltativa)','seo_description',$event['seo_description']??'','text',false,'maxlength=450').
@@ -293,6 +294,9 @@ function saveEventEditor(int $id): never {
  if(!preg_match('/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/',$slug))
   throw new EventEditorFieldError('slug','Usa lettere minuscole, numeri e trattini per il nome nell’URL.');
  if($locality===''&&$online==='')throw new EventEditorFieldError('locality','Indica la località o il link per partecipare online.');
+ $contactEmail=eventEditorField('contact_email',254);
+ if($contactEmail!==''&&!filter_var($contactEmail,FILTER_VALIDATE_EMAIL))
+  throw new EventEditorFieldError('contact_email','Inserisci un indirizzo email valido.');
  $start=eventEditorValidate('start',fn()=>dateEventInput(field('start')));
  $end=eventEditorValidate('end',fn()=>dateEventInput(field('end')));
  if(strtotime($end)<=strtotime($start))throw new EventEditorFieldError('end','La fine deve seguire l’inizio.');
@@ -339,7 +343,7 @@ function saveEventEditor(int $id): never {
   'start_at'=>$start,'end_at'=>$end,'capacity'=>$capacity,'pin_limit'=>$limit,
   'sessionize_id'=>eventEditorValidate('sessionize',fn()=>sessionizeEndpointId(eventEditorField('sessionize',120))),
   'seo_title'=>eventEditorField('seo_title',180),'seo_description'=>eventEditorField('seo_description',450),
-  'public_tags'=>implode("\n",publicTags(eventEditorField('public_tags',1800))),'online_url'=>$online,
+  'public_tags'=>implode("\n",publicTags(eventEditorField('public_tags',1800))),'online_url'=>$online,'contact_email'=>$contactEmail,
   'published'=>(int)isset($_POST['published']),'desk_open'=>(int)isset($_POST['desk_open']),
   'sponsors_open'=>(int)isset($_POST['sponsors_open']),'featured'=>(int)isset($_POST['featured']),'test_only'=>0,
  ];
@@ -383,13 +387,13 @@ function saveEventEditor(int $id): never {
    query('UPDATE events SET title=:title,slug=:slug,venue=:venue,locality=:locality,address=:address,maps_embed=:maps_embed,
     description=:description,description_html=:description_html,start_at=:start_at,end_at=:end_at,capacity=:capacity,pin_limit=:pin_limit,
     sessionize_id=:sessionize_id,published=:published,desk_open=:desk_open,sponsors_open=:sponsors_open,featured=:featured,
-    test_only=:test_only,seo_title=:seo_title,seo_description=:seo_description,public_tags=:public_tags,online_url=:online_url,
+    test_only=:test_only,seo_title=:seo_title,seo_description=:seo_description,public_tags=:public_tags,online_url=:online_url,contact_email=:contact_email,
     registrations_open_at=:registrations_open,registrations_close_at=:registrations_close,pin_epoch=pin_epoch+:bump WHERE id=:id',$params);
   }else{
    $id=(int)one('INSERT INTO events(title,slug,venue,locality,address,maps_embed,description,description_html,start_at,end_at,
-    capacity,pin_limit,sessionize_id,published,desk_open,sponsors_open,featured,test_only,seo_title,seo_description,public_tags,online_url,registrations_open_at,registrations_close_at)
+    capacity,pin_limit,sessionize_id,published,desk_open,sponsors_open,featured,test_only,seo_title,seo_description,public_tags,online_url,contact_email,registrations_open_at,registrations_close_at)
     VALUES(:title,:slug,:venue,:locality,:address,:maps_embed,:description,:description_html,:start_at,:end_at,:capacity,:pin_limit,
-     :sessionize_id,:published,:desk_open,:sponsors_open,:featured,:test_only,:seo_title,:seo_description,:public_tags,:online_url,:registrations_open,:registrations_close) RETURNING id',$params)['id'];
+     :sessionize_id,:published,:desk_open,:sponsors_open,:featured,:test_only,:seo_title,:seo_description,:public_tags,:online_url,:contact_email,:registrations_open,:registrations_close) RETURNING id',$params)['id'];
   }
   if(field('registration_fields_editor',1)==='1')saveRegistrationFields($id,$before??[]);
   if(field('event_operations',1)==='1'){
@@ -423,6 +427,13 @@ function saveEventEditor(int $id): never {
  amvRedirect('admin-event',['e'=>$id,'scheda'=>adminEventTab($_POST['editor_tab']??null)]);
 }
 
+function eventContactButton(string $email): string {
+ if($email==='')return '';
+ $at=strrpos($email,'@');
+ $recipient=rawurlencode(substr($email,0,$at)).'@'.rawurlencode(substr($email,$at+1));
+ return '<a class="button secondary" href="mailto:'.h($recipient).'">Contattaci</a>';
+}
+
 function publicEventPage(array $event,bool $preview=false,?string $invite=null): void {
  $GLOBALS['event_assets']=true;
  $id=(int)$event['id'];
@@ -454,7 +465,7 @@ function publicEventPage(array $event,bool $preview=false,?string $invite=null):
   '<div class="toolbar event-main-actions"><div class=event-main-cta>'.$cta.'</div>'.
   '<nav class=event-secondary-actions aria-label="Strumenti dell’evento"><a class="button secondary" href=#agenda>Agenda</a>'.
   ($preview?'':a('calendar','Calendario',['e'=>$id],'button secondary').
-   '<a class="button secondary" href=#condividi>Condividi</a>').'</nav></div>'.
+   '<a class="button secondary" href=#condividi>Condividi</a>'.eventContactButton($event['contact_email'])).'</nav></div>'.
   (!$preview&&eventRegistrationStatus($event)==='open'&&eventRegistrationMessage($event)!==''?
    '<p>'.h(eventRegistrationMessage($event)).'</p>':'').'</header>'.
   ($description!==''?'<section class="surface event-description"><h2>Informazioni sull’evento</h2><div class=event-prose>'.$description.'</div></section>':'').
