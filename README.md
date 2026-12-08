@@ -138,6 +138,8 @@ Un contatto è visibile in rubrica, nel riepilogo e nel CSV solo finché è cond
 
 La gestione dell'evento è divisa in **Panoramica**, **Iscrizioni**, **Agenda**, **Desk**, **Sponsor** e **Pubblicazione**. In **Iscrizioni**, **Gestisci partecipanti** raccoglie elenco, lista d'attesa e presenze. Capienza, date e campi sono in **Impostazioni iscrizione**; promemoria e feedback hanno un blocco separato. L'indicatore **Modifiche non salvate** resta visibile anche cambiando scheda, finché non salvi o ripristini i valori originali. In **I miei eventi** il biglietto del prossimo evento è in evidenza; le iscrizioni di prova già associate a un'identità verificata sono consultabili nello storico, senza QR operativo.
 
+In **Panoramica → Informazioni**, imposta l'**Email pubblica di contatto** per mostrare **Contattaci** subito dopo **Condividi** nella scheda pubblica. Il pulsante apre il programma di posta del visitatore con l'indirizzo già compilato. Lascia il campo vuoto per non mostrare il pulsante.
+
 In **Amministrazione → Aspetto del portale**, **Identità visiva** raggruppa titolo, logo, icona e favicon con anteprime desktop e mobile. **Home** gestisce la testata; **SEO e footer** contiene i metadati e i tag pubblici. Il logo accetta JPG, PNG, WebP e SVG statico fino a 2 MB. Ogni tag del footer apre la ricerca dei post su LinkedIn per il corrispondente hashtag.
 
 Eventizer usa **Raleway** per i titoli e **Oxanium** per tag, date, etichette e sottomenu. Il testo corrente usa i font di sistema. I file WOFF2 (Fontsource 5.3.1) sono inclusi in `assets/fonts/` e serviti dallo stesso sito, senza richieste a servizi esterni.

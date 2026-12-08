@@ -398,8 +398,8 @@ function management(string $r,bool $p): void {
  case 'admin-duplicate':
   if(!$p)break;
   $copy=atomic(function()use($e){
-   $new=one("INSERT INTO events(title,slug,venue,locality,address,maps_embed,description,description_html,start_at,end_at,capacity,pin_limit,test_only,public_tags,online_url,registration_fields)
-    SELECT title || ' (copia)', ?, venue,locality,address,maps_embed,description,description_html,start_at,end_at,capacity,pin_limit,false,public_tags,online_url,registration_fields FROM events WHERE id=? RETURNING id",
+   $new=one("INSERT INTO events(title,slug,venue,locality,address,maps_embed,description,description_html,start_at,end_at,capacity,pin_limit,test_only,public_tags,online_url,contact_email,registration_fields)
+    SELECT title || ' (copia)', ?, venue,locality,address,maps_embed,description,description_html,start_at,end_at,capacity,pin_limit,false,public_tags,online_url,contact_email,registration_fields FROM events WHERE id=? RETURNING id",
     ['evento-'.bin2hex(random_bytes(6)),$e])??error(404,'Evento non trovato.');
    audit('evento duplicato',(int)$new['id']);
    return (int)$new['id'];
