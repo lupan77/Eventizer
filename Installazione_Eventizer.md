@@ -2,6 +2,8 @@
 
 Eventizer è il portale di gestione eventi. L’indirizzo di produzione previsto è [eventizer.it](https://eventizer.it).
 
+Per installare da zero, pubblica i file della stessa revisione e completa [entrambi i passaggi del wizard](README.md#2-completa-il-wizard). Il wizard porta il database alla versione di schema della revisione in uso; prosegui con le verifiche del README prima di aprire il portale al pubblico. Per conservare eventi e iscrizioni di un portale esistente, ripristina invece il [backup](README.md#aggiornamenti-e-backup).
+
 ## Aggiorna il portale esistente
 
 Esegui il [backup](README.md#aggiornamenti-e-backup) e sospendi i worker. Aggiorna `index.php`, `app/` e `assets/` dalla stessa revisione, conservando `storage/` e le regole del server web. Prima di riaprire il portale e riattivare i cron, esegui `php app/migrate.php` con lo stesso utente di PHP-FPM. Il ruolo PostgreSQL deve poter modificare le tabelle. Se il comando termina con codice diverso da `0`, mantieni la manutenzione attiva e controlla l’errore in standard error. Per provare la procedura, ripristina un dump della versione precedente in un database separato con gli invii disattivati.
