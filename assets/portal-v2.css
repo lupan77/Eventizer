@@ -95,18 +95,22 @@ details{margin:8px 0 12px;border-top:1px solid var(--line);padding-top:10px}summ
  overscroll-behavior-inline:contain;
  border-radius:inherit;
 }
-.banner-carousel{border-radius:inherit}
+.banner-carousel{position:relative;border-radius:inherit}
 .banner-track .catalog-banner{scroll-snap-align:start}
-.banner-controls{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.45rem;margin-top:.65rem}
-.banner-controls[hidden]{display:none}
-.banner-controls button{min-width:2.5rem;min-height:2.5rem;padding:.3rem .65rem}
-.banner-controls .banner-dot{position:relative;background:transparent;border:0}
-.banner-dot::after{
- content:"";position:absolute;inset:50% auto auto 50%;translate:-50% -50%;
- width:.55rem;height:.55rem;border:1px solid currentColor;border-radius:50%;
+.banner-controls button{
+ position:absolute;z-index:1;width:2rem;height:2rem;min-height:0;padding:0;
+ border:1px solid #eef7ffa6;border-radius:50%;background:#07182db3;color:var(--ink);
+ font-size:1.25rem;line-height:1;
 }
-.banner-dot[aria-current]::after{background:currentColor}
+.banner-controls button:is(:hover,:focus-visible){background:#07182d}
+.banner-prev,.banner-next{top:50%;translate:0 -50%}
+.banner-prev{inset-inline-start:.45rem}
+.banner-next,.banner-pause{inset-inline-end:.45rem}
+.banner-controls .banner-pause{bottom:.75rem;font-size:.9rem}
+.banner-pause[aria-pressed=false] span:last-child,.banner-pause[aria-pressed=true] span:first-child{display:none}
+.banner-carousel.is-enhanced .banner-copy{padding-inline:max(2.75rem,clamp(1.45rem,5vw,4rem))}
 .banner-carousel.is-enhanced .banner-track{scrollbar-width:none}
+.appearance-banners>form{margin-bottom:1rem}
 .appearance-banners details{margin-block:.8rem}
 .appearance-banners details:target{border-color:var(--cyan)}
 #eventi h1,#eventi h2 { margin:0 0 .65rem; font-size:clamp(1.75rem,4vw,2.4rem); }
