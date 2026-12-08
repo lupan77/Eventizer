@@ -85,7 +85,7 @@ function installAppInstructions(): string {
 }
 
 function installAppLink(): string {
- return '<details class=install-app data-install-app><summary>'.installAppIcon().h(APP_INSTALL_LABEL).'</summary>'.
+ return '<details class=install-app data-install-app hidden><summary>'.installAppIcon().h(APP_INSTALL_LABEL).'</summary>'.
   installAppInstructions().'</details>';
 }
 

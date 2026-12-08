@@ -150,7 +150,7 @@ Con più varianti attive, la testata della home scorre automaticamente ogni 8 se
 
 Eventizer usa **Raleway** per i titoli e **Oxanium** per tag, date, etichette e sottomenu. Il testo corrente usa i font di sistema. I file WOFF2 (Fontsource 5.3.1) sono inclusi in `assets/fonts/` e serviti dallo stesso sito, senza richieste a servizi esterni.
 
-Per l'app web, carica un PNG quadrato da **512 × 512 px**, fino a 2 MB; il portale prepara anche le versioni **192 × 192** e **180 × 180**. Dal footer l'utente può avviare l'installazione, oppure seguire le istruzioni per aggiungere il sito alla schermata Home. Su iPhone usa **Condividi → Aggiungi alla schermata Home** in Safari; su Android usa **Installa app** o **Aggiungi a schermata Home** nel menu del browser.
+Per l'app web, carica un PNG quadrato da **512 × 512 px**, fino a 2 MB; il portale prepara anche le versioni **192 × 192** e **180 × 180**. Su mobile, dal footer l'utente può avviare l'installazione oppure seguire le istruzioni per aggiungere il sito alla schermata Home. Su iPhone usa **Condividi → Aggiungi alla schermata Home** in Safari; su Android usa **Installa app** o **Aggiungi a schermata Home** nel menu del browser.
 
 La **favicon** della scheda del browser usa lo stesso PNG da **192 × 192 px** dell'app web. L'anteprima in amministrazione si aggiorna insieme all'icona, senza un caricamento separato.
 

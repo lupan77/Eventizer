@@ -154,7 +154,7 @@ function portalStylesheet(): string {
 function portalEditorAssets(): string {
  $extra=!empty($GLOBALS['campaign_assets'])?
   '<link rel=stylesheet href="'.h(asset('campaigns.css').'?v=3').'"><script defer src="'.h(asset('campaigns.js').'?v=3').'"></script>':'';
- if(!empty($GLOBALS['event_assets']))$extra.='<link rel=stylesheet href="'.h(asset('events.css').'?v=12').'"><script defer src="'.h(asset('events.js').'?v=3').'"></script>';
+ if(!empty($GLOBALS['event_assets']))$extra.='<link rel=stylesheet href="'.h(asset('events.css').'?v=13').'"><script defer src="'.h(asset('events.js').'?v=3').'"></script>';
  return $extra;
 }
 function page(string $title,string $body,array $meta=[]): void {
@@ -169,7 +169,7 @@ function page(string $title,string $body,array $meta=[]): void {
  $search=$portal?publicSearchBar($route==='catalog'?publicSearchTerm():''):'';
  $subnav=$portal?portalAreaNavigation($staff):'';
  $notice=$_SESSION['notice']??null;unset($_SESSION['notice']);
- $js=h(asset('portal-v2.js').'?v=20');
+ $js=h(asset('portal-v2.js').'?v=21');
  $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-password-reset','participant-password-code','participant-unsubscribe','participant-enrol',
   'participant-operating-password','participant-operating-password-code',
   'participant-cancel','participant-email-preference','participant-sponsor-preferences','participant-sharing','participant-real-access'],true)?

@@ -334,7 +334,7 @@ if (installer) {
     const invitation = document.querySelector("[data-install-invitation]");
     const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
     const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-        window.matchMedia("(max-width: 760px) and (pointer: coarse)").matches;
+        window.matchMedia("(hover: none) and (pointer: coarse)").matches;
     const storageKey = "eventizer.install-invite:" + document.querySelector('link[rel="manifest"]').getAttribute("href");
     let installPrompt, prompting = false;
     let dismissed = false;
@@ -366,10 +366,9 @@ if (installer) {
             prompting = false;
         }
     }
-    if (standalone) {
-        installer.hidden = true;
-    } else {
-        if (invitation && mobile && !dismissed) invitation.hidden = false;
+    if (mobile && !standalone) {
+        installer.hidden = false;
+        if (invitation && !dismissed) invitation.hidden = false;
         window.addEventListener("beforeinstallprompt", event => {
             event.preventDefault();
             installPrompt = event;
