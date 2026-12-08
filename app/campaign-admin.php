@@ -41,7 +41,7 @@ function campaignAdmin(string $route,bool $isPost): void {
    flash('Impostazioni salvate.');amvRedirect($route);
   }
   $settings=campaignSettings();
-  page('Impostazioni comunicazioni',heading('Impostazioni comunicazioni','Amministrazione').campaignNavigation().'<section class="surface setup">'.
+  page('Limiti e link',heading('Limiti e link','Comunicazioni').campaignNavigation('admin-campaign-settings').'<section class="surface setup">'.
    '<p>Usa una quota compatibile con il limite tenant e con gli altri invii della casella.</p>'.post($route).
    in('Indirizzo pubblico HTTPS per i link di disiscrizione','origin',$settings['origin'],'url',false,'placeholder="'.h(PRODUCT_URL).'"').
    in('Tentativi delle comunicazioni al minuto (1–25)','minute',(string)$settings['per_minute'],'number',true,'min=1 max=25').
@@ -60,16 +60,18 @@ function campaignAdmin(string $route,bool $isPost): void {
   }
   error(405,'Operazione non disponibile.');
  }
- if($isPost)error(405,'Operazione non disponibile.');
  if($route==='admin-campaigns'){
-  $body=heading('Comunicazioni','Amministrazione').
-   '<div class=toolbar>'.a('admin-campaign','Nuova comunicazione',[],'button').a('admin-campaign-settings','Limiti e link').a('admin-mail','Servizio email').'</div>';
-  $list=rows('SELECT * FROM mail_campaigns ORDER BY id DESC');
-  foreach($list as $item)$body.='<article class="surface campaign-entry"><div><strong>'.h($item['subject']).'</strong><p>'.
-   h(campaignAudienceLabel($item).' · '.CAMPAIGN_STATES[$item['state']]).'</p></div>'.
-   a('admin-campaign','Apri',['c'=>$item['id']]).'</article>';
-  page('Comunicazioni',$body.($list?'':'<p>Non ci sono ancora comunicazioni.</p>'));return;
+  if($isPost){
+   $action=field('action');
+   if(!in_array($action,['delete-completed','delete-all-completed'],true))error(405,'Operazione non disponibile.');
+   if($action==='delete-completed'&&!$id)error(404,'Comunicazione non trovata.');
+   if(field('confirm_delete')!=='1')throw new DomainException('Conferma l’eliminazione delle comunicazioni.');
+   flash(deleteCompletedCampaigns($action==='delete-completed'?$id:null));
+   amvRedirect($route);
+  }
+  campaignHistory();return;
  }
+ if($isPost)error(405,'Operazione non disponibile.');
  $campaign=$id?one('SELECT * FROM mail_campaigns WHERE id=?',[$id]):null;
  if($id&&!$campaign)error(404,'Comunicazione non trovata.');
  if($route==='admin-campaign-status'||$route==='admin-campaign-csv'){
@@ -94,8 +96,57 @@ function campaignJson(array $data): never {
  exit;
 }
 
-function campaignNavigation(): string {
- return '<div class=toolbar>'.a('admin','Amministrazione').a('admin-campaigns','Comunicazioni').'</div>';
+function campaignNavigation(string $active): string {
+ $html='<nav class=section-tabs aria-label="Sezioni di Comunicazioni">';
+ foreach(['admin-campaigns'=>'Storico','admin-campaign'=>'Nuova comunicazione',
+  'admin-campaign-settings'=>'Limiti e link','admin-mail'=>'Servizio email'] as $route=>$label)
+  $html.='<a href="'.h(url($route)).'"'.($route===$active?' aria-current=page':'').'>'.h($label).'</a>';
+ return $html.'</nav>';
+}
+
+function campaignHistory(): void {
+ $body=heading('Comunicazioni','Amministrazione').campaignNavigation('admin-campaigns');
+ $list=rows('SELECT id,subject,audience,event_title,state FROM mail_campaigns ORDER BY id DESC');
+ if(in_array('completed',array_column($list,'state'),true))
+  $body.='<section class=surface>'.campaignDeleteForm().'</section>';
+ foreach($list as $item)$body.='<article class=surface><div class=campaign-entry><div><strong>'.h($item['subject']).'</strong><p>'.
+  h(campaignAudienceLabel($item).' · '.CAMPAIGN_STATES[$item['state']]).'</p></div>'.
+  a('admin-campaign','Apri',['c'=>$item['id']]).'</div>'.
+  ($item['state']==='completed'?campaignDeleteForm((int)$item['id']):'').'</article>';
+ campaignPage('Comunicazioni',$body.($list?'':'<p>Non ci sono ancora comunicazioni.</p>'));
+}
+
+function campaignDeleteForm(?int $id=null): string {
+ return '<details><summary>'.($id?'Elimina comunicazione':'Elimina tutte le comunicazioni concluse').'</summary>'.
+  post('admin-campaigns',$id?['c'=>$id]:[]).
+  '<input type=hidden name=action value='.($id?'delete-completed':'delete-all-completed').'>'.
+  '<p>L’eliminazione è definitiva e rimuove anche i report. Le email già inviate non vengono ritirate.</p>'.
+  '<label class=toggle><input type=checkbox name=confirm_delete value=1 required>Confermo l’eliminazione</label>'.
+  button('Elimina definitivamente','danger').'</form></details>';
+}
+
+function deleteCompletedCampaigns(?int $id): string {
+ $images=atomic(function()use($id){
+  // Read image tokens in the same statement, before the foreign-key cascade removes them.
+  $deleted=rows("WITH deleted AS (
+   DELETE FROM mail_campaigns WHERE state='completed'".($id===null?'':' AND id=?')." RETURNING id
+  ) SELECT i.token FROM deleted d LEFT JOIN mail_campaign_images i ON i.campaign=d.id",$id===null?[]:[$id]);
+  if(!$deleted&&$id!==null)throw new DomainException('Puoi eliminare solo una comunicazione conclusa ancora presente nello storico.');
+  if($deleted)audit($id===null?'storico comunicazioni concluse eliminato':'comunicazione conclusa eliminata');
+  return $deleted;
+ });
+ if(!$images)return 'Non ci sono comunicazioni concluse da eliminare.';
+ $fileError=false;
+ foreach($images as $image){
+  if($image['token']===null)continue;
+  $path=campaignImagePath($image['token']);
+  if(is_file($path)&&!unlink($path)){
+   error_log('AMV: rimozione del file immagine di una comunicazione conclusa non riuscita.');
+   $fileError=true;
+  }
+ }
+ return ($id===null?'Comunicazioni concluse eliminate.':'Comunicazione eliminata.').
+  ($fileError?' Non è stato possibile rimuovere tutti i file immagine dal server.':'');
 }
 
 function campaignAudienceLabel(array $campaign): string {
@@ -189,7 +240,8 @@ function editCampaign(?array $campaign): void {
  foreach(rows('SELECT id,title,start_at FROM events WHERE NOT archived AND NOT test_only ORDER BY start_at DESC') as $event)
   $options.='<option value="'.h($event['id']).'"'.($selectedEvent===(int)$event['id']?' selected':'').'>'.
    h($event['title'].' · '.formatEventTime($event['start_at'])).'</option>';
- $body=heading($campaign?'Bozza comunicazione':'Nuova comunicazione','Comunicazioni').campaignNavigation().'<section class="surface campaign-compose">'.
+ $body=heading($campaign?'Bozza comunicazione':'Nuova comunicazione','Comunicazioni').
+  campaignNavigation($campaign?'admin-campaigns':'admin-campaign').'<section class="surface campaign-compose">'.
   post('admin-campaign',$params).'<input type=hidden name=action value=save>'.
   '<label>Destinatari<select name=audience data-campaign-audience><option value=event>Iscritti a un evento</option>'.
   '<option value=portal'.($audience==='portal'?' selected':'').'>Iscritti al portale con avvisi attivi</option></select></label>'.
@@ -237,7 +289,7 @@ function emailEditor(string $name,string $label,string $html,bool $withImages=fa
 function campaignReport(array $campaign): void {
  $id=(int)$campaign['id'];
  $status=campaignStatus($campaign);
- $body=heading($campaign['subject'],'Comunicazioni').campaignNavigation().'<section class=surface>'.
+ $body=heading($campaign['subject'],'Comunicazioni').campaignNavigation('admin-campaigns').'<section class=surface>'.
   '<div data-campaign-report="'.h(url('admin-campaign-status',['c'=>$id])).'"><h2 data-campaign-state aria-live=polite>'.
   h($status['state']).'</h2><p>'.h(campaignAudienceLabel($campaign)).' · '.
   h($campaign['transport']==='test'?'Modalità Test':($campaign['transport']==='graph'?'Microsoft Graph':'SMTP')).

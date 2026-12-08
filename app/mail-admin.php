@@ -65,7 +65,7 @@ function mailAdminForm(bool $isPost): void {
  $modes=['off','graph'];
  foreach($modes as $choice)$select.='<option value="'.$choice.'"'.($choice===$mode?' selected':'').'>'.h(mailModeLabel($choice)).'</option>';
  $select.='</select></label>';
- $body=heading('Servizio email','Amministrazione').
+ $body=heading('Servizio email','Comunicazioni').campaignNavigation('admin-mail').
   '<div class=layout><div><section class=surface><h2>Modalità di invio</h2>'.post('admin-mail').
   '<input type=hidden name=action value=save-mode>'.$select.
   '<p class=muted>Con l’invio disattivato non partono email. In collaudo, i nuovi partecipanti scelgono una password e si iscrivono senza verifica via email.</p>'.

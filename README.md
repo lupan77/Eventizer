@@ -206,7 +206,7 @@ Per un'installazione in sottocartella, su Nginx aggiungi il prefisso al `locatio
 
 ### 3. Configura l'email e fai la prima prova
 
-1. Lascia **Disattivata** la voce **Amministrazione → Servizio email** per collaudare le iscrizioni senza spedire email. In produzione configura **Exchange Online** con una casella dedicata, un'app Entra ID con certificato e il permesso `Application Mail.Send` circoscritto alla casella. Segui la [configurazione Microsoft 365](Installazione_Eventizer.md#configura-microsoft-365--exchange-online) e prova l'invio dall'amministrazione.
+1. Lascia **Disattivata** la voce **Amministrazione → Comunicazioni → Servizio email** per collaudare le iscrizioni senza spedire email. In produzione configura **Exchange Online** con una casella dedicata, un'app Entra ID con certificato e il permesso `Application Mail.Send` circoscritto alla casella. Segui la [configurazione Microsoft 365](Installazione_Eventizer.md#configura-microsoft-365--exchange-online) e prova l'invio dall'amministrazione.
 2. In **Comunicazioni → Limiti e link** imposta l'indirizzo HTTPS pubblico completo, inclusa l'eventuale sottocartella. Avvia il worker per elaborare code, promemoria, scadenze e invii programmati. Eseguilo prima manualmente con l'utente di PHP-FPM, ad esempio `sudo -u www-data /usr/bin/php /var/www/eventizer/app/mail-worker.php`. Poi pianificalo ogni minuto in `/etc/cron.d/eventizer`, adattando utente e percorsi:
 
    ```cron
@@ -215,7 +215,7 @@ Per un'installazione in sottocartella, su Nginx aggiungi il prefisso al `locatio
 
 3. Su un'istanza di collaudo separata con l'invio **Disattivato**, crea un evento con dati fittizi. Parti da **Iscriviti**, inserisci un'email nuova e completa profilo e password. Al ritorno all'evento, rispondi alle domande e conferma. Apri il QR da **I miei eventi** per il check-in. Prova anche **Accedi** dal menu e scegli l'evento dopo l'accesso.
 
-I codici di verifica e di recupero password passano dalla coda. In **Amministrazione → Servizio email → Stato del worker** controlla l'ultimo passaggio completato (anche a coda vuota), l'ultimo errore e da quanto aspetta il messaggio più vecchio. Il pannello segnala se non c'è stato un passaggio negli ultimi 3 minuti, se una campagna è ancora programmata dopo l'orario previsto o se un codice in attesa scade entro 2 minuti.
+I codici di verifica e di recupero password passano dalla coda. In **Comunicazioni → Servizio email → Stato del worker** controlla l'ultimo passaggio completato (anche a coda vuota), l'ultimo errore e da quanto aspetta il messaggio più vecchio. Il pannello segnala se non c'è stato un passaggio negli ultimi 3 minuti, se una campagna è ancora programmata dopo l'orario previsto o se un codice in attesa scade entro 2 minuti.
 
 I limiti iniziali per le campagne sono 20 tentativi al minuto e 4.000 in 24 ore; quelli complessivi del portale sono 30 e 10.000, rispettivamente. Sono limiti applicativi, non garanzie di recapito né quote del tenant: confrontali con i limiti effettivi di Exchange. Per la configurazione del certificato, le autorizzazioni ristrette alla singola casella e i dettagli della coda, consulta la [guida Microsoft 365](Installazione_Eventizer.md#configura-microsoft-365--exchange-online).
 
