@@ -8,7 +8,6 @@ const CAMPAIGN_RESULTS=['queued'=>'In coda','sending'=>'In invio','accepted'=>'A
 
 function campaignAdmin(string $route,bool $isPost): void {
  $admin=admin();
- ensureCampaignSchema();
  $id=id('c');
  if($route==='admin-campaign-image'){
   if($isPost){

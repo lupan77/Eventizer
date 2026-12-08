@@ -85,6 +85,8 @@ function initialize(): never {
    $phase='Connessione per la creazione dell’amministratore';
    $db=db($cfg);$db->exec('SET search_path TO amv_web, pg_catalog');
    limitSetupQueries($db);
+   $phase='Aggiornamento dello schema del portale';
+   migratePortalSchema();
    $phase='Creazione dell’amministratore';
    atomic(function() use($name,$email,$hash){
     query('SELECT pg_advisory_xact_lock(68170425)');

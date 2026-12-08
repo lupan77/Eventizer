@@ -334,7 +334,6 @@ function verifyParticipantCode(bool $isPost): void {
   $valid=verifyEmailCode($challenge);
   if($valid&&($registration!==null||mailLoginEligible($address))){
    if(operatingAccountExists($address))participantPasswordStep($address);
-   ensureMailQueue();
    $verified=atomic(function()use($address,$challenge){
     query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$address]);
     if(!emailCodeCurrent($challenge))return null;

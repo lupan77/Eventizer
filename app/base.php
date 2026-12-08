@@ -153,13 +153,14 @@ function page(string $title,string $body,array $meta=[]): void {
  $site=h(siteTitle());
  [$sectionRoute,$sectionTitle]=areaHome();
  $portal=$area!=='setup';
- $staff=$portal&&isset($GLOBALS['db'])?me():null;
- $identity=$portal&&standard()?activeParticipant():null;
+ $schemaReady=$portal&&($GLOBALS['portalSchemaReady']??false);
+ $staff=$schemaReady?me():null;
+ $identity=$schemaReady&&standard()?activeParticipant():null;
  $nav=$portal?portalNavigation($identity,$staff):'';
  $search=$portal?publicSearchBar($route==='catalog'?publicSearchTerm():''):'';
  $subnav=$portal?portalAreaNavigation($staff):'';
  $notice=$_SESSION['notice']??null;unset($_SESSION['notice']);
- $css=h(asset('portal-v2.css').'?v=42');$js=h(asset('portal-v2.js').'?v=14');
+ $css=h(asset('portal-v2.css').'?v=43');$js=h(asset('portal-v2.js').'?v=15');
  $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-password-reset','participant-password-code','participant-unsubscribe','participant-enrol',
   'participant-cancel','participant-email-preference','participant-sponsor-preferences','participant-sharing','participant-real-access'],true)?
   'wrap account-entry':'wrap';
@@ -174,12 +175,14 @@ function page(string $title,string $body,array $meta=[]): void {
   '<link rel=apple-touch-icon sizes=180x180 href="'.h(appIconUrl(180)).'"><meta name=theme-color content="#091522">';
  $extra.=seoHead($title,$meta);
  $footer=portalFooter($meta);
- $cookieNotice=empty($meta['desk_camera'])?
-  '<aside class="cookie-notice no-print" aria-labelledby=cookie-notice-title data-cookie-notice><div class=wrap>'.
-  '<div><strong id=cookie-notice-title><span aria-hidden=true>🍪</span> Informativa cookie</strong>'.
+ $cookieText='<div><strong><span aria-hidden=true>🍪</span> Informativa cookie</strong>'.
   '<p>Eventizer usa cookie tecnici per la sessione e la sicurezza. Non usa cookie propri di profilazione. '.
-  'Le mappe incorporate nelle schede evento sono fornite da Google Maps e possono usare cookie propri.</p></div>'.
-  '<button type=button hidden>Accetto</button></div></aside>':'';
+  'Le mappe incorporate nelle schede evento sono fornite da Google Maps e possono usare cookie propri.</p></div>';
+ $cookieNotice=empty($meta['desk_camera'])?
+  '<aside class="cookie-notice no-print" aria-label="Informativa cookie" data-cookie-notice hidden><div class=wrap>'.
+  $cookieText.'<button type=button>Accetto</button></div></aside>'.
+  '<noscript><aside class="cookie-notice no-print" aria-label="Informativa cookie"><div class=wrap>'.
+  $cookieText.'</div></aside></noscript>':'';
  echo '<!doctype html><html lang=it><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>'.h($browserTitle).
   '</title><link rel=stylesheet href="'.$css.'"><script defer src="'.$js.'"></script>'.$extra.'</head><body class="area-'.h($area).
   ($staff&&standard()?' has-role-nav':'').(!empty($meta['desk_camera'])?' desk-camera-page':'').'">'.

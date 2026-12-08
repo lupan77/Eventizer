@@ -146,7 +146,6 @@ SQL);
 }
 
 function portalAccount(string $email,bool $test): ?array {
- ensureAccountSchema();
  $identity=strtolower(trim($email));
  return one('SELECT * FROM portal_accounts WHERE identity_email=? AND test_only=? ORDER BY (email=?) DESC,id LIMIT 1',
   [$identity,(int)$test,$identity]);

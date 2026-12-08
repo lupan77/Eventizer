@@ -3,8 +3,7 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 require __DIR__.'/base.php';
-require __DIR__.'/campaign-schema.php';
-require __DIR__.'/account-schema.php';
+require __DIR__.'/migrations.php';
 
 try{
  if($argc!==2)throw new DomainException('Uso: php app/reset-admin-password.php EMAIL (nuova password da standard input).');
@@ -17,7 +16,7 @@ try{
  if(!($cfg['complete']??false))throw new DomainException('Completa prima l’installazione del portale.');
  $db=db($cfg);
  $db->exec('SET search_path TO amv_web, pg_catalog');
- ensureAccountSchema();
+ requirePortalSchema();
  atomic(function()use($address,$hash){
   query('SELECT pg_advisory_xact_lock(68170425)');
   $matches=rows('SELECT id FROM users WHERE identity_email=? AND active AND admin AND NOT test_only LIMIT 2 FOR UPDATE',[$address]);

@@ -6,6 +6,7 @@ require __DIR__.'/app/routes.php';
 require __DIR__.'/app/navigation.php';
 require __DIR__.'/app/seo.php';
 require __DIR__.'/app/install.php';
+require __DIR__.'/app/migrations.php';
 require __DIR__.'/app/access.php';
 require __DIR__.'/app/manage.php';
 require __DIR__.'/app/admin-roster.php';
@@ -27,7 +28,6 @@ require __DIR__.'/app/appearance.php';
 require __DIR__.'/app/mail-transport.php';
 require __DIR__.'/app/mail-queue.php';
 require __DIR__.'/app/account-schema.php';
-require __DIR__.'/app/event-schema.php';
 require __DIR__.'/app/mail-admin.php';
 require __DIR__.'/app/campaign-content.php';
 require __DIR__.'/app/campaign-queue.php';
@@ -69,8 +69,8 @@ try{
  if(!($cfg['complete']??false))initialize();
  if($route==='setup')amvRedirect('admin-login');
  $db=db($cfg);$db->exec('SET search_path TO amv_web, pg_catalog');
- ensureAccountSchema();
- ensureEventSchema();
+ if(portalSchemaVersion()!==PORTAL_SCHEMA_VERSION)error(503,'Aggiornamento del portale in corso. Riprova più tardi.');
+ $portalSchemaReady=true;
  bindRoute($routeParams);
  if(!isPublicProduction()||!in_array($route,['home','catalog','event','cover','social-image','site-logo','robots','sitemap'],true))
   header('X-Robots-Tag: noindex, nofollow');

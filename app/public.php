@@ -64,16 +64,6 @@ function sendCalendar(array $event): never {
  }
  exit;
 }
-function ensureFeaturedColumn(): void {
- $column=one("SELECT 1 FROM pg_catalog.pg_attribute
-  WHERE attrelid='events'::regclass AND attname='featured' AND NOT attisdropped");
- if($column)return;
- atomic(function(){
-  query("SET LOCAL lock_timeout = '4s'");
-  query('ALTER TABLE events ADD COLUMN IF NOT EXISTS featured boolean NOT NULL DEFAULT false');
- });
-}
-
 function publicSearchTerm(): string {
  $value=$_GET['q']??'';
  if(!is_string($value)||strlen($value)>480||!preg_match('//u',$value))return '';
@@ -180,12 +170,11 @@ function publicCatalog(string $route): void {
    catalogSeo('catalog',array_key_exists('tag',$_GET)||array_key_exists('q',$_GET)));
   return;
  }
- ensureFeaturedColumn();
  $featured=rows("SELECT id,slug,title,venue,locality,online_url,cover_present,test_only,start_at,end_at,
   (SELECT hash FROM event_social_images WHERE event_id=events.id) AS social_image_hash
   FROM events WHERE published AND NOT archived AND NOT test_only
-  ORDER BY CASE WHEN featured THEN 0 WHEN end_at<CURRENT_TIMESTAMP THEN 1 ELSE 2 END,
-  (end_at>=CURRENT_TIMESTAMP) DESC,CASE WHEN end_at>=CURRENT_TIMESTAMP THEN start_at END,
+  ORDER BY (end_at>=CURRENT_TIMESTAMP) DESC,featured DESC,
+  CASE WHEN end_at>=CURRENT_TIMESTAMP THEN start_at END,
   end_at DESC,id DESC LIMIT 4");
  page('Eventi',homeBannerMarkup().'<section id=eventi class=featured-events><h2>In evidenza</h2>'.cards($featured).'</section>',catalogSeo('home'));
 }
