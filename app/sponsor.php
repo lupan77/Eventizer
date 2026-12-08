@@ -185,7 +185,10 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
     if(!$operator)throw new DomainException('L’utente non ha un accesso operativo attivo per questo evento.');
     $changed=query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?) ON CONFLICT DO NOTHING',[$id,$sid])->rowCount();
    }
-   if($changed)audit($action==='remove-user'?'accesso sponsor rimosso':'accesso sponsor assegnato',$eid,$sid);
+   if($changed){
+    query('UPDATE users SET version=version+1 WHERE id=?',[$id]);
+    audit($action==='remove-user'?'accesso sponsor rimosso':'accesso sponsor assegnato',$eid,$sid);
+   }
    return $changed;
   });
   flash($action==='remove-user'?'Associazione rimossa.':($changed?'Utente associato.':'L’utente era già associato.'));

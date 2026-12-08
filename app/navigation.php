@@ -12,7 +12,7 @@ function primaryNavSection(): string {
  return match(true){
   in_array($route,['home','catalog','event','participant-enrol'],true)=>'events',
   in_array($route,['participant-profile','participant-email-preference','participant-sponsor-preferences','participant-sharing'],true)=>'profile',
-  in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-password-reset','participant-password-code'],true)=>'login',
+  in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-password-reset','participant-password-code','participant-operating-password','participant-operating-password-code'],true)=>'login',
   str_starts_with($route,'participant-')=>'my-events',
   default=>'',
  };

@@ -110,25 +110,34 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   }
   $name=field('fullname',210);$password=inputPassword('password');
   if($name==='')throw new DomainException('Inserisci il nome della persona.');
-  $hash=$password!==''||!$uid?makePassword('password'):null;
+  $hash=$password!==''?makePassword('password'):null;
   $isAdmin=isset($_POST['admin']);$active=isset($_POST['active']);
   $organizerIds=roleAssignmentIds('organizer_events',$events);
   $deskIds=roleAssignmentIds('desks',$events);
   $standIds=roleAssignmentIds('stands',$stands);
   $pins=is_array($_POST['pins']??null)?$_POST['pins']:[];
   atomic(function()use(&$uid,$name,$email,$hash,$isAdmin,$active,$events,$stands,$deskIds,$standIds,$pins,$cfg,$test,$organizerIds){
+   $identityEmail=strtolower(trim($email));
    query('SELECT pg_advisory_xact_lock(68170425)');
+   query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$identityEmail]);
+   $current=$uid?(one('SELECT admin,active,password_hash FROM users WHERE id=? FOR UPDATE',[$uid])??
+    throw new DomainException('Utente non più disponibile.')):null;
+   $activating=$active&&(!$current||!flag($current['active']));
+   if($activating&&$hash===null&&($current['password_hash']??null)===null&&mailMode(participantMailSettings())!=='graph')
+    throw new DomainException('Per lasciare all’utente la scelta della password operativa, attiva Exchange Online.');
    if($uid){
-    $current=one('SELECT admin,active FROM users WHERE id=? FOR UPDATE',[$uid]);
     if(!$test&&(!$isAdmin||!$active)&&flag($current['admin'])&&flag($current['active'])&&
-       !one('SELECT id FROM users WHERE admin AND active AND NOT test_only AND id<>? LIMIT 1',[$uid]))
-      throw new DomainException('Mantieni almeno un amministratore attivo.');
+       $current['password_hash']!==null&&
+       !one('SELECT id FROM users WHERE admin AND active AND password_hash IS NOT NULL AND NOT test_only AND id<>? LIMIT 1',[$uid]))
+      throw new DomainException('Mantieni almeno un amministratore attivo con una password operativa.');
     query('UPDATE users SET name=?,email=?,password_hash=COALESCE(?,password_hash),admin=?,active=?,version=version+1 WHERE id=?',
       [$name,$email,$hash,(int)$isAdmin,(int)$active,$uid]);
    }else{
     $uid=(int)one('INSERT INTO users(name,email,password_hash,admin,active,test_only) VALUES(?,?,?,?,?,?) RETURNING id',
       [$name,$email,$hash,(int)$isAdmin,(int)$active,(int)$test])['id'];
    }
+   if($activating)
+    query('UPDATE portal_accounts SET password_version=password_version+1 WHERE identity_email=? AND NOT test_only',[$identityEmail]);
    foreach($events as $e){
     $id=(int)$e['id'];
     if(isset($organizerIds[$id]))
@@ -184,11 +193,13 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   newPasswordInput().button('Reimposta password del partecipante').'</form></section>';
  $displayName=$u['name']??trim(($account['first_name']??'').' '.($account['last_name']??''));
  $body.='<section class=surface>'.($account?'<h2>Ruoli operativi</h2>':'').
- ($assignment&&!$uid?'<p>Imposta la password operativa per abilitare l’accesso allo sponsor <strong>'.h($assignment['name']).'</strong>.</p>':'').
+ ($assignment&&!$uid?'<p>Salva per abilitare l’accesso allo sponsor <strong>'.h($assignment['name']).'</strong>.</p>':'').
  post('admin-user',$params).'<div class=split>'.
  in('Nome','fullname',$displayName,'text',true,'maxlength=210').
  in('Email','email',$u['email']??$account['email']??'','email',true,$account||$u?'readonly':'').'</div>'.
- newPasswordInput($uid?'Nuova password operativa, facoltativa':'Password operativa',!$uid).
+ newPasswordInput('Nuova password operativa, facoltativa',false).
+ (($u['password_hash']??null)===null?'<p class=muted>Con Exchange Online attivo, puoi lasciare il campo vuoto: '.
+  'l’utente sceglierà la propria password al prossimo accesso, dopo aver verificato l’email.</p>':'').
  check('Account attivo','active',!$u||flag($u['active'])).check('Amministratore della piattaforma','admin',flag($u['admin']??false)).
  '<p class=muted>Per i ruoli operativi sono disponibili solo gli eventi in corso o futuri.</p>';
  $organizerChoices=$deskChoices=$standChoices='';

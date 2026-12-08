@@ -11,6 +11,7 @@ const AMV_ROUTES = [
  'participant-activate'=>'/accedi/attiva',
  'participant-real-access'=>'/accedi/iscrizioni-reali', 'participant-staff'=>'/accedi/password', 'participant-staff-legacy'=>'/accedi/account-operativo',
  'participant-password-reset'=>'/accedi/password/dimenticata', 'participant-password-code'=>'/accedi/password/reimposta',
+ 'participant-operating-password'=>'/accedi/password/operativa', 'participant-operating-password-code'=>'/accedi/password/operativa/codice',
  'participant-unsubscribe'=>'/accedi/annulla-avvisi', 'participant-home'=>'/i-miei-eventi',
  'participant-profile'=>'/accedi/profilo', 'participant-photo'=>'/accedi/profilo/foto',
  'participant-email-preference'=>'/accedi/profilo/avvisi',

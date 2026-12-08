@@ -82,6 +82,37 @@ try{
  checkReset($excluded['account']===null&&!isset($excluded['outbox_id'])&&
   !one("SELECT 1 FROM mail_outbox WHERE kind='code' AND recipient=?",[$admin]),
   'The global admin must not receive a reset code, even with a participant account on the same address.');
+
+ $pending='pending-admin@example.test';
+ query("INSERT INTO users(name,email,admin) VALUES('Pending admin',?,true)",[$pending]);
+ query('INSERT INTO portal_accounts(email,password_hash) VALUES(?,?)',[$pending,$oldHash]);
+ checkReset(operatingPasswordPending($pending)&&!staffPasswordMatches($pending,$oldPassword),
+  'A pending operator cannot use their participant password to sign in.');
+ checkReset(createPasswordResetChallenge($settings,$pending)['account']===null,
+  'Ordinary password recovery cannot set up a pending operator.');
+ checkReset(createPasswordResetChallenge($settings,$admin,true)['account']===null&&
+  createPasswordResetChallenge($settings,$address,true)['account']===null,
+  'First-time setup cannot reset an existing admin password or change a participant password.');
+ $setup=createPasswordResetChallenge($settings,$pending,true);
+ checkReset(isset($setup['outbox_id']),'A pending admin must be able to request a first-time setup code.');
+ $setupCode='';
+ $result=processOneMail($settings,$setup['outbox_id'],transport:static function(string $to,string $subject,string $body)use($pending,&$setupCode){
+  if($to===$pending&&preg_match('/\b([0-9]{6})\b/',$body,$match))$setupCode=$match[1];
+ });
+ $_POST=['code'=>$setupCode,'password'=>'OperatingPassword3!'];
+ checkReset(($result['state']??null)==='accepted'&&verifyEmailCode($setup),'The setup code must reach the mailbox and verify.');
+ checkReset(!verifyEmailCode(['purpose'=>'reset']+$setup),'The setup code cannot be reused as a reset code.');
+ checkReset(updatePasswordFromCode($setup,makePassword('password'))&&!operatingPasswordPending($pending)&&
+  count(staffPasswordMatches($pending,$_POST['password']))===1,'Setup must enable password login.');
+ checkReset(!updatePasswordFromCode($setup,$oldHash)&&password_verify($oldPassword,portalAccount($pending,false)['password_hash']),
+  'Setup must be single-use and leave the separate participant password unchanged.');
+
+ $operator='pending-operator@example.test';
+ query("INSERT INTO users(name,email) VALUES('Pending operator',?)",[$operator]);
+ $outdated=createPasswordResetChallenge($settings,$operator,true);
+ query('UPDATE users SET password_hash=?,version=version+1 WHERE email=?',[$oldHash,$operator]);
+ checkReset(!updatePasswordFromCode($outdated,makePassword('password'))&&count(staffPasswordMatches($operator,$oldPassword))===1,
+  'Setting the password as admin must invalidate any previously issued setup challenge.');
 }finally{
  if(session_status()===PHP_SESSION_ACTIVE)session_write_close();
  foreach(new FilesystemIterator($sessions) as $file)unlink($file->getPathname());
