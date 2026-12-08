@@ -1,0 +1,48 @@
+<?php
+declare(strict_types=1);
+defined('AMV') || exit;
+
+const EMAIL_CODE_MINUTES=5;
+const EMAIL_CODE_DIGITS=6;
+const EMAIL_CODE_ATTEMPTS=5;
+
+function emailCodeHash(array $challenge,string $code): string {
+ global $cfg;
+ return hash_hmac('sha256',implode('|',[$challenge['purpose'],$challenge['email'],$challenge['nonce'],$code]),$cfg['secret']);
+}
+
+function emailCodeChallenge(string $purpose,string $address): array {
+ $code=str_pad((string)random_int(0,10**EMAIL_CODE_DIGITS-1),EMAIL_CODE_DIGITS,'0',STR_PAD_LEFT);
+ $challenge=['purpose'=>$purpose,'email'=>$address,'nonce'=>bin2hex(random_bytes(16)),
+  'expires'=>time()+EMAIL_CODE_MINUTES*60,'attempts'=>0];
+ return $challenge+['hash'=>emailCodeHash($challenge,$code),'code'=>$code];
+}
+
+function queueEmailCode(array $settings,array $challenge,string $subject,string $intro): int {
+ return queuePortalMail($settings,'code',$challenge['email'],$subject,
+  "$intro: ".$challenge['code'].".\n\nScade tra ".EMAIL_CODE_MINUTES.
+  ' minuti. Inseriscilo nella pagina del portale aperta nel browser. Se non hai richiesto il codice, ignora questa email.',
+  $challenge['expires']);
+}
+
+function emailCodeInput(): string {
+ return in('Codice di '.EMAIL_CODE_DIGITS.' cifre','code','','text',true,
+  'inputmode=numeric autocomplete=one-time-code pattern="[0-9]{'.EMAIL_CODE_DIGITS.'}" maxlength='.EMAIL_CODE_DIGITS);
+}
+
+function emailCodeAvailable(array $challenge): bool {
+ return isset($challenge['nonce'])&&$challenge['expires']>time()&&$challenge['attempts']<EMAIL_CODE_ATTEMPTS;
+}
+
+function verifyEmailCode(array $challenge): bool {
+ $scope='email-code-'.$challenge['purpose'];
+ if(!rateAttempt($scope.'-ip',$_SERVER['REMOTE_ADDR']??'',60)||!rateAttempt($scope.'-address',$challenge['email'],12))
+  error(429,'Troppi tentativi. Riprova tra dieci minuti.');
+ $code=field('code',32);
+ return preg_match('/\A[0-9]{'.EMAIL_CODE_DIGITS.'}\z/',$code)&&hash_equals($challenge['hash'],emailCodeHash($challenge,$code));
+}
+
+function emailCodeCurrent(array $challenge): bool {
+ return one("SELECT 1 FROM mail_outbox WHERE id=? AND kind='code' AND recipient=? AND expires_at>clock_timestamp()",
+  [$challenge['outbox_id'],$challenge['email']])!==null;
+}

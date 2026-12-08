@@ -118,7 +118,7 @@ function initialize(): never {
     in('Utente di installazione','boot_user','','text',false).in('Password temporanea','boot_password','','password',false).
    '<p>Se il database esiste già, lascia vuoti questi campi. Le credenziali temporanee non vengono salvate.</p></details>'.
    button('Prepara il database');
- }else $body.=in('Nome','fullname').in('Email','email','','email').in('Password, almeno 8 caratteri','password','','password').button('Crea amministratore');
+ }else $body.=in('Nome','fullname').in('Email','email','','email').newPasswordInput('Password').button('Crea amministratore');
  page('Installazione',$body.'</form></section>');exit;
 }
 

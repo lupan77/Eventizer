@@ -65,6 +65,18 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
  if($saving){
   if($test)error(403,'Le abilitazioni di prova non possono essere riattivate.');
   if($account&&field('action')==='enrol')enrolPortalAccount($account,$params);
+  if(field('action')==='reset-participant-password'){
+   if(!$account||empty($account['password_hash']))error(404,'Password del partecipante non disponibile.');
+   $hash=makePassword('password');
+   atomic(function()use($account,$hash){
+    if(query('UPDATE portal_accounts SET password_hash=?,password_version=password_version+1
+     WHERE id=? AND NOT test_only AND password_hash IS NOT NULL',[$hash,$account['id']])->rowCount()!==1)
+     throw new DomainException('Password del partecipante non disponibile.');
+    audit('password partecipante reimpostata dall’amministratore');
+   });
+   flash('Password del partecipante aggiornata.');
+   amvRedirect('admin-user',$params);
+  }
   $email=$u['email']??$account['identity_email']??email();
   if(!$uid&&!$account){
    $duplicate=one('SELECT id FROM portal_identities WHERE email=?',[$email]);
@@ -154,13 +166,16 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
    ($account['linkedin']!==''?'<p><a href="'.h($account['linkedin']).'" rel="noopener noreferrer" target=_blank>Profilo LinkedIn</a></p>':'').'</section>';
  }
  if($account)$body.=portalEnrolmentForm($account,$events,$params);
+ if(!empty($account['password_hash']))$body.='<section class=surface><h2>Password del partecipante</h2>'.
+  post('admin-user',$params).'<input type=hidden name=action value=reset-participant-password>'.
+  newPasswordInput().button('Reimposta password del partecipante').'</form></section>';
  $displayName=$u['name']??trim(($account['first_name']??'').' '.($account['last_name']??''));
  $body.='<section class=surface>'.($account?'<h2>Ruoli operativi</h2>':'').
  ($assignment&&!$uid?'<p>Imposta la password operativa per abilitare l’accesso allo sponsor <strong>'.h($assignment['name']).'</strong>.</p>':'').
  post('admin-user',$params).'<div class=split>'.
  in('Nome','fullname',$displayName,'text',true,'maxlength=210').
  in('Email','email',$u['email']??$account['email']??'','email',true,$account||$u?'readonly':'').'</div>'.
- in($uid?'Nuova password, facoltativa':'Password operativa, almeno 8 caratteri','password','','password',!$uid).
+ newPasswordInput($uid?'Nuova password operativa, facoltativa':'Password operativa',!$uid).
  check('Account attivo','active',!$u||flag($u['active'])).check('Amministratore della piattaforma','admin',flag($u['admin']??false)).
  '<fieldset><legend>Ruolo Organizer per evento</legend><p class=muted>Consente di gestire solo gli eventi selezionati.</p>';
  foreach($organizerEvents as $e)
