@@ -5,6 +5,7 @@ defined('AMV') || exit;
 function catalog(string $r): void {
  if(in_array($r,['robots','sitemap'],true))servePublicDiscovery($r);
  if($r==='site-logo')outputBrandImage(@file_get_contents(SITE_LOGO,false,null,0,2_000_001));
+ if($r==='home-social-image')servePortalImage(HOME_SOCIAL_IMAGE);
  if($r==='home-banner-image'){
   $slot=id('slot');
   if($slot<1||$slot>HOME_BANNER_LIMIT)error(404,'Immagine non disponibile.');

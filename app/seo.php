@@ -33,8 +33,10 @@ function catalogSeo(string $route,bool $filtered=false): array {
  $description=$settings[$catalog?'catalog_seo_description':'home_seo_description']??'';
  $fallback=$catalog?'Consulta il catalogo degli eventi, scopri date, sedi e programmi e iscriviti online.':
   'Scopri gli eventi di '.siteTitle().', consulta i programmi e iscriviti online.';
+ $homeImage=$route==='home'?homeSocialImageParams():[];
  return ['title'=>$title,'browser_title'=>siteBrowserTitle(),'description'=>seoDescription($description,$fallback),'canonical'=>productionUrl($route),
-  'noindex'=>$filtered,'image'=>PRODUCT_URL.'/assets/global-azure.jpg','image_alt'=>'Eventi della community',
+  'noindex'=>$filtered,'image'=>$homeImage?productionUrl('home-social-image',$homeImage):PRODUCT_URL.'/assets/global-azure.jpg',
+  'image_alt'=>$homeImage?siteTitle():'Eventi della community',
   'structured'=>['@context'=>'https://schema.org','@type'=>$catalog?'CollectionPage':'WebSite',
    'name'=>$title?:($catalog?'I nostri eventi':siteTitle()),'url'=>productionUrl($route)]];
 }

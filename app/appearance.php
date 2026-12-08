@@ -4,6 +4,7 @@ defined('AMV') || exit;
 
 const APPEARANCE_SETTINGS=STORAGE.'/appearance.php';
 const SITE_LOGO=STORAGE.'/site-logo.image';
+const HOME_SOCIAL_IMAGE=STORAGE.'/home-social.image';
 const HOME_BANNER_LIMIT=5;
 const HOME_BANNER_INTERVAL_DEFAULT=8;
 const HOME_BANNER_INTERVAL_MIN=5;
@@ -30,6 +31,12 @@ function siteMark(): string {
  return is_file(SITE_LOGO)
   ? '<img class=site-logo src="'.h(url('site-logo')).'" alt="">'
   : '<span aria-hidden=true>E</span>';
+}
+
+function homeSocialImageParams(): array {
+ if(!is_file(HOME_SOCIAL_IMAGE))return [];
+ $hash=hash_file('sha256',HOME_SOCIAL_IMAGE);
+ return $hash===false?[]:['v'=>substr($hash,0,12)];
 }
 
 function homeBannerImagePath(int $slot): string {
@@ -177,6 +184,13 @@ function manageAppearance(bool $isPost): void {
     'tags'=>implode("\n",publicTags(field('tags',1800)))];
    setupWrite($settings+appearanceSettings(),APPEARANCE_SETTINGS);
    flash('SEO e tag aggiornati.');
+  }elseif($action==='home-social-image'){
+   savePortalImage(uploadedPortalImage('home_social_image',PORTAL_IMAGE_LIMIT,400,180,5000,3500),HOME_SOCIAL_IMAGE);
+   flash('Immagine social della home aggiornata.');
+  }elseif($action==='remove-home-social-image'){
+   if(is_file(HOME_SOCIAL_IMAGE)&&!unlink(HOME_SOCIAL_IMAGE))
+    throw new DomainException('Impossibile rimuovere l’immagine social della home.');
+   flash('Immagine social predefinita della home ripristinata.');
   }elseif($action==='logo'){
    saveBrandImage(brandImageUpload('site_logo'),SITE_LOGO);
    flash('Logo aggiornato.');
@@ -184,7 +198,7 @@ function manageAppearance(bool $isPost): void {
    if(is_file(SITE_LOGO)&&!unlink(SITE_LOGO))throw new DomainException('Impossibile rimuovere il logo.');
    flash('Logo rimosso.');
   }else error(405,'Operazione non disponibile.');
-  amvRedirect('admin-appearance',$action==='seo'||$action==='browser-title'?['scheda'=>'seo']:[]);
+  amvRedirect('admin-appearance',in_array($action,['seo','browser-title','home-social-image','remove-home-social-image'],true)?['scheda'=>'seo']:[]);
  }
  $tab=$_GET['scheda']??(id('slot')?'home':'identita');
  if(!in_array($tab,['home','seo'],true))$tab='identita';
@@ -207,7 +221,20 @@ function manageAppearance(bool $isPost): void {
    in('Titolo SEO del catalogo','catalog_seo_title',$settings['catalog_seo_title']??'','text',false,'maxlength=180').
    in('Descrizione SEO del catalogo','catalog_seo_description',$settings['catalog_seo_description']??'','text',false,'maxlength=450').
    '</div><label>Tag del footer, uno per riga<textarea name=tags rows=4 maxlength=1800>'.
-   h($settings['tags']??"Azure\nMicrosoft\nCloud\nCommunity").'</textarea></label>'.button('Salva SEO e tag').'</form></section>';
+   h($settings['tags']??"Azure\nMicrosoft\nCloud\nCommunity").'</textarea></label>'.button('Salva SEO e tag').'</form>'.
+   '<h3>Immagine social della home</h3>'.
+   '<p>Usata solo quando condividi il link della home. Non modifica la testata, il catalogo o le anteprime dei singoli eventi.</p>'.
+   '<form method=post enctype="multipart/form-data" action="'.h(url('admin-appearance',['scheda'=>'seo'])).'">'.csrf().
+   '<input type=hidden name=action value=home-social-image>'.
+   '<label>Immagine condivisa<input type=file name=home_social_image required accept="image/jpeg,image/png,image/webp"></label>'.
+   '<p class=muted>Consigliato: 1200 × 630 pixel. JPG, PNG o WebP fino a 4 MB. Senza un caricamento viene usata l’immagine predefinita.</p>'.
+   button('Salva immagine social').'</form>';
+  if($image=homeSocialImageParams()){
+   $body.='<p>'.a('home-social-image','Vedi immagine attuale',$image).'</p>'.
+    post('admin-appearance',['scheda'=>'seo']).'<input type=hidden name=action value=remove-home-social-image>'.
+    button('Ripristina immagine predefinita','secondary').'</form>';
+  }
+  $body.='</section>';
   page('Aspetto del portale',$body);return;
  }
  $identity='<div class="brand brand-preview">'.siteMark().(siteShowHeading()?'<strong>'.h(siteTitle()).'</strong>':'').'</div>';

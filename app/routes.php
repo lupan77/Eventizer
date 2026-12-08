@@ -5,7 +5,7 @@ defined('AMV') || exit;
 const AMV_ROUTES = [
  'robots'=>'/robots.txt', 'sitemap'=>'/sitemap.xml',
  'app-manifest'=>'/applicazione/manifest.webmanifest', 'app-icon'=>'/applicazione/icona',
- 'home-banner-image'=>'/testata/immagine',
+ 'home-banner-image'=>'/testata/immagine', 'home-social-image'=>'/immagine-social',
  'home'=>'/', 'catalog'=>'/eventi', 'event'=>'/eventi/{event}', 'calendar'=>'/eventi/{event}/calendario', 'cover'=>'/eventi/{event}/copertina', 'site-logo'=>'/marchio', 'social-image'=>'/eventi/{event}/immagine-social',
  'participant-login'=>'/accedi', 'participant-code'=>'/accedi/codice', 'participant-register'=>'/accedi/registrati',
  'participant-activate'=>'/accedi/attiva',
