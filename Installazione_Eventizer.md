@@ -6,7 +6,7 @@ Eventizer è il portale di gestione eventi. L’indirizzo di produzione previsto
 
 Esegui il [backup](README.md#aggiornamenti-e-backup) e sospendi i worker. Aggiorna `index.php`, `app/` e `assets/` dalla stessa revisione, conservando `storage/` e le regole del server web. Prima di riaprire il portale e riattivare i cron, esegui `php app/migrate.php` con lo stesso utente di PHP-FPM. Il ruolo PostgreSQL deve poter modificare le tabelle. Se il comando termina con codice diverso da `0`, mantieni la manutenzione attiva e controlla l’errore in standard error. Per provare la procedura, ripristina un dump della versione precedente in un database separato con gli invii disattivati.
 
-Sulla copia, verifica che `php app/migrate.php` segnali lo schema aggiornato alla prima esecuzione e già aggiornato alla seconda. Prima di riaprire al pubblico, controlla che il portale non restituisca più 503 e che `php app/mail-worker.php` e `php app/agenda-worker.php` terminino con codice `0`. Per il worker email, verifica inoltre che **Amministrazione → Servizio email** riporti un passaggio recente.
+Sulla copia, verifica che `php app/migrate.php` segnali lo schema aggiornato alla prima esecuzione e già aggiornato alla seconda. Prima di riaprire al pubblico, controlla che il portale non restituisca più 503 e che `php app/mail-worker.php` e `php app/agenda-worker.php` terminino con codice `0`. Per il worker email, verifica inoltre che **Amministrazione → Comunicazioni → Servizio email** riporti un passaggio recente.
 
 ## Cosa caricare
 
@@ -126,7 +126,7 @@ Il comando non crea account e non cambia ruoli o permessi. Dopo il messaggio di 
 ## Configura Microsoft 365 / Exchange Online
 
 1. Nel tenant della casella dedicata crea un’app a singolo tenant in **Microsoft Entra → Registrazioni app**. Annota l’ID tenant e l’ID applicazione (client). In **Applicazioni aziendali** apri la stessa app e annota l’ID oggetto del service principal.
-2. In Eventizer, apri **Amministrazione → Servizio email**, salva gli ID e l’UPN o l’ID oggetto della casella dedicata. Usa **Genera certificato** e poi **Scarica certificato pubblico**. Carica il file PEM in **Certificati e segreti → Certificati** della registrazione app. La chiave privata rimane cifrata sul server applicativo.
+2. In Eventizer, apri **Amministrazione → Comunicazioni → Servizio email**, salva gli ID e l’UPN o l’ID oggetto della casella dedicata. Usa **Genera certificato** e poi **Scarica certificato pubblico**. Carica il file PEM in **Certificati e segreti → Certificati** della registrazione app. La chiave privata rimane cifrata sul server applicativo.
 3. In Exchange Online assegna `Application Mail.Send` al service principal con un ambito limitato alla casella. Usa il solo permesso con ambito circoscritto. Eventuali assegnazioni `Mail.Send` a livello di tenant in Entra si sommano ai permessi applicativi di Exchange. [Exchange Online Application RBAC](https://learn.microsoft.com/exchange/permissions-exo/application-rbac)
 4. Nel portale seleziona **Exchange Online** e salvalo, poi usa **Invia una prova alla mia email**. La pagina mostra se Microsoft Graph ha accettato il messaggio. Controlla la ricezione nella casella di destinazione.
 
@@ -163,7 +163,7 @@ Con `crond`, aggiungi questa riga a `/etc/cron.d/amv-mail` adattando utente e pe
 * * * * * apache /usr/bin/php /var/www/html/portale/app/mail-worker.php
 ```
 
-Il worker dà precedenza ai codici di accesso e applica il tempo di attesa restituito da Microsoft quando riceve HTTP 429. In **Amministrazione → Servizio email** trovi l’ultimo passaggio completato (anche a coda vuota), l’ultimo errore e l’attesa del messaggio più vecchio. Il pannello segnala se non c’è un passaggio completato da 3 minuti, se una comunicazione è ancora programmata dopo l’orario previsto o se un codice in attesa scade entro 2 minuti. La VM applicativa deve restare operativa con il worker attivo durante l’invio.
+Il worker dà precedenza ai codici di accesso e applica il tempo di attesa restituito da Microsoft quando riceve HTTP 429. In **Amministrazione → Comunicazioni → Servizio email** trovi l’ultimo passaggio completato (anche a coda vuota), l’ultimo errore e l’attesa del messaggio più vecchio. Il pannello segnala se non c’è un passaggio completato da 3 minuti, se una comunicazione è ancora programmata dopo l’orario previsto o se un codice in attesa scade entro 2 minuti. La VM applicativa deve restare operativa con il worker attivo durante l’invio.
 
 Per verificare il recupero password senza Exchange Online, usa un database PostgreSQL temporaneo e vuoto:
 
@@ -269,6 +269,7 @@ In fondo a **Profilo**, apri **Dati Sponsor** e scegli un evento per autorizzare
 3. Scrivi l’oggetto e il messaggio. Se parti da **Scrivi agli iscritti** nella scheda evento, il pubblico dell’evento è già selezionato. L’editor supporta titoli, grassetto, corsivo, sottolineatura, aumento e riduzione della dimensione del testo, elenchi e link HTTPS. Puoi incorporare fino a tre immagini JPG o PNG da 500 kB ciascuna. Le immagini caricate vengono incluse nel messaggio. Il backup della cartella `storage/` deve includere anche questi file.
 4. Salva la bozza, verifica il numero di indirizzi e scegli **Metti in coda ora** oppure **Programma invio** indicando data e ora in Italia. Il worker esegue entrambi gli invii. Puoi annullare una comunicazione programmata fino all’avvio. Il pubblico viene ricalcolato all’avvio e l’idoneità verificata prima dell’invio a ciascun destinatario.
 5. Apri la scheda della comunicazione per leggere l’anteprima, seguire l’avanzamento o esportare il CSV con esiti e tentativi per indirizzo. Se il portale perde la conferma durante un invio, il report indica **Esito da verificare**. Usa la traccia di Exchange prima di riprovare per evitare un duplicato.
+6. In **Storico**, usa **Elimina comunicazione** su una voce **Concluso** oppure **Elimina tutte le comunicazioni concluse**. Dopo la conferma vengono eliminati anche i report dal portale. Le email già inviate e le comunicazioni in altri stati rimangono invariate.
 
 ### Quote di invio e recapito
 
@@ -278,7 +279,7 @@ Il portale invia un messaggio per indirizzo. Per impostazione iniziale riserva a
 
 ### Prova senza Exchange
 
-In **Amministrazione → Servizio email** scegli **Disattivata**. Puoi salvare bozze e collaudare le iscrizioni, ma per inviare comunicazioni è necessario Exchange Online. Le comunicazioni già programmate per Exchange riprendono quando lo riattivi; quelle programmate nella precedente modalità Test non vengono inviate.
+In **Amministrazione → Comunicazioni → Servizio email** scegli **Disattivata**. Puoi salvare bozze e collaudare le iscrizioni, ma per inviare comunicazioni è necessario Exchange Online. Le comunicazioni già programmate per Exchange riprendono quando lo riattivi; quelle programmate nella precedente modalità Test non vengono inviate.
 
 ## Personalizza testata e home
 

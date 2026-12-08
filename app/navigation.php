@@ -37,7 +37,7 @@ function portalAreaNavigation(?array $staff): string {
  $items=match($area){
   'admin'=>standard()&&flag($staff['admin'])&&$route!=='admin-login'?[
    ['admin','Gestione eventi'],['admin-users','Utenti e ruoli'],['admin-appearance','Aspetto del portale'],
-   ['admin-campaigns','Comunicazioni'],['admin-mail','Servizio email'],
+   ['admin-campaigns','Comunicazioni'],
   ]:[],
   'desk'=>in_array($route,['desk-login','desk-account'],true)?[]:($event?[
    ['desk-fast','Scansiona QR',$event],
@@ -56,6 +56,7 @@ function portalAreaNavigation(?array $staff): string {
  foreach($items as $item){
   [$destination,$label]=$item;
   $active=$route===$destination||($destination==='desk-fast'&&$route==='desk-scan')||
+   ($destination==='admin-campaigns'&&(str_starts_with($route,'admin-campaign')||$route==='admin-mail'))||
    ($destination==='desk'&&$route==='desk-arrival')||
    ($destination==='desk-queue'&&in_array($route,['desk-batches','badge'],true));
   $html.='<a href="'.h(url($destination,$item[2]??[])).'"'.
