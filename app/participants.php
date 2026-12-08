@@ -144,6 +144,7 @@ function participantEventAccount(string $address,bool $testEvent): ?array {
 }
 
 function participantPasswordStep(string $address): never {
+ if(operatingPasswordPending($address))startOperatingPasswordSetup($address);
  unset($_SESSION['participant_challenge']);
  $_SESSION['participant_password']=['email'=>$address,'expires'=>time()+600];
  amvRedirect('participant-staff');
@@ -293,6 +294,7 @@ function participantStaffAccess(bool $isPost): void {
   $destination=$_SESSION['participant_return_route']??'participant-enrol';
   $invite=$_SESSION['participant_return_invite']??null;
   if(operatingAccountExists($address)){
+   if(operatingPasswordPending($address))startOperatingPasswordSetup($address);
    foreach(staffPasswordMatches($address,$password) as $staff){
     resetStaffAttempts($address);
     signInPortalOperator($staff);
@@ -342,7 +344,7 @@ function verifyParticipantCode(bool $isPost): void {
    if(operatingAccountExists($address))participantPasswordStep($address);
    $verified=atomic(function()use($address,$challenge){
     query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$address]);
-    if(!emailCodeCurrent($challenge))return null;
+    if(operatingAccountExists($address)||!emailCodeCurrent($challenge))return null;
     $account=portalAccount($address,false);
     if(isset($challenge['verify_account'])){
      if((int)($account['id']??0)!==$challenge['verify_account'])return null;
@@ -377,6 +379,8 @@ function participantPortal(string $route,bool $isPost): void {
  if($route==='participant-staff'){participantStaffAccess($isPost);return;}
  if($route==='participant-password-reset'){requestPasswordReset($isPost);return;}
  if($route==='participant-password-code'){finishPasswordReset($isPost);return;}
+ if($route==='participant-operating-password'){requestPasswordReset($isPost,true);return;}
+ if($route==='participant-operating-password-code'){finishPasswordReset($isPost,true);return;}
  $identity=activeParticipant();
  if($route==='participant-enrol'){eventEnrolment(id('e'),$identity,$isPost);return;}
  if($route==='participant-activate'){

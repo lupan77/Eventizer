@@ -104,7 +104,9 @@ Da **Amministrazione** crea l’evento e, nella relativa scheda, gli stand. Vai 
 
 L’accesso tramite email e password mostra le aree assegnate. L’accesso tramite PIN apre il solo desk selezionato. Limite tentativi e interruttore desk si configurano per singolo evento. Puoi aggiungere più utenti allo stesso sponsor.
 
-Puoi partire anche da **Amministrazione → Gestisci evento → Sponsor → Utenti associati**. Seleziona un utente e premi **Associa utente**. Per un profilo registrato senza credenziali operative si apre la scheda utente con lo sponsor già selezionato. Imposta la password operativa e salva. La stessa schermata dello sponsor permette di rimuovere un’associazione.
+Con **Exchange Online** e il worker email attivi, lascia vuoto il campo **Nuova password operativa** per far scegliere la prima password all’utente. Quando attivi l’accesso operativo, le sue sessioni da partecipante vengono invalidate. Al prossimo accesso dal portale, oppure tramite **Imposta la prima password operativa** nell’area operativa, l’utente richiede un codice via email, sceglie la password e accede con la nuova credenziale. Se esiste già una password operativa, lasciare il campo vuoto la mantiene. Se Exchange Online è disattivato, per attivare un nuovo accesso operativo serve una password impostata dall’amministratore.
+
+Puoi partire anche da **Amministrazione → Gestisci evento → Sponsor → Utenti associati**. Seleziona un utente e premi **Associa utente**. Per un profilo registrato senza credenziali operative si apre la scheda utente con lo sponsor già selezionato: salva l’assegnazione. La stessa schermata dello sponsor permette di rimuovere un’associazione.
 
 ## Attiva gli account senza inviare email dal portale
 

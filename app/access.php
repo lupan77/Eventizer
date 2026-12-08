@@ -43,7 +43,7 @@ function staffPasswordMatches(string $mail,string $password): array {
  $key=($_SERVER['REMOTE_ADDR']??'').'|'.$mail;
  if(!rateAttempt('staff',$key,8))error(429,'Troppi tentativi. Riprova tra dieci minuti.');
  $users=rows('SELECT id,name,email,version,admin,password_hash,test_only FROM users WHERE identity_email=? AND active
-  AND NOT test_only ORDER BY id',[$mail]);
+  AND NOT test_only AND password_hash IS NOT NULL ORDER BY id',[$mail]);
  if(!$users)password_verify($password,'$2y$10$RWcN6U8xQ7uk5Qmu11lRuuf9RvetpV4/vpiZn3fGl/7mrrWrXzdFu');
  return array_filter($users,fn($user)=>password_verify($password,$user['password_hash']));
 }
@@ -82,7 +82,8 @@ function staffLogin(string $route,bool $isPost,int $eventId=0): void {
  $alternate=$route==='desk-account'?'<p>'.a('desk-login','Usa il PIN della postazione',$params).'</p>':'';
  page($title,heading($title).'<section class="surface setup">'.$message.post($route,$params).
   in('Email','email','','email',true,'autocomplete=username').in('Password','password','','password',true,'autocomplete=current-password').
-  button('Accedi').'</form>'.($route==='admin-login'?'':passwordResetLink()).$alternate.'</section>');
+  button('Accedi').'</form><p>'.a('participant-operating-password','Imposta la prima password operativa').'</p>'.
+  ($route==='admin-login'?'':passwordResetLink()).$alternate.'</section>');
 }
 
 function staffAreas(): void {

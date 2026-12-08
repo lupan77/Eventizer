@@ -171,6 +171,7 @@ function page(string $title,string $body,array $meta=[]): void {
  $notice=$_SESSION['notice']??null;unset($_SESSION['notice']);
  $js=h(asset('portal-v2.js').'?v=20');
  $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-password-reset','participant-password-code','participant-unsubscribe','participant-enrol',
+  'participant-operating-password','participant-operating-password-code',
   'participant-cancel','participant-email-preference','participant-sponsor-preferences','participant-sharing','participant-real-access'],true)?
   'wrap account-entry':'wrap';
  $extra=portalEditorAssets();
