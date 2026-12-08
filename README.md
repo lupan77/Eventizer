@@ -170,7 +170,7 @@ git clone https://github.com/lupan77/Eventizer.git
 cd Eventizer
 ```
 
-Il repository è privato: per clonarlo serve un account autorizzato. Nella directory servita dal sito copia **solo** `index.php`, `app/`, `assets/` e `storage/`, includendo i file nascosti dentro `app/` e `storage/`. Non esporre la copia Git, il file con la chiave d'installazione o altri file non necessari. Tra i file dell'applicazione, solo `storage/` deve essere scrivibile dall'utente che esegue PHP.
+Nella directory servita dal sito copia **solo** `index.php`, `app/`, `assets/` e `storage/`, includendo i file nascosti dentro `app/` e `storage/`. Non esporre la copia Git, il file con la chiave d'installazione o altri file non necessari. Tra i file dell'applicazione, solo `storage/` deve essere scrivibile dall'utente che esegue PHP.
 
 **Apache.** Abilita `mod_rewrite` e consenti `AllowOverride FileInfo AuthConfig` nella directory del portale, in modo che Apache applichi anche i divieti di accesso dei file `app/.htaccess` e `storage/.htaccess`. Il repository non contiene un `.htaccess` nella root: crealo accanto a `index.php` o integra queste regole nel file già presente:
 
@@ -203,8 +203,10 @@ Per un'installazione in sottocartella, su Nginx aggiungi il prefisso al `locatio
 ### 2. Completa il wizard
 
 1. Genera una chiave per questa installazione con `php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'`. Nella configurazione riservata del pool PHP-FPM (fuori da Git) imposta `env[EVENTIZER_INSTALLER_KEY] = "<chiave generata>"` e ricarica PHP-FPM. Limita l'accesso al wizard finché non hai completato entrambe le fasi. Apri la home in HTTPS oppure `/installazione` (fallback `index.php?r=setup`) e usa la chiave in entrambi i passaggi. Dopo l'installazione rimuovi l'impostazione e ricarica PHP-FPM.
-2. **Collega PostgreSQL.** Indica il nome del portale, host, porta, nome del database, utente, password e modalità TLS. Se la CA non è già nota al client PostgreSQL, indica il percorso del file CA leggibile da PHP. Se il database esiste già, lascia vuoti i campi delle credenziali temporanee. Altrimenti il wizard può crearlo collegandosi al database di servizio `postgres` con un ruolo autorizzato a creare il database e assegnarne la proprietà all'utente applicativo.
-3. **Crea il primo amministratore.** Inserisci nome, email e una password conforme ai requisiti mostrati nel modulo. Il wizard crea lo schema `amv_web` durante la configurazione del database e salva lo stato in `storage/config.php`. Al termine accedi da `/amministrazione`.
+2. **Collega PostgreSQL.** Indica il nome del portale, host, porta, nome del database, utente, password e modalità TLS. Se la CA non è già nota al client PostgreSQL, indica il percorso del file CA leggibile da PHP. Crea prima il ruolo applicativo in PostgreSQL. Se il database esiste già, lascia vuoti i campi delle credenziali temporanee; il ruolo applicativo deve poter creare lo schema nel database. Altrimenti il wizard può creare il database collegandosi al database di servizio `postgres` con un ruolo autorizzato a crearlo e assegnarne la proprietà al ruolo applicativo.
+3. **Crea il primo amministratore.** Inserisci nome, email e una password conforme ai requisiti mostrati nel modulo. Il primo passaggio crea lo schema `amv_web` e le tabelle di base; il secondo applica le migrazioni e crea l'amministratore. Il wizard salva lo stato in `storage/config.php`. Non occorre eseguire `app/migrate.php` a mano per una nuova installazione. Al termine accedi da `/amministrazione`.
+
+Una nuova installazione non contiene eventi, iscrizioni o dati dimostrativi. Per trasferire un'istanza esistente su un altro server, ripristina insieme il backup PostgreSQL e la directory `storage/` invece di avviare il wizard, e verifica che la configurazione punti al database ripristinato.
 
 ### 3. Configura l'email e fai la prima prova
 
@@ -250,6 +252,15 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
 1. Salva un backup del **database PostgreSQL** (ad esempio con `pg_dump` in formato custom) e di tutta la directory **`storage/`** in una destinazione riservata. Il database contiene iscrizioni, QR, presenze, foto profilo e nuove copertine; `storage/` contiene la configurazione, il segreto applicativo, asset caricati e, se presenti, impostazioni, certificato e chiave cifrata del servizio email. Conserva insieme i due backup.
 2. Durante la finestra di manutenzione, sospendi i worker e distribuisci `index.php`, `app/` e `assets/` dalla stessa revisione, conservando `storage/` e le regole del server web. È importante aggiornare PHP e CSS insieme: il portale cambia la versione nell'URL dei fogli di stile per sostituire la copia in cache.
 3. Dalla directory del portale, esegui `php app/migrate.php` con lo stesso utente di PHP-FPM e PHP CLI con `pdo_pgsql`. Il ruolo PostgreSQL configurato deve poter modificare le tabelle. Il comando è ripetibile: riapri il servizio solo dopo un esito positivo (codice di uscita `0`). Le visite e i worker non migrano il database. Verifica `/amministrazione`, una pagina evento, un accesso, il desk e il worker, quindi riattiva i cron.
+
+   Esempio per Nginx con pool PHP-FPM eseguito da `www-data` (adatta percorso e utente al server):
+
+   ```bash
+   cd /var/www/eventizer && \
+     sudo -u www-data ls -l storage/config.php app/migrate.php && \
+     sudo -u www-data php app/migrate.php
+   ```
+
 4. Per verificare la procedura di ripristino, ripristina database e `storage/` su un'istanza separata con gli invii bloccati prima di avviare il worker. Non usare la produzione per la prima prova di ripristino.
 
 La precedente modalità di prova del portale non è più disponibile. Gli eventi storici di prova restano consultabili in amministrazione ma non sono pubblicabili: duplicali come bozze se vuoi riusarli. I profili preesistenti di prova richiedono una verifica dell'indirizzo prima di essere riutilizzati; se esiste già un profilo ordinario con quella email, questo ha la precedenza. I vecchi ruoli operativi di prova non vengono promossi. Controlla gli amministratori e le assegnazioni già presenti prima dell'aggiornamento. Le configurazioni SMTP legacy non inviano più: seleziona Exchange Online per riprendere gli invii ordinari e verifica le comunicazioni già pianificate con SMTP.
