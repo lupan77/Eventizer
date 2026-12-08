@@ -83,7 +83,7 @@ function staffLogin(string $route,bool $isPost,int $eventId=0): void {
  page($title,heading($title).'<section class="surface setup">'.$message.post($route,$params).
   in('Email','email','','email',true,'autocomplete=username').in('Password','password','','password',true,'autocomplete=current-password').
   button('Accedi').'</form><p>'.a('participant-operating-password','Imposta la prima password operativa').'</p>'.
-  ($route==='admin-login'?'':passwordResetLink()).$alternate.'</section>');
+  passwordResetLink().$alternate.'</section>');
 }
 
 function staffAreas(): void {
