@@ -50,6 +50,28 @@ if(bannerCarousel){
 }
 
 const navToggle=document.querySelector(".nav-toggle");
+document.querySelectorAll(".role-picker").forEach(picker=>{
+    const count=picker.querySelector("[data-role-count]");
+    const updateCount=()=>{
+        const selected=picker.querySelectorAll("input:checked").length;
+        count.textContent=selected?" ("+selected+")":"";
+    };
+    picker.addEventListener("change",updateCount);
+    picker.addEventListener("invalid",()=>{picker.open=true;},true);
+    window.addEventListener("pageshow",updateCount);
+    updateCount();
+});
+document.querySelectorAll("[data-role-desk]").forEach(option=>{
+    const checkbox=option.querySelector("input[type=checkbox]");
+    const pin=option.querySelector("input[type=password]");
+    const updatePin=()=>{
+        pin.disabled=!checkbox.checked;
+        pin.closest("label").hidden=pin.disabled;
+    };
+    checkbox.addEventListener("change",updatePin);
+    window.addEventListener("pageshow",updatePin);
+    updatePin();
+});
 const eventEditorTabs=document.querySelector("[data-event-editor-tabs]");
 if(eventEditorTabs){
     const tabs=[...document.querySelectorAll("[data-admin-event-tabs] [data-event-tab]")];

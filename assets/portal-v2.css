@@ -14,6 +14,11 @@ button:hover,.button:hover{background:#a5efff}
 .danger{background:#b44c61;border-color:#ee8999;color:white}
 .danger:hover{background:#95354b}
 .danger:focus-visible{outline-color:#ffbac7}
+.role-picker{margin:0;border:0;padding:0}
+.role-picker>summary{margin:0;background:var(--control);border:1px solid #42627c;border-radius:8px;padding:.55rem .65rem;overflow-wrap:anywhere}
+.role-picker>summary:hover{border-color:var(--cyan)}
+.role-options{max-height:18rem;overflow:auto;margin-top:.4rem;padding:.7rem .65rem;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
+.role-options>label:last-child,.role-options>[data-role-desk]:last-child>label:last-of-type{margin-bottom:0}
 .rich-editor-tools:not([hidden]){display:flex;flex-wrap:wrap;gap:.45rem;margin-bottom:.55rem;align-items:flex-start}
 .rich-editor-tools button,.rich-editor-tools summary{font:inherit;font-weight:650;font-size:.86rem;background:#173049;color:var(--ink);border:1px solid #40617d;border-radius:.5rem;padding:.38rem .63rem;min-height:2.1rem;cursor:pointer}
 .rich-editor-tools button:hover,.rich-editor-tools summary:hover{background:#23415b}

@@ -69,4 +69,10 @@ checkEditor(str_contains($html,'name="published" value=1 checked')&&str_contains
  'Recovery must retain checked settings and explicit image removal.');
 checkEditor(substr_count($html,'<strong>Modifica</strong>')===2&&!str_contains($html,'<script>alert(2)</script>')&&
  str_contains($html,'Seleziona di nuovo le immagini'),'Recovery must retain safe rich text and warn about interrupted uploads.');
+$recoveryLink=static fn(string $href): string=>'<a href="'.h($href).'" target=_blank rel=noopener>Controlla lo stato dell’evento</a>';
+checkEditor(str_contains($html,$recoveryLink(url('admin-event',['e'=>42]))),'Recovery must open the existing event in a separate tab.');
+ob_start();
+eventEditorRecovery(0);
+$html=ob_get_clean();
+checkEditor(str_contains($html,$recoveryLink(url('admin'))),'Recovery for a new event must open the event list, not a blank editor.');
 echo "Event editor checks passed.\n";

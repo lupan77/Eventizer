@@ -97,8 +97,8 @@ function saveSponsor(array $event,?array $sponsor): never {
  $remove=isset($_POST['remove_logo']);
  if($logo!==null&&$remove)throw new DomainException('Scegli se rimuovere o sostituire il logo.');
  $eventId=(int)$event['id'];
- $id=atomic(function()use($eventId,$sponsor,$name,$logo,$remove,$globalAdmin){
-  $current=one('SELECT test_only FROM events WHERE id=? AND NOT archived FOR UPDATE',[$eventId]);
+ [$id,$assignable]=atomic(function()use($eventId,$sponsor,$name,$logo,$remove,$globalAdmin){
+  $current=one('SELECT test_only,('.ROLE_ASSIGNABLE_EVENT.') AS assignable FROM events e WHERE id=? AND NOT archived FOR UPDATE',[$eventId]);
   if(!$current||(flag(me()['test_only'])&&!flag($current['test_only'])))throw new DomainException('Evento non disponibile.');
   if(!$sponsor){
    $created=one("INSERT INTO sponsors(event_id,name,logo) VALUES(?,?,decode(?,'base64')) RETURNING id",
@@ -116,9 +116,9 @@ function saveSponsor(array $event,?array $sponsor): never {
    query($update.' WHERE id=? AND event_id=?',array_merge($params,[$id,$eventId]));
   }
   audit($sponsor?'sponsor aggiornato':'sponsor creato',$eventId,$id);
-  return $id;
+  return [$id,flag($current['assignable'])];
  });
- $associateUsers=!$sponsor&&$globalAdmin;
+ $associateUsers=!$sponsor&&$globalAdmin&&$assignable;
  flash($sponsor?'Sponsor aggiornato.':($associateUsers?'Sponsor creato. Ora puoi associare gli utenti.':'Sponsor creato.'));
  amvRedirect($associateUsers?'admin-sponsors':'admin-sponsor-edit',['e'=>$eventId,'s'=>$id]);
 }
@@ -154,8 +154,11 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
  $params=['e'=>$eid,'s'=>$sid];
  $test=(int)flag($event['test_only']);
  $testAdmin=(int)flag(me()['test_only']);
+ $assignable=flag(one('SELECT ('.ROLE_ASSIGNABLE_EVENT.') AS assignable FROM events e WHERE id=?',[$eid])['assignable']??false);
  if($saving){
   $action=field('action');
+  if($action!=='remove-user'&&!$assignable)
+   throw new DomainException('Non è possibile assegnare utenti a uno stand di un evento non attivo.');
   $selection=field('member',32);
   if(!preg_match('/\A(user|profile):([1-9][0-9]*)\z/',$selection,$match))
    throw new DomainException('Scegli un utente.');
@@ -169,13 +172,14 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
   if($match[1]!=='user')error(400,'Utente non disponibile.');
   $changed=atomic(function()use($action,$id,$eid,$sid,$testAdmin){
    query('SELECT pg_advisory_xact_lock(68170425)');
-   $current=one('SELECT e.test_only FROM sponsors s JOIN events e ON e.id=s.event_id
+   $current=one('SELECT e.test_only,('.ROLE_ASSIGNABLE_EVENT.') AS assignable FROM sponsors s JOIN events e ON e.id=s.event_id
     WHERE s.id=? AND e.id=? AND NOT e.archived FOR UPDATE OF s,e',[$sid,$eid]);
    if(!$current||($testAdmin&&!flag($current['test_only'])))
     throw new DomainException('Sponsor non disponibile.');
    if($action==='remove-user')$changed=query('DELETE FROM sponsor_users m USING users u WHERE m.sponsor_id=? AND m.user_id=?
     AND u.id=m.user_id AND (NOT CAST(? AS boolean) OR u.test_only)',[$sid,$id,$testAdmin])->rowCount();
    else{
+    if(!flag($current['assignable']))throw new DomainException('Non è possibile assegnare utenti a uno stand di un evento non attivo.');
     $operator=one('SELECT id FROM users WHERE id=? AND active AND (NOT test_only OR CAST(? AS boolean))
      AND (NOT CAST(? AS boolean) OR test_only)',[$id,(int)flag($current['test_only']),$testAdmin]);
     if(!$operator)throw new DomainException('L’utente non ha un accesso operativo attivo per questo evento.');
@@ -189,13 +193,13 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
  }
  $assigned=rows('SELECT u.id,u.name,u.email,u.active FROM sponsor_users m JOIN users u ON u.id=m.user_id
   WHERE m.sponsor_id=? AND (NOT CAST(? AS boolean) OR u.test_only) ORDER BY u.name,u.email,u.id',[$sid,$testAdmin]);
- $operators=rows('SELECT id,name,email,test_only FROM users u WHERE active AND (NOT test_only OR CAST(? AS boolean))
+ $operators=$assignable?rows('SELECT id,name,email,test_only FROM users u WHERE active AND (NOT test_only OR CAST(? AS boolean))
   AND (NOT CAST(? AS boolean) OR test_only)
-  AND NOT EXISTS(SELECT 1 FROM sponsor_users m WHERE m.sponsor_id=? AND m.user_id=u.id) ORDER BY lower(name),email,id',[$test,$testAdmin,$sid]);
- $profiles=rows("SELECT id,trim(concat_ws(' ',first_name,last_name)) AS name,email,test_only FROM portal_accounts p
+  AND NOT EXISTS(SELECT 1 FROM sponsor_users m WHERE m.sponsor_id=? AND m.user_id=u.id) ORDER BY lower(name),email,id',[$test,$testAdmin,$sid]):[];
+ $profiles=$assignable?rows("SELECT id,trim(concat_ws(' ',first_name,last_name)) AS name,email,test_only FROM portal_accounts p
   WHERE (NOT test_only OR CAST(? AS boolean)) AND (NOT CAST(? AS boolean) OR test_only)
   AND NOT EXISTS(SELECT 1 FROM users u WHERE u.identity_email=p.identity_email AND u.test_only=p.test_only)
-  ORDER BY name,email,id",[$test,$testAdmin]);
+  ORDER BY name,email,id",[$test,$testAdmin]):[];
  $body=heading('Utenti associati',$sponsor['name']).'<div class=toolbar>'.
   a('admin-sponsors','Torna agli sponsor',['e'=>$eid]).a('admin-sponsor-edit','Modifica sponsor',$params).'</div>'.
   '<section class="surface setup"><h2>'.h($event['title']).'</h2>';
@@ -208,7 +212,8 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
    button('Rimuovi','secondary').'</form></li>';
   $body.='</ul>';
  }
- if($operators||$profiles){
+ if(!$assignable)$body.='<p class=muted>Si possono assegnare nuovi utenti solo agli stand degli eventi attivi.</p>';
+ elseif($operators||$profiles){
   $body.='<div class=sponsor-member-add>'.post('admin-sponsors',$params).'<input type=hidden name=action value=add-user>'.
    '<label>Utente<select name=member required><option value="">Scegli un utente</option>';
   foreach(['user'=>[$operators,'Accesso operativo attivo'],'profile'=>[$profiles,'Profili da abilitare']] as $type=>[$users,$label]){
