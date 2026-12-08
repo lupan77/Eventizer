@@ -4,7 +4,7 @@ Eventizer è il portale di gestione eventi. L’indirizzo di produzione previsto
 
 ## Aggiorna il portale esistente
 
-Esegui il [backup](README.md#aggiornamenti-e-backup), poi aggiorna `index.php`, `app/` e `assets/` dalla stessa revisione del repository. Conserva `storage/` e le regole del server web. Al primo accesso con la nuova versione, il portale aggiorna automaticamente le tabelle. Il ruolo PostgreSQL deve poter modificare le tabelle esistenti. Usa `/amministrazione` per ritrovare gli eventi e gli utenti.
+Esegui il [backup](README.md#aggiornamenti-e-backup) e sospendi i worker. Aggiorna `index.php`, `app/` e `assets/` dalla stessa revisione, conservando `storage/` e le regole del server web. Prima di riaprire il portale e riattivare i cron, esegui `php app/migrate.php` con lo stesso utente di PHP-FPM. Il ruolo PostgreSQL deve poter modificare le tabelle. Se il comando termina con codice diverso da `0`, mantieni la manutenzione attiva e controlla l’errore in standard error. Per provare la procedura, ripristina un dump della versione precedente in un database separato con gli invii disattivati.
 
 ## Cosa caricare
 
@@ -161,13 +161,21 @@ Con `crond`, aggiungi questa riga a `/etc/cron.d/amv-mail` adattando utente e pe
 * * * * * apache /usr/bin/php /var/www/html/portale/app/mail-worker.php
 ```
 
-Il worker dà precedenza ai codici di accesso e applica il tempo di attesa restituito da Microsoft quando riceve HTTP 429. La coda e le tabelle delle comunicazioni vengono create dal portale al primo utilizzo. La VM applicativa deve restare operativa con il worker attivo durante l’invio.
+Il worker dà precedenza ai codici di accesso e applica il tempo di attesa restituito da Microsoft quando riceve HTTP 429. In **Amministrazione → Servizio email** trovi l’ultimo passaggio completato (anche a coda vuota), l’ultimo errore e l’attesa del messaggio più vecchio. Il pannello segnala se non c’è un passaggio completato da 3 minuti, se una comunicazione è ancora programmata dopo l’orario previsto o se un codice in attesa scade entro 2 minuti. La VM applicativa deve restare operativa con il worker attivo durante l’invio.
+
+Per verificare il recupero password senza Exchange Online, usa un database PostgreSQL temporaneo e vuoto:
+
+```bash
+EVENTIZER_TEST_PG_DSN='pgsql:dbname=eventizer_test' php tests/password-reset-integration.php
+```
+
+Il test crea lo schema e i dati fittizi nel database indicato, che va eliminato dopo l'esecuzione. Puoi specificare le credenziali tramite `PGUSER` e `PGPASSWORD`. Nessuna email viene inviata.
 
 ## Crea e pubblica un evento
 
 1. Apri **Amministrazione → Nuovo evento**. Inserisci il nome, il nome univoco nell’URL, la località, l’indirizzo e gli orari di inizio e fine. L’editor propone un nome univoco mentre scrivi il nome dell’evento. Puoi modificarlo prima di salvare.
 2. Scrivi la descrizione con l’editor e carica l’immagine di intestazione, consigliata a 1200 × 400 pixel (rapporto 3:1). La stessa immagine compare nella scheda del catalogo. Per la sede, il portale mostra la mappa ricavata dall’indirizzo. Per scegliere un punto preciso incolla l’URL di incorporamento o il codice fornito da **Condividi → Incorpora una mappa**. [Guida di Google Maps](https://support.google.com/maps/answer/7101463?hl=it)
-3. Configura la capienza e scegli **Pubblica nel catalogo**, **Abilita Desk** e **Abilita Area Sponsor**. Puoi anche mettere in evidenza l’evento nella home. Salva e usa **Apri pagina pubblica**. La pagina è disponibile in `/eventi/nome-univoco`.
+3. Configura la capienza e scegli **Pubblica nel catalogo**, **Abilita Desk** e **Abilita Area Sponsor**. Nella home vengono mostrati prima gli eventi attivi messi in evidenza, poi gli altri appuntamenti attivi. Gli eventi conclusi riempiono solo gli eventuali posti rimasti: tra questi hanno priorità quelli selezionati esplicitamente. Salva e usa **Apri pagina pubblica**. La pagina è disponibile in `/eventi/nome-univoco`.
 4. I visitatori scelgono **Iscriviti**, accedono o creano un account e tornano alla conferma dell’evento. L’iscrizione compare al desk e in **I miei eventi**, dopo il controllo della capienza.
 
 ### Anteprima e orari delle iscrizioni

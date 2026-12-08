@@ -100,7 +100,6 @@ function waitlistOfferValid(array $offer): bool {
 }
 
 function changeWaitlist(int $eventId,array $account,bool $join): void {
- ensureMailQueue();
  atomic(function()use($eventId,$account,$join){
   $event=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$eventId]);
   if(!$event||flag($event['test_only'])!==flag($account['test_only'])||!waitlistOpen($event))
@@ -179,7 +178,6 @@ function eventWaitlistSummary(string $address): string {
 }
 
 function queueEventOperations(): void {
- ensureMailQueue();
  $list=rows('SELECT id FROM events WHERE waitlist_enabled AND published AND NOT archived AND start_at>clock_timestamp()
   AND NOT test_only
   AND (registrations_open_at IS NULL OR registrations_open_at<=clock_timestamp())

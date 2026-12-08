@@ -100,11 +100,7 @@ function adminRosterAction(int $id,string $list): void {
  }
  if(!in_array($action,['category','cancel'],true)||($action==='cancel'&&$list!=='admin-registrations'))
   error(405,'Operazione non disponibile.');
- if($action==='cancel'){
-  if(($_POST['confirm']??null)!=='1')throw new DomainException('Conferma l’annullamento dell’iscrizione.');
-  ensureMailQueue();
-  ensureCampaignSchema();
- }
+ if($action==='cancel'&&($_POST['confirm']??null)!=='1')throw new DomainException('Conferma l’annullamento dell’iscrizione.');
  atomic(function()use($id,$person,$action){
   $current=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$id])??throw new DomainException('Evento non disponibile.');
   if($action==='category'){
@@ -147,7 +143,6 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
  $people=rows(adminRosterSql($present).' LIMIT 50 OFFSET ?',[$id,($page-1)*50]);
  $delivery=[];
  if(!$present&&$people){
-  ensureMailQueue();
   $ids=array_column($people,'id');
   $marks=implode(',',array_fill(0,count($ids),'?'));
   $delivery=array_column(rows("SELECT t.person_id,m.state FROM ticket_resends t JOIN mail_outbox m ON m.id=t.outbox_id

@@ -58,7 +58,6 @@ function sessionizeEndpointId(string $value): string {
 }
 
 function eventEditor(int $id,bool $saving): void {
- ensureFeaturedColumn();
  $event=$id?adminScopedEvent($id):[];
  if($saving)saveEventEditor($id);
  $GLOBALS['event_assets']=true;
@@ -259,7 +258,6 @@ function saveEventEditor(int $id): never {
   if($removeSocial)throw new DomainException('Scegli se sostituire o rimuovere l’immagine social.');
  }
  if($remove&&$contents!==null)throw new DomainException('Scegli se sostituire o rimuovere l’immagine.');
- ensureMailQueue();
  $id=atomic(function()use($id,$params,$contents,$remove,$socialImage,$removeSocial,$socialAlt,$days,$window,$reminderBody,$offerHours){
   query('SELECT pg_advisory_xact_lock(68170434)');
   if(one('SELECT 1 FROM events WHERE slug=? AND id<>? UNION ALL
@@ -399,7 +397,6 @@ function eventBookingAction(array $event,?string $invite=null): string {
 }
 
 function bookEvent(int $id,array $account,array $details,bool $selfService,?string $invite=null): bool {
- ensureMailQueue();
  return atomic(function()use($id,$account,$details,$selfService,$invite){
   $event=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$id]);
   if(!$event||flag($event['archived'])||flag($event['test_only'])!==flag($account['test_only']))

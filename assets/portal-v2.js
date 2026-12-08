@@ -4,8 +4,9 @@ if (cookieNotice) {
     const storageKey = "eventizer.cookie-notice.v1:" + document.querySelector('link[rel="manifest"]').getAttribute("href");
     try {
         cookieNotice.hidden = localStorage.getItem(storageKey) === "acknowledged";
-    } catch {}
-    button.hidden = false;
+    } catch {
+        cookieNotice.hidden = false;
+    }
     button.addEventListener("click", () => {
         cookieNotice.hidden = true;
         try {

@@ -48,7 +48,6 @@ function participantCancel(int $eventId,array $account,bool $isPost): void {
    flash('Seleziona la casella per confermare l’annullamento.');
    amvRedirect('participant-cancel',['e'=>$eventId]);
   }
-  ensureMailQueue();
   $result=atomic(function()use($eventId,$account){
    $current=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$eventId]);
    if(!$current||flag($current['test_only'])!==flag($account['test_only']))return 'missing';

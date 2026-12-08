@@ -199,8 +199,6 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
 
 function deleteGlobalUser(int $identityId,int $adminId): never {
  $address=strtolower(trim(field('confirm_email',320)));
- ensureMailQueue();
- ensureCampaignSchema();
  $images=atomic(function()use($identityId,$adminId,$address){
   query('SELECT pg_advisory_xact_lock(68170425)');
   query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$address]);

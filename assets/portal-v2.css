@@ -189,6 +189,7 @@ html { scrollbar-gutter:stable both-edges; }
  .has-role-nav .portal-header .top{grid-template-columns:minmax(0,1fr) minmax(10rem,16rem) auto}
 }
 .brand { min-width:0; }
+.top .brand:hover { background:none; }
 .brand strong { min-width:0; overflow-wrap:anywhere; }
 .brand span { flex:0 0 42px; }
 .brand .site-logo {
@@ -539,7 +540,6 @@ article>.roster-links{margin-bottom:.8rem}
 .cookie-notice>.wrap{display:flex;align-items:center;justify-content:space-between;gap:.75rem 1.5rem;margin-block:0;padding-block:.8rem}
 .cookie-notice p{margin:.25rem 0 0;color:var(--muted)}
 .cookie-notice button{background:#0075c9;color:#fff;font-family:var(--font-label);flex:none}
-.cookie-notice button[hidden]{display:none}
 @media(max-width:560px){
  .cookie-notice>.wrap{flex-wrap:wrap;justify-content:flex-end}
 }
