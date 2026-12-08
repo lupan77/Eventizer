@@ -141,6 +141,7 @@ function participantBookingPage(array $event,string $identity,bool $test): void 
   '<div><dt>Categoria</dt><dd>'.h(EVENT_REGISTRATION_KINDS[$event['registration_kind']]).'</dd></div>'.
   '<div><dt>Email</dt><dd>'.h($identity).'</dd></div></dl>'.
   '<div class=booking-actions>'.
+  a('participant-ticket-view','Mostra biglietto',['e'=>$eventId],'button').
   ($event['agenda']?a('participant-agenda','La mia agenda',['e'=>$eventId],'button secondary'):'').
   (feedbackOpen($event)?a('participant-feedback','Lascia un feedback',['e'=>$eventId],'button secondary'):'').
   a('participant-cancel','Annulla iscrizione',['e'=>$eventId],'button secondary booking-cancel').

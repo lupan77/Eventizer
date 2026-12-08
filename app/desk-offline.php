@@ -6,15 +6,19 @@ function deskFast(array $event): void {
  $id=(int)$event['id'];$params=['e'=>$id];
  $body='<section class="surface setup desk-scan" id=desk-offline data-sync="'.h(url('desk-sync',$params)).
   '" data-desktop-scan="'.h(url('desk-scan',$params)).
+  '" data-search="'.h(url('desk',$params+['vista'=>'registrazione']).'#desk-search-heading').
   '" data-scope="'.h(portalBase().':'.$id.':'.me()['id']).'">'.csrf().
   '<h1>Scansiona QR</h1><button type=button id=camera-start disabled>Apri fotocamera</button>'.
   '<video id=camera-video hidden playsinline muted></video>'.
   '<p id=camera-status role=status>Preparazione della scansione…</p>'.
+  '<p id=desk-pending role=status tabindex=-1>Conteggio delle scansioni in attesa non disponibile.</p>'.
+  '<section id=desk-review class=surface aria-labelledby=desk-review-title hidden>'.
+  '<h2 id=desk-review-title>Scansioni da verificare</h2><p id=desk-review-status role=status></p><ul class=list></ul></section>'.
   '<form id=desk-reprint method=post hidden>'.csrf().button('Ristampa badge').'</form>'.
   '<button type=button id=desk-retry class=secondary hidden>Riprova</button>'.
   '<form hidden><input id=badge-code type=hidden data-submit-scan data-no-autofocus></form>'.
   '<noscript><p>Per usare la fotocamera è necessario JavaScript.</p></noscript></section>';
- foreach(['desk-offline.js?v=4','jsqr.js','scanner.js?v=4'] as $script)$body.='<script defer src="'.h(asset($script)).'"></script>';
+ foreach(['desk-offline.js?v=5','jsqr.js','scanner.js?v=4'] as $script)$body.='<script defer src="'.h(asset($script)).'"></script>';
  page('Scansiona QR',$body,['desk_camera'=>true]);
 }
 

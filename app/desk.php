@@ -111,8 +111,8 @@ function reception(string $r,bool $p): void {
   if(!$p)break;
   $first=field('first',100);$last=field('last',100);$email=email();$key=field('request',40);
   if(!$first||!$last||!preg_match('/\A[a-f0-9]{32}\z/',$key))throw new DomainException('Controlla nome, cognome e richiesta.');
-  if(!isset($_POST['privacy']))throw new DomainException('Conferma di aver mostrato l’informativa.');
-  $choice=field('arrival_sharing',8)?:'no';
+  if(($_POST['privacy']??null)!=='1')throw new DomainException('Conferma di aver mostrato l’informativa.');
+  $choice=field('arrival_sharing',8);
   if(!in_array($choice,['yes','no'],true))
    throw new DomainException('Indica se il partecipante ha autorizzato o rifiutato la condivisione.');
   $sharing=$choice==='yes';
@@ -214,7 +214,7 @@ function deskView(array $e,int $id): void {
  $list=$total?rows('SELECT id,first_name,last_name,email,company,job,registration_kind,checked_in,badge_pdf,delivered,sharing,eligible'.
   $roster.$where.' ORDER BY last_name,first_name,id LIMIT '.$size.' OFFSET '.$offset,$queryParams):[];
  $results='<section id=desk-results class=surface><div class=section-head><h2>Partecipanti</h2>'.
-  ($searching?'<span class=pill>'.$total.($total===1?' risultato':' risultati').'</span>':'').'</div>';
+  ($searching?'<span class=pill data-desk-result-count>'.$total.($total===1?' risultato':' risultati').'</span>':'').'</div>';
  if($list)$results.='<ul class=list>';
  $opArgs=['e'=>$id,'size'=>$size,'p'=>$page]+$filters;
  foreach($list as $x){
@@ -264,9 +264,10 @@ function deskView(array $e,int $id): void {
   '<div class="layout desk-arrival-layout">'.$results.'<section class=surface id=desk-arrival><h2>Nuovo arrivo</h2>'.post('desk-arrival',['e'=>$id]).
   '<input type=hidden name=request value="'.bin2hex(random_bytes(16)).'"><div class=split>'.in('Nome','first').in('Cognome','last').'</div>'.
   in('Email','email','','email').in('Azienda','company','','text',false).in('Ruolo','job','','text',false).
-  check('Informativa mostrata','privacy',true).
-  '<label class=toggle><input type=checkbox name=arrival_sharing value=yes checked aria-describedby=arrival-sharing-help> Il partecipante acconsente alla condivisione con gli sponsor</label>'.
-  '<p class=muted id=arrival-sharing-help>Togli la spunta se il partecipante non ha dato il consenso.</p>'.
+  '<label class=toggle><input type=checkbox name=privacy value=1 required>Informativa mostrata</label>'.
+  '<fieldset><legend>Condivisione con gli sponsor</legend>'.
+  '<label class=toggle><input type=radio name=arrival_sharing value=yes required>Il partecipante acconsente</label>'.
+  '<label class=toggle><input type=radio name=arrival_sharing value=no required>Il partecipante non acconsente</label></fieldset>'.
   button('Registra arrivo').'</form></section></div>';
  page('Accoglienza',$html);
 }

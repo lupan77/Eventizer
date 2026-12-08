@@ -81,6 +81,39 @@ if (eventEditor) {
   });
 }
 
+const eventForm = document.querySelector('.event-editor');
+if (eventForm) {
+  const indicator = eventForm.querySelector('[data-event-dirty]');
+  const editors = [...eventForm.querySelectorAll('[contenteditable=true]')];
+  function snapshot() {
+    const data = new FormData(eventForm);
+    data.delete('editor_tab');
+    const values = [...data].map(([name, value]) => [name, typeof value === 'string' ? value :
+      (value.name ? [value.name, value.size, value.lastModified] : null)]);
+    return JSON.stringify([values, editors.map(editor => editor.innerHTML)]);
+  }
+  const initial = snapshot();
+  let dirty = false;
+  function warn(event) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+  function updateDirty() {
+    const changed = snapshot() !== initial;
+    if (changed === dirty) return;
+    dirty = changed;
+    indicator.textContent = dirty ? 'Modifiche non salvate' : '';
+    if (dirty) window.addEventListener('beforeunload', warn);
+    else window.removeEventListener('beforeunload', warn);
+  }
+  eventForm.addEventListener('input', updateDirty);
+  eventForm.addEventListener('change', updateDirty);
+  eventForm.addEventListener('click', event => {
+    if (event.target.closest('[data-event-format], [data-event-emoji], [data-format]')) updateDirty();
+  });
+  eventForm.addEventListener('submit', () => window.removeEventListener('beforeunload', warn));
+}
+
 const agenda = document.querySelector('.event-agenda');
 const filters = agenda?.querySelector('[data-agenda-controls]');
 if (filters) {

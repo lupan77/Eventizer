@@ -86,10 +86,14 @@ function continueParticipantSignIn(int $eventId,string $destination,?string $inv
  amvRedirect('participant-home');
 }
 
-function participantReturnEvent(): ?array {
- if(($_SESSION['participant_return_route']??null)!=='participant-enrol')return null;
- $id=(int)($_SESSION['participant_return_event']??0);
- return $id?one('SELECT id,title FROM events WHERE id=? AND published AND NOT archived AND NOT test_only',[$id]):null;
+function participantReturnEvent(?array $registration=null): ?array {
+ $id=$registration!==null?(int)$registration['event_id']:
+  (($_SESSION['participant_return_route']??null)==='participant-enrol'?(int)($_SESSION['participant_return_event']??0):0);
+ return $id?one('SELECT id,title,start_at FROM events WHERE id=? AND published AND NOT archived AND NOT test_only',[$id]):null;
+}
+
+function participantEventContext(?array $event): string {
+ return $event?$event['title'].' · '.formatEventTime($event['start_at']):'';
 }
 
 function participantBookingOwner(string $address): array {
@@ -182,7 +186,7 @@ function completeParticipantSignIn(array $account,?array $registration=null): ne
   $signupEvent=$registration['event_id'];
   $signupInvite=$registration['invite'];
   if($signupEvent&&one('SELECT 1 FROM events WHERE id=? AND published AND NOT archived AND NOT test_only',[$signupEvent]))
-   amvRedirect('event',['e'=>$signupEvent]+($signupInvite===null?[]:['invito'=>$signupInvite]));
+   continueParticipantSignIn($signupEvent,'participant-enrol',$signupInvite);
   amvRedirect('participant-profile');
  }
  continueParticipantSignIn($eventId,$destination,$invite);
@@ -196,10 +200,11 @@ function participantEntry(string $route,bool $isPost): void {
  $event=$register?participantSignupEvent():participantReturnEvent();
  $invite=$_SESSION['participant_return_invite']??null;
  $signupContext=$event?hash('sha256',json_encode([(int)$event['id'],$invite],JSON_THROW_ON_ERROR)):'';
- $title=$register?'Registrati':'Accedi ai tuoi eventi';
+ $registerLabel=$event?'Crea account e continua':'Registrati';
+ $title=$register?$registerLabel:'Accedi ai tuoi eventi';
  $otherRoute=$register?'participant-login':'participant-register';
  $accountActions='<div class="toolbar account-actions"><span>'.($register?'Hai già un account?':'Non hai un account?').'</span>'.
-  a($otherRoute,$register?'Accedi':'Registrati',[],'button secondary').'</div>';
+  a($otherRoute,$register?'Accedi':$registerLabel,[],'button secondary').'</div>';
  $prefill=$_SESSION['participant_prefill'][$route]??'';
  if($isPost){
   if($register&&!hash_equals($signupContext,field('signup_context',64)))
@@ -242,16 +247,17 @@ function participantEntry(string $route,bool $isPost): void {
  }
  $intro=$register?'Inserisci nome, cognome e email per creare un account '.PRODUCT_NAME.'.':
   'Inserisci la tua email per continuare.';
+ if($register&&$event)$intro.=' Creare l’account non prenota un posto. Nel passaggio successivo potrai confermare l’iscrizione o, se attiva, entrare in lista d’attesa.';
  $fields=$register?'<div class=split>'.in('Nome','first_name','','text',true,'autocomplete=given-name maxlength=100').
   in('Cognome','last_name','','text',true,'autocomplete=family-name maxlength=100').'</div>':'';
  $optional=$register?'<div class=split>'.
   in('Azienda, associazione o community (facoltativo)','company','','text',false,'autocomplete=organization maxlength=160').
   in('Ruolo (facoltativo)','job','','text',false,'autocomplete=organization-title maxlength=160').'</div>'.linkedinProfileField(''):'';
- page($title,heading($title,$event['title']??'').'<section class="surface setup"><p>'.h($intro).'</p>'.
+ page($title,heading($title,participantEventContext($event)).'<section class="surface setup"><p>'.h($intro).'</p>'.
   post($route).($register&&$event?'<input type=hidden name=signup_context value="'.h($signupContext).'">':'').
   $fields.in('Email','email',$prefill,'email',true,'autocomplete=email').$optional.
   ($register&&$direct?newPasswordInput('Password'):'').
-  button($register?'Registrati':'Continua').'</form>'.$accountActions.'</section>');
+  button($register?$registerLabel:'Continua').'</form>'.$accountActions.'</section>');
 }
 
 function sendParticipantCode(array $settings,string $address,array $context): never {
@@ -310,7 +316,7 @@ function participantStaffAccess(bool $isPost): void {
   http_response_code(403);
   $message='<p class=alert role=alert>Credenziali non valide.</p>';
  }
- page('Accedi ai tuoi eventi',heading('Accedi ai tuoi eventi',$event['title']??'').'<section class="surface setup">'.$message.
+ page('Accedi ai tuoi eventi',heading('Accedi ai tuoi eventi',participantEventContext($event)).'<section class="surface setup">'.$message.
   post('participant-staff').in('Email','email',$address,'email',true,'autocomplete=username readonly').
   in('Password','password','','password',true,'autocomplete=current-password').button('Accedi').'</form>'.
   passwordResetLink().
@@ -357,7 +363,8 @@ function verifyParticipantCode(bool $isPost): void {
  }
  $retryRoute=isset($challenge['registration'])?'participant-register':'participant-login';
  $_SESSION['participant_prefill'][$retryRoute]=$challenge['email'];
- page('Inserisci il codice',heading('Controlla la tua email').'<section class="surface setup">'.$message.
+ $event=participantReturnEvent($challenge['registration']??null);
+ page('Inserisci il codice',heading('Controlla la tua email',participantEventContext($event)).'<section class="surface setup">'.$message.
   '<p>Il codice inviato via email è valido per '.EMAIL_CODE_MINUTES.' minuti.</p>'.
   post('participant-code').emailCodeInput().
   button('Verifica codice').'</form><p>'.a($retryRoute,'Richiedi un nuovo codice').'</p></section>');

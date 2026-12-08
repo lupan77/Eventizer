@@ -10,9 +10,14 @@
     const retry = desk.querySelector("#desk-retry");
     const video = desk.querySelector("#camera-video");
     const scanResult = desk.querySelector("#camera-status");
+    const pendingStatus = desk.querySelector("#desk-pending");
+    const review = desk.querySelector("#desk-review");
+    const reviewStatus = review.querySelector("#desk-review-status");
+    const reviewList = review.querySelector("ul");
     const reprint = desk.querySelector("#desk-reprint");
     const prefix = `eventizer:desk:${desk.dataset.scope}:`;
     const operation = `${prefix}scan:`;
+    const rejection = `${prefix}rejected:`;
     const stationKey = `${prefix}station`;
     const labels = {
         recorded: "Presenza registrata.",
@@ -21,19 +26,62 @@
     };
     const uuid = () => crypto.randomUUID().replaceAll("-", "");
     const MAX_AGE = 12 * 60 * 60 * 1000;
+    const syncError = "Sincronizzazione non riuscita. Riprova.";
     let roster = new Map();
-    let syncedAt = 0, syncing = false, blocked = false, station, latestKey;
+    let syncedAt = 0, syncing = false, blocked = false, station, latestKey, renderedRejections;
+
+    function stored(namespace) {
+        return Object.keys(localStorage).filter(key => key.startsWith(namespace))
+            .map(key => localStorage.getItem(key)).filter(value => value !== null).map(JSON.parse);
+    }
+
+    const queue = () => stored(operation);
+    const scanTime = new Intl.DateTimeFormat("it-IT", {dateStyle: "short", timeStyle: "medium"});
+    function renderQueue() {
+        const pending = `Scansioni in attesa: ${queue().length}.`;
+        if (pendingStatus.textContent !== pending) pendingStatus.textContent = pending;
+        const rejected = stored(rejection).sort((a, b) => a.at - b.at);
+        const signature = rejected.map(scan => scan.key).join(",");
+        if (renderedRejections === signature) return;
+        renderedRejections = signature;
+        review.hidden = rejected.length === 0;
+        reviewStatus.textContent = `Scansioni respinte da verificare: ${rejected.length}.`;
+        reviewList.replaceChildren(...rejected.map(({key, at}) => {
+            const item = document.createElement("li");
+            const message = document.createElement("p");
+            message.textContent = `${labels.invalid} ${scanTime.format(at)}`;
+            const search = document.createElement("a");
+            search.className = "button secondary";
+            search.href = desk.dataset.search;
+            search.textContent = "Cerca per nome";
+            const done = document.createElement("button");
+            done.type = "button";
+            done.className = "secondary";
+            done.textContent = "Segna come verificata";
+            done.addEventListener("click", () => {
+                try {
+                    localStorage.removeItem(rejection + key);
+                    renderQueue();
+                    (reviewList.querySelector("button") ?? pendingStatus).focus();
+                } catch {
+                    scanResult.textContent = "Impossibile aggiornare le scansioni da verificare.";
+                }
+            });
+            const actions = document.createElement("div");
+            actions.className = "row";
+            actions.append(search, done);
+            item.append(message, actions);
+            return item;
+        }));
+    }
+
     try {
         station = localStorage.getItem(stationKey) || uuid();
         localStorage.setItem(stationKey, station);
+        renderQueue();
     } catch {
         scanResult.textContent = "Memoria locale non disponibile.";
         return;
-    }
-
-    function queue() {
-        return Object.keys(localStorage).filter(key => key.startsWith(operation))
-            .map(key => localStorage.getItem(key)).filter(value => value !== null).map(JSON.parse);
     }
 
     function ready() {
@@ -58,7 +106,9 @@
                     signal: AbortSignal.timeout(12000),
                     body: new URLSearchParams({
                         csrf: desk.querySelector("[name=csrf]").value, station,
-                        pending: Math.min(waiting.length, 500), scans: JSON.stringify(scans), roster: snapshot ? "1" : "0"
+                        pending: Math.min(waiting.length, 500),
+                        scans: JSON.stringify(scans.map(({key, hash, person}) => ({key, hash, person}))),
+                        roster: snapshot ? "1" : "0"
                     })
                 });
                 if (response.redirected || [400, 401, 403, 404].includes(response.status)) {
@@ -78,7 +128,10 @@
                 }
                 if (data.outcomes.length !== scans.length || data.outcomes.some(({ key, outcome }, i) =>
                     key !== scans[i].key || !Object.hasOwn(labels, outcome))) throw new Error("Invalid receipts");
-                data.outcomes.forEach(({ key, outcome, reprint: printUrl }) => {
+                data.outcomes.forEach(({ key, outcome, reprint: printUrl }, index) => {
+                    if (outcome === "invalid" && localStorage.getItem(operation + key) !== null) {
+                        localStorage.setItem(rejection + key, JSON.stringify({key, at: scans[index].at ?? Date.now()}));
+                    }
                     localStorage.removeItem(operation + key);
                     if (key === latestKey) {
                         scanResult.textContent = labels[outcome];
@@ -89,6 +142,7 @@
                         latestKey = undefined;
                     }
                 });
+                renderQueue();
                 if (!scans.length || !queue().length) break;
             }
             retry.hidden = true;
@@ -96,10 +150,12 @@
                 scanResult.textContent = "";
                 delete scanResult.dataset.initial;
             }
+            if (scanResult.textContent === syncError) scanResult.textContent = "";
         } catch {
             if (!ready()) scanResult.textContent = "Connessione necessaria per iniziare.";
             else if (latestKey) scanResult.textContent = "Scansione in coda. Non ancora confermata.";
-            retry.hidden = ready();
+            else scanResult.textContent = syncError;
+            retry.hidden = false;
         } finally {
             syncing = false;
             retry.disabled = blocked;
@@ -142,7 +198,8 @@
                 scanResult.textContent = "Coda piena: sincronizza prima di acquisire altri biglietti.";
             } else {
                 const key = uuid();
-                localStorage.setItem(operation + key, JSON.stringify({ key, hash, person }));
+                localStorage.setItem(operation + key, JSON.stringify({ key, hash, person, at: Date.now() }));
+                renderQueue();
                 latestKey = key;
                 if (navigator.onLine) void sync();
                 else scanResult.textContent = "Scansione in coda. Non ancora confermata.";
@@ -154,6 +211,14 @@
     });
     retry.addEventListener("click", () => void sync(true));
     window.addEventListener("online", () => void sync(true));
+    window.addEventListener("storage", event => {
+        if (event.key !== null && !event.key.startsWith(operation) && !event.key.startsWith(rejection)) return;
+        try {
+            renderQueue();
+        } catch {
+            scanResult.textContent = "Impossibile leggere lo stato delle scansioni.";
+        }
+    });
     window.addEventListener("beforeunload", event => {
         if (!queue().length) return;
         event.preventDefault();

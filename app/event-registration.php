@@ -20,7 +20,7 @@ function configurableRegistrationFields(array $event): array {
 
 function adminRegistrationFields(array $event): string {
  $fields=configurableRegistrationFields($event);
- $body='<section class=surface><h2>Campi di iscrizione</h2><p>Attiva i campi da mostrare anche nei moduli su invito. Le risposte sono facoltative e valgono solo per questo evento.</p>'.
+ $body='<h3>Campi di iscrizione</h3><p>Attiva i campi da mostrare anche nei moduli su invito. Le risposte sono facoltative e valgono solo per questo evento.</p>'.
   '<input type=hidden name=registration_fields_editor value=1>'.
   '<p class=muted>Puoi definire fino a sei domande di testo. Una domanda con risposte salvate può essere disattivata, ma non rinominata.</p><div class=split>';
  for($i=1;$i<=EVENT_CUSTOM_FIELD_COUNT;$i++){
@@ -28,7 +28,7 @@ function adminRegistrationFields(array $event): string {
   $body.='<div>'.in('Testo domanda '.$i,'registration_label_'.$i,$fields[$key]['label']??'','text',false,'maxlength=120').
    check('Mostra domanda '.$i,'registration_enabled_'.$i,$fields[$key]['enabled']??false).'</div>';
  }
- return $body.'</div></section>';
+ return $body.'</div>';
 }
 
 // Call under the event row lock so the question cannot change while an answer is saved.
