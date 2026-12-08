@@ -6,6 +6,8 @@ Eventizer è il portale di gestione eventi. L’indirizzo di produzione previsto
 
 Esegui il [backup](README.md#aggiornamenti-e-backup) e sospendi i worker. Aggiorna `index.php`, `app/` e `assets/` dalla stessa revisione, conservando `storage/` e le regole del server web. Prima di riaprire il portale e riattivare i cron, esegui `php app/migrate.php` con lo stesso utente di PHP-FPM. Il ruolo PostgreSQL deve poter modificare le tabelle. Se il comando termina con codice diverso da `0`, mantieni la manutenzione attiva e controlla l’errore in standard error. Per provare la procedura, ripristina un dump della versione precedente in un database separato con gli invii disattivati.
 
+Sulla copia, verifica che `php app/migrate.php` segnali lo schema aggiornato alla prima esecuzione e già aggiornato alla seconda. Prima di riaprire al pubblico, controlla che il portale non restituisca più 503 e che `php app/mail-worker.php` e `php app/agenda-worker.php` terminino con codice `0`. Per il worker email, verifica inoltre che **Amministrazione → Servizio email** riporti un passaggio recente.
+
 ## Cosa caricare
 
 1. Clona il repository privato con un account autorizzato. Segui la [procedura del README](README.md#1-pubblica-i-file-e-configura-il-server-web) per copiare `index.php`, `app/`, `assets/` e `storage/`, inclusi i file di protezione nascosti. Usa la radice del sito o una sottocartella dedicata, per esempio `/eventi-test/`.

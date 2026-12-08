@@ -46,10 +46,11 @@
         renderedRejections = signature;
         review.hidden = rejected.length === 0;
         reviewStatus.textContent = `Scansioni respinte da verificare: ${rejected.length}.`;
-        reviewList.replaceChildren(...rejected.map(({key, at}) => {
+        reviewList.replaceChildren(...rejected.map(({key, at, suffix, person}) => {
             const item = document.createElement("li");
             const message = document.createElement("p");
-            message.textContent = `${labels.invalid} ${scanTime.format(at)}`;
+            const reference = suffix ? `Biglietto …${suffix}` : (person ? `Partecipante #${person}` : `Scansione #${key.slice(-8)}`);
+            message.textContent = `${labels.invalid} ${reference} · ${scanTime.format(at)}`;
             const search = document.createElement("a");
             search.className = "button secondary";
             search.href = desk.dataset.search;
@@ -130,7 +131,8 @@
                     key !== scans[i].key || !Object.hasOwn(labels, outcome))) throw new Error("Invalid receipts");
                 data.outcomes.forEach(({ key, outcome, reprint: printUrl }, index) => {
                     if (outcome === "invalid" && localStorage.getItem(operation + key) !== null) {
-                        localStorage.setItem(rejection + key, JSON.stringify({key, at: scans[index].at ?? Date.now()}));
+                        const {at, suffix, person} = scans[index];
+                        localStorage.setItem(rejection + key, JSON.stringify({key, at: at ?? Date.now(), suffix, person}));
                     }
                     localStorage.removeItem(operation + key);
                     if (key === latestKey) {
@@ -198,7 +200,7 @@
                 scanResult.textContent = "Coda piena: sincronizza prima di acquisire altri biglietti.";
             } else {
                 const key = uuid();
-                localStorage.setItem(operation + key, JSON.stringify({ key, hash, person, at: Date.now() }));
+                localStorage.setItem(operation + key, JSON.stringify({ key, hash, person, suffix: badge.slice(-8), at: Date.now() }));
                 renderQueue();
                 latestKey = key;
                 if (navigator.onLine) void sync();

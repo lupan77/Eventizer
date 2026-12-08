@@ -105,7 +105,7 @@ function reception(string $r,bool $p): void {
    return query($statement,$args)->rowCount();
   }):query($statement,$args)->rowCount();
   if($n)audit($r,$id);
-  flash(!$n?'Operazione non disponibile.':match($r){'desk-checkin'=>'Presenza registrata.','desk-deliver'=>'Consegna registrata.',default=>'Stato PDF azzerato.'});
+  flash(!$n?'Operazione non disponibile.':match($r){'desk-checkin'=>'Presenza registrata.','desk-deliver'=>'Consegna registrata.',default=>'Stato di stampa azzerato.'});
   amvRedirect('desk',['e'=>$id,'q'=>isset($_POST['q'])?field('q',200):'','size'=>(id('size')?:50),'p'=>(id('p')?:1)]+deskFilterParams());
  case 'desk-arrival':
   if(!$p)break;
@@ -213,7 +213,7 @@ function deskView(array $e,int $id): void {
  $pages=max(1,(int)ceil($total/$size));$page=min($pages,$page);$offset=($page-1)*$size;
  $list=$total?rows('SELECT id,first_name,last_name,email,company,job,registration_kind,checked_in,badge_pdf,delivered,sharing,eligible'.
   $roster.$where.' ORDER BY last_name,first_name,id LIMIT '.$size.' OFFSET '.$offset,$queryParams):[];
- $results='<section id=desk-results class=surface><div class=section-head><h2>Partecipanti</h2>'.
+ $results='<section id=desk-results class=surface><div class=section-head><h2 id=desk-results-heading tabindex=-1>Partecipanti</h2>'.
   ($searching?'<span class=pill data-desk-result-count>'.$total.($total===1?' risultato':' risultati').'</span>':'').'</div>';
  if($list)$results.='<ul class=list>';
  $opArgs=['e'=>$id,'size'=>$size,'p'=>$page]+$filters;
@@ -231,8 +231,8 @@ function deskView(array $e,int $id): void {
    $results.=deskPrintButton($id,(int)$x['id'],(bool)($x['badge_pdf']||$x['delivered']));
    $results.=eventPersonCategoryForm('desk',$args,$x,'<input type=hidden name=q value="'.h($q).'">');
   }
-  if($x['checked_in']&&!$x['delivered'])$results.=$action('desk-deliver','Consegnato');
-  if($x['badge_pdf'])$results.=$action('desk-reset-pdf','Azzera stato');
+  if($x['checked_in']&&!$x['delivered'])$results.=$action('desk-deliver','Segna come consegnato');
+  if($x['badge_pdf'])$results.=$action('desk-reset-pdf','Azzera stato di stampa');
   $results.='</div></li>';
  }
  $params=['e'=>$id,'vista'=>'registrazione','size'=>$size,'q'=>$q]+$filters;

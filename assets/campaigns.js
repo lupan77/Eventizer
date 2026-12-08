@@ -31,6 +31,11 @@ if (emailEditor) {
   source.hidden = true;
   rich.hidden = false;
   tools.hidden = false;
+  const preview = emailEditor.querySelector('[data-email-preview]');
+  if (preview) preview.hidden = false;
+  for (const attr of ['aria-invalid', 'aria-describedby']) {
+    if (source.hasAttribute(attr)) rich.setAttribute(attr, source.getAttribute(attr));
+  }
   document.addEventListener('selectionchange', remember);
   form.addEventListener('submit', () => { source.value = rich.innerHTML; });
   rich.addEventListener('paste', event => {
