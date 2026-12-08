@@ -41,7 +41,7 @@ function registerDeskArrival(int $id,array $details,string $key,bool $confirmed,
   if(!$confirmed&&$present>=(int)$event['capacity'])return [$present,(int)$event['capacity']];
   [$first,$last,$company,$job]=[$details['first_name'],$details['last_name'],$details['company'],$details['job']];
   $account=portalAccount($email,false)??one('INSERT INTO portal_accounts
-   (email,first_name,last_name,company,job,email_unverified,announcements) VALUES(?,?,?,?,?,true,false) RETURNING *',
+   (email,first_name,last_name,company,job,email_unverified) VALUES(?,?,?,?,?,true) RETURNING *',
    [$email,$first,$last,$company,$job])??throw new DomainException('Impossibile salvare il profilo.');
   $written=query('INSERT INTO people(event_id,first_name,last_name,email,company,job,badge,walkin_request,checked_in,
     sharing,registered,portal_account_id) VALUES(?,?,?,?,?,?,?,?,clock_timestamp(),true,true,?)
@@ -282,6 +282,7 @@ function deskView(array $e,int $id): void {
   '<div class="layout desk-arrival-layout">'.$results.'<section class=surface id=desk-arrival><h2>Nuovo arrivo</h2>'.post('desk-arrival',['e'=>$id]).
   '<input type=hidden name=request value="'.bin2hex(random_bytes(16)).'"><div class=split>'.in('Nome','first').in('Cognome','last').'</div>'.
   in('Email','email','','email').in('Azienda','company','','text',false).in('Ruolo','job','','text',false).
+  '<p class=muted>Per i nuovi profili gli aggiornamenti sugli eventi sono attivi. Il partecipante può disattivarli dal proprio profilo.</p>'.
   '<label class=toggle><input type=checkbox name=privacy value=1 required checked autocomplete=off>Informativa mostrata</label>'.
   button('Registra arrivo').'</form></section></div>';
  page('Accoglienza',$html);

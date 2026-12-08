@@ -169,8 +169,8 @@ function createUnverifiedParticipant(string $address,array $profile,string $hash
     WHERE p.portal_account_id IS NULL AND lower(btrim(p.email))=? AND NOT e.test_only LIMIT 1',[$address])||
    one('SELECT 1 FROM participant_applications WHERE email=? AND activation_until>clock_timestamp()',[$address]))
    throw new DomainException('Questo indirizzo è già in uso. Accedi con le credenziali esistenti o usa Exchange Online per verificare l’email.');
-  return one('INSERT INTO portal_accounts(email,password_hash,first_name,last_name,company,job,linkedin,email_unverified,announcements)
-   VALUES(?,?,?,?,?,?,?,true,false) RETURNING *',
+  return one('INSERT INTO portal_accounts(email,password_hash,first_name,last_name,company,job,linkedin,email_unverified)
+   VALUES(?,?,?,?,?,?,?,true) RETURNING *',
    [$address,$hash,$profile['first_name'],$profile['last_name'],$profile['company'],$profile['job'],$profile['linkedin']])
    ??throw new DomainException('Impossibile creare l’account.');
  });
@@ -249,6 +249,7 @@ function participantEntry(string $route,bool $isPost): void {
  $intro=$register?'Inserisci nome, cognome e email per creare un account '.PRODUCT_NAME.'.':
   'Inserisci la tua email per continuare.';
  if($register&&$event)$intro.=' Creare l’account non prenota un posto. Nel passaggio successivo potrai confermare l’iscrizione o, se attiva, entrare in lista d’attesa.';
+ if($register)$intro.=' Gli aggiornamenti sugli eventi sono attivi per impostazione predefinita. Puoi disattivarli dal profilo.';
  $fields=$register?'<div class=split>'.in('Nome','first_name','','text',true,'autocomplete=given-name maxlength=100').
   in('Cognome','last_name','','text',true,'autocomplete=family-name maxlength=100').'</div>':'';
  $optional=$register?'<div class=split>'.

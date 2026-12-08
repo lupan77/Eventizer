@@ -6,7 +6,9 @@ function verifiedParticipantAccount(string $address,array $details): array {
  query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$address]);
  $account=portalAccount($address,false);
  if(!$account&&($legacy=portalAccount($address,true))){
-  $account=one('UPDATE portal_accounts SET test_only=false,announcements=false WHERE id=? RETURNING email',[$legacy['id']]);
+  $account=one('UPDATE portal_accounts SET test_only=false,
+   announcements=(announcements OR preference_at IS NULL)
+   WHERE id=? RETURNING email',[$legacy['id']]);
  }
  saveParticipantProfile($account['email']??$address,false,$details);
  $account=portalAccount($address,false)??throw new DomainException('Impossibile salvare il profilo.');
