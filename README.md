@@ -294,4 +294,10 @@ Per configurare PostgreSQL e TLS, impostare i permessi Microsoft 365 con Applica
 
 ## Licenza
 
-[Apache License 2.0](LICENSE). I font sono distribuiti separatamente sotto SIL Open Font License 1.1: [Raleway](assets/fonts/raleway-OFL.txt) e [Oxanium](assets/fonts/oxanium-OFL.txt).
+Il codice è distribuito sotto [Apache License 2.0](LICENSE). Le attribuzioni del progetto sono nel file [NOTICE](NOTICE), incluso negli ZIP sorgente delle release pubblicate da tag che contengono il file. Se ridistribuisci Eventizer o una sua versione modificata, conserva gli avvisi e le attribuzioni pertinenti secondo la sezione 4 della licenza.
+
+Se ospiti un'istanza di Eventizer, ti invitiamo a mostrare il credito «Powered by Eventizer» nel footer. Il credito nel footer non è un requisito della licenza.
+
+I font sono distribuiti separatamente sotto SIL Open Font License 1.1: [Raleway](assets/fonts/raleway-OFL.txt) e [Oxanium](assets/fonts/oxanium-OFL.txt).
+
+I fork possono indicare la loro origine. La licenza del codice non autorizza l'uso del nome o del logo di Eventizer per presentare un fork come versione ufficiale.
