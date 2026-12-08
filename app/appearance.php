@@ -94,12 +94,15 @@ function saveHomeBanner(): void {
  setupWrite($settings,APPEARANCE_SETTINGS);
 }
 
-function saveHomeBannerInterval(): void {
+function saveHomeBannerSettings(): void {
  $interval=filter_var(field('home_banner_interval'),FILTER_VALIDATE_INT,['options'=>[
   'min_range'=>HOME_BANNER_INTERVAL_MIN,'max_range'=>HOME_BANNER_INTERVAL_MAX,
  ]]);
  if($interval===false)throw new DomainException('Inserisci un intervallo intero da '.HOME_BANNER_INTERVAL_MIN.' a '.HOME_BANNER_INTERVAL_MAX.' secondi.');
- setupWrite(['home_banner_interval'=>$interval]+appearanceSettings(),APPEARANCE_SETTINGS);
+ setupWrite([
+  'home_banner_interval'=>$interval,
+  'home_banner_show_controls'=>isset($_POST['home_banner_show_controls']),
+ ]+appearanceSettings(),APPEARANCE_SETTINGS);
 }
 
 function homeBannerEditor(array $settings): string {
@@ -107,11 +110,13 @@ function homeBannerEditor(array $settings): string {
  $html='<section class="surface appearance-banners"><h2>Testata della home</h2>'.
   '<p>Attiva fino a cinque varianti. Se ne attivi più di una, la testata scorre automaticamente. '.
   'Se non attivi alcuna variante, viene mostrata la testata predefinita.</p>'.
-  post('admin-appearance',['scheda'=>'home']).'<input type=hidden name=action value=home-banner-interval>'.
+  post('admin-appearance',['scheda'=>'home']).'<input type=hidden name=action value=home-banner-settings>'.
+  '<div class=banner-settings-row>'.
   in('Intervallo tra le varianti (secondi)','home_banner_interval',
    (string)($settings['home_banner_interval']??HOME_BANNER_INTERVAL_DEFAULT),'number',true,
    'min='.HOME_BANNER_INTERVAL_MIN.' max='.HOME_BANNER_INTERVAL_MAX).
-  button('Salva intervallo').'</form>'.
+  check('Mostra i pulsanti Precedente, Successiva e Pausa','home_banner_show_controls',$settings['home_banner_show_controls']??false).
+  '</div>'.button('Salva impostazioni della testata').'</form>'.
   '<p class=muted>Immagini JPG, PNG o WebP fino a 4 MB, da 600 × 180 a 4000 × 2200 pixel. '.
   'Consigliato: circa 1800 × 570 pixel, con il soggetto principale a destra. Senza caricamento viene usata l’immagine predefinita.</p>';
  for($slot=1;$slot<=HOME_BANNER_LIMIT;$slot++){
@@ -157,9 +162,9 @@ function manageAppearance(bool $isPost): void {
   }elseif($action==='reset-app-icon'){
    if(is_file(APP_ICON)&&!unlink(APP_ICON))throw new DomainException('Impossibile ripristinare l’icona predefinita.');
    flash('Icona predefinita ripristinata.');
-  }elseif($action==='home-banner-interval'){
-   saveHomeBannerInterval();
-   flash('Intervallo della testata aggiornato.');
+  }elseif($action==='home-banner-settings'){
+   saveHomeBannerSettings();
+   flash('Impostazioni della testata aggiornate.');
    amvRedirect('admin-appearance',['scheda'=>'home']);
   }elseif($action==='home-banner'){
    saveHomeBanner();

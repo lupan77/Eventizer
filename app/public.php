@@ -134,11 +134,12 @@ function homeBannerMarkup(): string {
  $multiple=count($slides)>1;
  $html=$multiple?'<section class=banner-carousel data-banner-carousel="'.
   h($settings['home_banner_interval']??HOME_BANNER_INTERVAL_DEFAULT).'" aria-label="Testata della home">'.
-  '<div class=banner-controls hidden>'.
-  '<button type=button class=banner-pause data-banner-pause aria-controls=home-banner-track aria-label="Pausa dello scorrimento automatico" aria-pressed=false>'.
-  '<span aria-hidden=true>&#x23F8;&#xFE0E;</span><span aria-hidden=true>&#x25B8;</span></button>'.
-  '<button type=button class=banner-prev data-banner-step="-1" aria-controls=home-banner-track aria-label="Variante precedente">&#x2039;</button>'.
-  '<button type=button class=banner-next data-banner-step="1" aria-controls=home-banner-track aria-label="Variante successiva">&#x203A;</button></div>'.
+  (($settings['home_banner_show_controls']??false)?
+   '<div class=banner-controls hidden>'.
+   '<button type=button class=banner-pause data-banner-pause aria-controls=home-banner-track aria-label="Pausa dello scorrimento automatico" aria-pressed=false>'.
+   '<span aria-hidden=true>&#x23F8;&#xFE0E;</span><span aria-hidden=true>&#x25B8;</span></button>'.
+   '<button type=button class=banner-prev data-banner-step="-1" aria-controls=home-banner-track aria-label="Variante precedente">&#x2039;</button>'.
+   '<button type=button class=banner-next data-banner-step="1" aria-controls=home-banner-track aria-label="Variante successiva">&#x203A;</button></div>':'').
   '<div class=banner-track id=home-banner-track tabindex=0 aria-label="Varianti della testata">':'';
  foreach($slides as $slot=>$banner){
   $first=$slot===array_key_first($slides);
