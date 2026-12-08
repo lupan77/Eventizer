@@ -17,6 +17,15 @@ function resettablePassword(string $address): ?array {
   ['type'=>'participant','id'=>(int)$account['id'],'version'=>(int)$account['password_version']];
 }
 
+function createPasswordResetChallenge(array $settings,string $address): array {
+ $challenge=emailCodeChallenge('reset',$address);
+ $challenge['account']=resettablePassword($address);
+ if($challenge['account']!==null)
+  $challenge['outbox_id']=queueEmailCode($settings,$challenge,'Reimposta la password di '.PRODUCT_NAME,'Il tuo codice per reimpostare la password');
+ unset($challenge['code']);
+ return $challenge;
+}
+
 function requestPasswordReset(bool $isPost): void {
  $settings=participantMailSettings();
  if(mailMode($settings)!=='graph'){
@@ -30,12 +39,8 @@ function requestPasswordReset(bool $isPost): void {
   $address=email();
   if(!rateAttempt('reset-request-ip',$_SERVER['REMOTE_ADDR']??'',30)||!rateAttempt('reset-request-address',$address,3))
    error(429,'Troppi tentativi. Riprova tra dieci minuti.');
-  $challenge=emailCodeChallenge('reset',$address);
-  $challenge['account']=resettablePassword($address);
-  if($challenge['account']!==null)
-   $challenge['outbox_id']=queueEmailCode($settings,$challenge,'Reimposta la password di '.PRODUCT_NAME,'Il tuo codice per reimpostare la password');
-  unset($challenge['code'],$_SESSION['participant_password'],$_SESSION['participant_challenge']);
-  $_SESSION['password_reset']=$challenge;
+  $_SESSION['password_reset']=createPasswordResetChallenge($settings,$address);
+  unset($_SESSION['participant_password'],$_SESSION['participant_challenge']);
   amvRedirect('participant-password-code');
  }
  page('Password dimenticata',heading('Password dimenticata').'<section class="surface setup">'.

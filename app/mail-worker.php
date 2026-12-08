@@ -6,7 +6,9 @@ require __DIR__.'/base.php';
 require __DIR__.'/mail-transport.php';
 require __DIR__.'/mail-queue.php';
 require __DIR__.'/account-schema.php';
-require __DIR__.'/event-schema.php';
+require __DIR__.'/install.php';
+require __DIR__.'/migrations.php';
+require __DIR__.'/mail-worker-status.php';
 require __DIR__.'/campaign-content.php';
 require __DIR__.'/campaign-queue.php';
 require __DIR__.'/event-operations.php';
@@ -19,22 +21,36 @@ try{
  $db=db($cfg);
  $db->exec('SET search_path TO amv_web, pg_catalog');
  if(!flag(one('SELECT pg_try_advisory_lock(68170431) AS acquired')['acquired']))exit;
- ensureAccountSchema();
- ensureEventSchema();
+ requirePortalSchema();
  expireQueuedMail();
  queueEventOperations();
  $deadline=microtime(true)+53;
  $count=0;
  while($count<100&&microtime(true)<$deadline){
   $settings=participantMailSettings();
-  if(processOneMail($settings)!==null){$count++;continue;}
+  $message=processOneMail($settings);
+  if($message!==null){
+   if(in_array($message['state'],['failed','queued'],true))recordMailWorkerError($message['detail']);
+   $count++;
+   continue;
+  }
   $campaign=processCampaignMail($settings);
   if($campaign===null)break;
+  if(in_array($campaign,['failed','queued','uncertain'],true))
+   recordMailWorkerError('Errore di invio di una comunicazione. Controlla il rapporto in Comunicazioni.');
   $count++;
   if(in_array($campaign,['accepted','failed','queued','uncertain'],true)&&microtime(true)+2.5<$deadline)usleep(2500000);
  }
+ setupWrite(['at'=>date(DATE_ATOM)],MAIL_WORKER_SUCCESS);
  if($count)fwrite(STDOUT,"Email elaborate: ".$count."\n");
 }catch(Throwable $exception){
- fwrite(STDERR,"AMV: elaborazione della coda email non riuscita (".$exception::class.").\n");
+ $detail=$exception instanceof DomainException?$exception->getMessage():
+  'Elaborazione della coda email non riuscita ('.$exception::class.').';
+ fwrite(STDERR,'AMV: '.$detail."\n");
+ try{
+  recordMailWorkerError($detail);
+ }catch(Throwable $statusError){
+  fwrite(STDERR,'AMV: impossibile registrare lo stato del worker ('.$statusError::class.").\n");
+ }
  exit(1);
 }

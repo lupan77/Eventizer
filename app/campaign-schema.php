@@ -54,14 +54,12 @@ SQL);
 }
 
 function campaignSettings(): array {
- ensureCampaignSchema();
  return one('SELECT origin,per_minute,per_day FROM mail_campaign_settings')??
   ['origin'=>'','per_minute'=>20,'per_day'=>4000];
 }
 
 /** Reserves one app-wide sending attempt. Returns the wait in seconds when full. */
 function reserveMailSlot(bool $campaign): int {
- ensureCampaignSchema();
  return atomic(function()use($campaign){
   query('SELECT pg_advisory_xact_lock(68170430)');
   if(one('SELECT 1 FROM mail_dispatch_pause WHERE until_at>clock_timestamp()'))return 60;
@@ -83,7 +81,6 @@ function reserveMailSlot(bool $campaign): int {
 }
 
 function pauseMailDispatch(int $seconds): void {
- ensureCampaignSchema();
  query("INSERT INTO mail_dispatch_pause(singleton,until_at) VALUES(true,clock_timestamp()+CAST(? AS integer)*interval '1 second')
   ON CONFLICT(singleton) DO UPDATE SET until_at=greatest(mail_dispatch_pause.until_at,excluded.until_at)",[max(30,min(86400,$seconds))]);
 }

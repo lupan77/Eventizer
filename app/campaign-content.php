@@ -89,7 +89,6 @@ function campaignUnsubscribe(bool $isPost): void {
  if(!$address||!filter_var($address,FILTER_VALIDATE_EMAIL)||!hash_equals(campaignUnsubscribeToken($address),$value))
   error(404,'Link non valido.');
  if($isPost){
-  ensureCampaignSchema();
   query('UPDATE portal_accounts SET announcements=false,preference_at=clock_timestamp() WHERE email=? AND NOT test_only',[$address]);
  }
  page('Avvisi sugli eventi',heading('Avvisi sugli eventi').'<section class="surface setup">'.

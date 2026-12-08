@@ -46,7 +46,6 @@ function finishCampaigns(): void {
 function processCampaignMail(array $settings,?callable $transport=null): ?string {
  $mode=mailMode($settings);
  if($mode!=='graph')return null;
- ensureCampaignSchema();
  finishCampaigns();
  startDueCampaign($mode);
  $lease=bin2hex(random_bytes(16));

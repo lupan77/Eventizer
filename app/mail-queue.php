@@ -59,7 +59,6 @@ function queuePortalMail(array $settings,string $kind,string $recipient,string $
 }
 
 function enqueuePortalMail(string $mode,string $kind,string $recipient,string $subject,string $body,?int $expires,array $ticket=[],array $offer=[],array $links=[],string $formatted='',array $cancellation=[]): int {
- ensureMailQueue();
  $content=['subject'=>$subject,'body'=>$body];
  if($ticket)$content['ticket']=$ticket;
  if($offer)$content['offer']=$offer;
@@ -84,7 +83,6 @@ function cancellationNoticeCurrent(array $cancellation): bool {
 }
 
 function expireQueuedMail(): void {
- ensureMailQueue();
  query("UPDATE mail_outbox SET state='expired',payload=NULL,lease=NULL,lease_until=NULL
   WHERE expires_at<=clock_timestamp() AND state IN ('queued','simulated','processing')
   AND (state<>'processing' OR lease_until<=clock_timestamp())");

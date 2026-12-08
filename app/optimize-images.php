@@ -3,9 +3,7 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 require __DIR__.'/base.php';
-require __DIR__.'/campaign-schema.php';
-require __DIR__.'/account-schema.php';
-require __DIR__.'/event-schema.php';
+require __DIR__.'/migrations.php';
 require __DIR__.'/covers.php';
 require __DIR__.'/event-engagement.php';
 require __DIR__.'/appearance.php';
@@ -17,8 +15,7 @@ try{
  if(!($cfg['complete']??false))throw new DomainException('Completa prima l’installazione del portale.');
  $db=db($cfg);
  $db->exec('SET search_path TO amv_web, pg_catalog');
- ensureAccountSchema();
- ensureEventSchema();
+ requirePortalSchema();
  $updated=$failed=0;
  $run=function(string $label,callable $action)use(&$updated,&$failed): void {
   try{

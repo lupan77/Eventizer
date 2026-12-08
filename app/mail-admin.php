@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 defined('AMV') || exit;
+require_once __DIR__.'/mail-worker-status.php';
 
 function entraGuid(string $value): bool {
  return preg_match('/\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/i',$value)===1;
@@ -72,6 +73,7 @@ function mailAdminForm(bool $isPost): void {
   ($mode!=='off'?'<hr>'.post('admin-mail').'<input type=hidden name=action value=send-test>'.
    button('Invia una prova alla mia email','secondary').'</form>':'').'</section>';
  expireQueuedMail();
+ $body.=mailWorkerStatus();
  $messages=rows('SELECT recipient,state,last_result,created_at FROM mail_outbox WHERE transport<>\'test\' ORDER BY id DESC LIMIT 20');
  if($messages){
   $body.='<section class=surface><h2>Ultimi invii</h2><ul class=list>';

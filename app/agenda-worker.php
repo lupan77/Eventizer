@@ -3,9 +3,7 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 require __DIR__.'/base.php';
-require __DIR__.'/campaign-schema.php';
-require __DIR__.'/account-schema.php';
-require __DIR__.'/event-schema.php';
+require __DIR__.'/migrations.php';
 require __DIR__.'/agenda.php';
 
 try{
@@ -14,8 +12,7 @@ try{
  $db=db($cfg);
  $db->exec('SET search_path TO amv_web, pg_catalog');
  if(!flag(one('SELECT pg_try_advisory_lock(68170436) AS acquired')['acquired']))exit;
- ensureAccountSchema();
- ensureEventSchema();
+ requirePortalSchema();
  $updated=$failed=0;
  $due=rows("SELECT id,sessionize_id FROM events WHERE sessionize_id<>'' AND NOT archived AND NOT test_only AND end_at>=now()
   AND (agenda_attempted IS NULL OR agenda_attempted<=now()-interval '15 minutes')

@@ -1,0 +1,91 @@
+<?php
+declare(strict_types=1);
+if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
+define('AMV',true);
+require __DIR__.'/../app/base.php';
+require __DIR__.'/../app/migrations.php';
+require __DIR__.'/../app/access.php';
+require __DIR__.'/../app/participants.php';
+require __DIR__.'/../app/mail-transport.php';
+require __DIR__.'/../app/email-codes.php';
+require __DIR__.'/../app/password-reset.php';
+
+function checkReset(bool $condition,string $message): void {
+ if(!$condition)throw new RuntimeException($message);
+}
+
+$dsn=getenv('EVENTIZER_TEST_PG_DSN');
+checkReset(is_string($dsn)&&str_starts_with($dsn,'pgsql:'),
+ 'Set EVENTIZER_TEST_PG_DSN to a disposable PostgreSQL database (with PGUSER/PGPASSWORD if needed).');
+$db=new PDO($dsn,null,null,[PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);
+checkReset(!one("SELECT to_regnamespace('amv_web') AS name")['name'],'The test requires a database without the amv_web schema.');
+atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
+$db->exec('SET search_path TO amv_web, pg_catalog');
+migratePortalSchema();
+$cfg=['secret'=>bin2hex(random_bytes(32))];
+$settings=['mode'=>'graph'];
+$address='participant@example.test';
+$admin='global-admin@example.test';
+$oldPassword='OldPassword1!';
+$oldHash=password_hash($oldPassword,PASSWORD_DEFAULT);
+query('INSERT INTO portal_accounts(email,password_hash) VALUES(?,?),(?,?)',[$address,$oldHash,$admin,$oldHash]);
+query("INSERT INTO users(name,email,password_hash,admin) VALUES('Global admin',?,?,true)",[$admin,$oldHash]);
+$account=portalAccount($address,false);
+
+$sessions=sys_get_temp_dir().'/eventizer-reset-'.bin2hex(random_bytes(8));
+checkReset(mkdir($sessions,0700),'Cannot create the temporary session directory.');
+try{
+ session_save_path($sessions);
+ session_start();
+ setParticipantSession($account);
+ checkReset(activeParticipant()===$address,'The existing session must be valid before the reset.');
+ $oldSession=session_id();
+ session_write_close();
+
+ session_id('');
+ session_start();
+ $_SESSION['password_reset']=createPasswordResetChallenge($settings,$address);
+ $resetSession=session_id();
+ session_write_close();
+
+ $deliveries=[];
+ $result=processOneMail($settings,transport:static function(string $to,string $subject,string $body)use(&$deliveries){
+  $deliveries[]=['to'=>$to,'body'=>$body];
+ });
+ checkReset(($result['state']??null)==='accepted'&&count($deliveries)===1&&$deliveries[0]['to']===$address,
+  'The queued reset email must reach the fake transport exactly once.');
+ checkReset(preg_match('/\b([0-9]{6})\b/',$deliveries[0]['body'],$matches)===1,'The reset mail must contain a code.');
+
+ session_id($resetSession);
+ session_start();
+ $challenge=$_SESSION['password_reset'];
+ $_POST=['code'=>'not-a-code','password'=>'NewPassword2!'];
+ checkReset(!verifyEmailCode($challenge),'An incorrect code must not verify.');
+ $_POST['code']=$matches[1];
+ checkReset(emailCodeAvailable($challenge)&&verifyEmailCode($challenge),'The delivered code must verify in the saved session.');
+ checkReset(updatePasswordFromCode($challenge,makePassword('password')),'The valid code must update the password.');
+ clearParticipantSession();
+ session_regenerate_id(true);
+ session_write_close();
+
+ $updated=portalAccount($address,false);
+ checkReset(password_verify($_POST['password'],$updated['password_hash'])&&!password_verify($oldPassword,$updated['password_hash']),
+  'Only the new password must work.');
+ checkReset(!updatePasswordFromCode($challenge,$oldHash),'A saved copy of the redeemed challenge must not change the password again.');
+
+ session_id($oldSession);
+ session_start();
+ checkReset(activeParticipant()===null,'The session opened before the password change must be invalid.');
+ session_write_close();
+
+ $excluded=createPasswordResetChallenge($settings,$admin);
+ checkReset($excluded['account']===null&&!isset($excluded['outbox_id'])&&
+  !one("SELECT 1 FROM mail_outbox WHERE kind='code' AND recipient=?",[$admin]),
+  'The global admin must not receive a reset code, even with a participant account on the same address.');
+}finally{
+ if(session_status()===PHP_SESSION_ACTIVE)session_write_close();
+ foreach(new FilesystemIterator($sessions) as $file)unlink($file->getPathname());
+ rmdir($sessions);
+}
+
+echo "Password reset integration checks passed.\n";

@@ -51,7 +51,6 @@ function eventServicePager(string $route,int $id,int $page,int $pages): string {
 }
 
 function resendEventTicket(array $event,int $personId,?string $identity=null): void {
- ensureMailQueue();
  $eventId=(int)$event['id'];
  $queued=atomic(function()use($eventId,$personId,$identity){
   $event=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$eventId]);
@@ -84,7 +83,6 @@ function adminTicketResend(int $eventId): never {
 function adminWaitlist(int $eventId,bool $saving): void {
  $event=adminScopedEvent($eventId);
  if($saving){
-  ensureMailQueue();
   $account=id('account');
   $action=field('action');
   if($action!=='reserve'&&(!$account||!in_array($action,['release','resend','up','down'],true)))
