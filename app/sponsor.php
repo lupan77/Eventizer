@@ -29,6 +29,7 @@ function manageSponsors(int $e,bool $saving): void {
  }
  if($saving&&!$sid&&in_array($action,['','save'],true))saveSponsor($event,null);
  if($saving&&$sponsor&&$action===''){
+  admin();
   query("UPDATE sponsors SET active=?,full_export=?,export_until=CASE WHEN ?=1 THEN clock_timestamp()+interval '7 days' ELSE export_until END WHERE id=? AND event_id=?",
    [(int)isset($_POST['active']),(int)isset($_POST['full_export']),(int)isset($_POST['publish_export']),$sid,$e]);
   flash('Sponsor aggiornato.');
@@ -65,7 +66,8 @@ function sponsorEditorForm(int $eventId,?array $sponsor): string {
   '<label>Logo dello sponsor (facoltativo)<input type=file name=sponsor_logo accept="'.BRAND_IMAGE_ACCEPT.'"></label>'.
   '<p class=muted>JPG, PNG, WebP o SVG statico fino a 2 MB.</p>';
  if($sponsor&&flag($sponsor['has_logo']))$body.=check('Rimuovi il logo attuale','remove_logo');
- if($sponsor)$body.=check('Stand abilitato','active',flag($sponsor['active'])).
+ if($sponsor)$body.=check('Stand abilitato','active',flag($sponsor['active']));
+ if($sponsor&&flag(me()['admin']))$body.=
   '<fieldset><legend>Esportazioni dell’evento</legend>'.
   check('Consenti CSV degli iscritti','registrants_export',flag($sponsor['registrants_export'])).
   check('Consenti CSV dei soli presenti','full_export',flag($sponsor['full_export'])).
@@ -87,13 +89,15 @@ function editSponsor(int $eventId,bool $saving): void {
 }
 
 function saveSponsor(array $event,?array $sponsor): never {
+ $globalAdmin=flag(me()['admin']);
+ if(!$globalAdmin&&(isset($_POST['registrants_export'])||isset($_POST['full_export'])||isset($_POST['publish_export'])))admin();
  $name=field('name',480);
  if($name===''||mb_strlen($name)>120)throw new DomainException('Inserisci un nome di massimo 120 caratteri.');
  $logo=($_FILES['sponsor_logo']['error']??UPLOAD_ERR_NO_FILE)===UPLOAD_ERR_NO_FILE?null:brandImageUpload('sponsor_logo');
  $remove=isset($_POST['remove_logo']);
  if($logo!==null&&$remove)throw new DomainException('Scegli se rimuovere o sostituire il logo.');
  $eventId=(int)$event['id'];
- $id=atomic(function()use($eventId,$sponsor,$name,$logo,$remove){
+ $id=atomic(function()use($eventId,$sponsor,$name,$logo,$remove,$globalAdmin){
   $current=one('SELECT test_only FROM events WHERE id=? AND NOT archived FOR UPDATE',[$eventId]);
   if(!$current||(flag(me()['test_only'])&&!flag($current['test_only'])))throw new DomainException('Evento non disponibile.');
   if(!$sponsor){
@@ -102,17 +106,21 @@ function saveSponsor(array $event,?array $sponsor): never {
    $id=(int)$created['id'];
   }else{
    $id=(int)$sponsor['id'];
-   query("UPDATE sponsors SET name=?,active=?,full_export=?,registrants_export=?,
-    export_until=CASE WHEN ?=1 THEN clock_timestamp()+interval '7 days' ELSE export_until END,
-    logo=CASE WHEN ?=1 THEN NULL ELSE coalesce(decode(?,'base64'),logo) END WHERE id=? AND event_id=?",
-    [$name,(int)isset($_POST['active']),(int)isset($_POST['full_export']),(int)isset($_POST['registrants_export']),
-     (int)isset($_POST['publish_export']),(int)$remove,$logo===null?null:base64_encode($logo),$id,$eventId]);
+   $update="UPDATE sponsors SET name=?,active=?,logo=CASE WHEN ?=1 THEN NULL ELSE coalesce(decode(?,'base64'),logo) END";
+   $params=[$name,(int)isset($_POST['active']),(int)$remove,$logo===null?null:base64_encode($logo)];
+   if($globalAdmin){
+    $update.=",full_export=?,registrants_export=?,
+     export_until=CASE WHEN ?=1 THEN clock_timestamp()+interval '7 days' ELSE export_until END";
+    array_push($params,(int)isset($_POST['full_export']),(int)isset($_POST['registrants_export']),(int)isset($_POST['publish_export']));
+   }
+   query($update.' WHERE id=? AND event_id=?',array_merge($params,[$id,$eventId]));
   }
   audit($sponsor?'sponsor aggiornato':'sponsor creato',$eventId,$id);
   return $id;
  });
- flash($sponsor?'Sponsor aggiornato.':'Sponsor creato. Ora puoi associare gli utenti.');
- amvRedirect($sponsor?'admin-sponsor-edit':'admin-sponsors',['e'=>$eventId,'s'=>$id]);
+ $associateUsers=!$sponsor&&$globalAdmin;
+ flash($sponsor?'Sponsor aggiornato.':($associateUsers?'Sponsor creato. Ora puoi associare gli utenti.':'Sponsor creato.'));
+ amvRedirect($associateUsers?'admin-sponsors':'admin-sponsor-edit',['e'=>$eventId,'s'=>$id]);
 }
 
 function outputSponsorLogo(int $eventId,int $sponsorId): never {
