@@ -116,6 +116,8 @@ Per un promemoria, imposta **Promemoria automatico** da 1 a 30 giorni prima e pe
 
 Per un messaggio manuale usa **Scrivi agli iscritti** nella scheda evento, oppure crea una bozza da **Comunicazioni**. Scegli fra iscritti a un evento e account verificati con avvisi attivi. L'editor delle campagne permette anche fino a tre immagini JPG o PNG da 500 kB ciascuna. Salva la bozza, controlla il numero di destinatari e scegli **Metti in coda ora** o **Programma invio**. Puoi annullare una campagna programmata prima dell'avvio. Il sistema ricalcola i destinatari all'avvio e ne verifica l'idoneità prima dell'invio. Nel report **Accettata dal servizio** significa che Microsoft Graph ha preso in carico il messaggio, non che è arrivato: per il recapito consulta **Message trace** in Exchange.
 
+In **Comunicazioni → Storico**, sotto l'elenco, **Gestisci storico** mostra quante comunicazioni concluse e quanti report verranno eliminati. Le email già inviate non vengono ritirate. Se alcuni file immagine non vengono rimossi, **Riprova la pulizia delle immagini** resta disponibile nella stessa sezione anche quando lo storico è vuoto.
+
 | Esportazione | Cosa contiene e quando usarla |
 | --- | --- |
 | **Scarica CSV completo iscritti** | Iscrizioni attive con dati anagrafici, professionali e LinkedIn, evento, categoria e risposte alle domande personalizzate. |
