@@ -63,10 +63,20 @@ function campaignAdmin(string $route,bool $isPost): void {
  if($route==='admin-campaigns'){
   if($isPost){
    $action=field('action');
+   if($action==='retry-image-cleanup'){
+    flash(cleanupCampaignImages()?'Pulizia delle immagini completata.':
+     'Non è stato possibile rimuovere tutti i file immagine dal server. Puoi riprovare da Gestisci storico.');
+    amvRedirect($route);
+   }
    if(!in_array($action,['delete-completed','delete-all-completed'],true))error(405,'Operazione non disponibile.');
    if($action==='delete-completed'&&!$id)error(404,'Comunicazione non trovata.');
    if(field('confirm_delete')!=='1')throw new DomainException('Conferma l’eliminazione delle comunicazioni.');
-   flash(deleteCompletedCampaigns($action==='delete-completed'?$id:null));
+   $expected=null;
+   if($action==='delete-all-completed'){
+    $expected=filter_var(field('completed_count'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+    if($expected===false)throw new DomainException('Riapri lo storico per verificare il numero di comunicazioni da eliminare.');
+   }
+   flash(deleteCompletedCampaigns($action==='delete-completed'?$id:null,$expected));
    amvRedirect($route);
   }
   campaignHistory();return;
@@ -107,46 +117,79 @@ function campaignNavigation(string $active): string {
 function campaignHistory(): void {
  $body=heading('Comunicazioni','Amministrazione').campaignNavigation('admin-campaigns');
  $list=rows('SELECT id,subject,audience,event_title,state FROM mail_campaigns ORDER BY id DESC');
- if(in_array('completed',array_column($list,'state'),true))
-  $body.='<section class=surface>'.campaignDeleteForm().'</section>';
- foreach($list as $item)$body.='<article class=surface><div class=campaign-entry><div><strong>'.h($item['subject']).'</strong><p>'.
-  h(campaignAudienceLabel($item).' · '.CAMPAIGN_STATES[$item['state']]).'</p></div>'.
-  a('admin-campaign','Apri',['c'=>$item['id']]).'</div>'.
-  ($item['state']==='completed'?campaignDeleteForm((int)$item['id']):'').'</article>';
- campaignPage('Comunicazioni',$body.($list?'':'<p>Non ci sono ancora comunicazioni.</p>'));
+ $completed=0;
+ foreach($list as $item){
+  $canDelete=$item['state']==='completed';
+  if($canDelete)$completed++;
+  $body.='<article class=surface><div class=campaign-entry><div><strong>'.h($item['subject']).'</strong><p>'.
+   h(campaignAudienceLabel($item).' · '.CAMPAIGN_STATES[$item['state']]).'</p></div>'.
+   a('admin-campaign','Apri',['c'=>$item['id']]).'</div>'.
+   ($canDelete?campaignDeleteForm((int)$item['id']):'').'</article>';
+ }
+ if(!$list)$body.='<p>Non ci sono ancora comunicazioni.</p>';
+ $cleanupPending=one('SELECT 1 FROM mail_campaign_image_cleanup LIMIT 1')!==null;
+ if($completed||$cleanupPending){
+  $body.='<section class=surface><h2>Gestisci storico</h2>';
+  if($completed)$body.=campaignDeleteForm(null,$completed);
+  if($cleanupPending)$body.='<p>Alcune immagini di comunicazioni eliminate sono ancora in attesa di pulizia.</p>'.
+   post('admin-campaigns').'<input type=hidden name=action value=retry-image-cleanup>'.
+   button('Riprova la pulizia delle immagini','secondary').'</form>';
+  $body.='</section>';
+ }
+ campaignPage('Comunicazioni',$body);
 }
 
-function campaignDeleteForm(?int $id=null): string {
+function campaignDeleteForm(?int $id,int $completed=1): string {
+ $count=$completed===1?'1 comunicazione e 1 report':$completed.' comunicazioni e '.$completed.' report';
  return '<details><summary>'.($id?'Elimina comunicazione':'Elimina tutte le comunicazioni concluse').'</summary>'.
   post('admin-campaigns',$id?['c'=>$id]:[]).
   '<input type=hidden name=action value='.($id?'delete-completed':'delete-all-completed').'>'.
-  '<p>L’eliminazione è definitiva e rimuove anche i report. Le email già inviate non vengono ritirate.</p>'.
+  ($id?'':'<input type=hidden name=completed_count value="'.$completed.'">').
+  '<p>L’eliminazione definitiva rimuove '.$count.'. Le email già inviate non vengono ritirate.</p>'.
   '<label class=toggle><input type=checkbox name=confirm_delete value=1 required>Confermo l’eliminazione</label>'.
   button('Elimina definitivamente','danger').'</form></details>';
 }
 
-function deleteCompletedCampaigns(?int $id): string {
- $images=atomic(function()use($id){
-  // Read image tokens in the same statement, before the foreign-key cascade removes them.
-  $deleted=rows("WITH deleted AS (
+function deleteCompletedCampaigns(?int $id,?int $expected=null): string {
+ $count=atomic(function()use($id,$expected){
+  // The statement sees the image tokens before the cascade and queues them in the same transaction.
+  $count=(int)one("WITH deleted AS (
    DELETE FROM mail_campaigns WHERE state='completed'".($id===null?'':' AND id=?')." RETURNING id
-  ) SELECT i.token FROM deleted d LEFT JOIN mail_campaign_images i ON i.campaign=d.id",$id===null?[]:[$id]);
-  if(!$deleted&&$id!==null)throw new DomainException('Puoi eliminare solo una comunicazione conclusa ancora presente nello storico.');
-  if($deleted)audit($id===null?'storico comunicazioni concluse eliminato':'comunicazione conclusa eliminata');
-  return $deleted;
+  ), queued AS (
+   INSERT INTO mail_campaign_image_cleanup(token)
+   SELECT i.token FROM deleted d JOIN mail_campaign_images i ON i.campaign=d.id
+  ) SELECT count(*) AS total FROM deleted",$id===null?[]:[$id])['total'];
+  if(!$count&&$id!==null)throw new DomainException('Puoi eliminare solo una comunicazione conclusa ancora presente nello storico.');
+  if($expected!==null&&$count!==$expected)
+   throw new DomainException('Il numero di comunicazioni concluse è cambiato. Riapri lo storico e controlla il nuovo totale.');
+  if($count)audit($id===null?'storico comunicazioni concluse eliminato':'comunicazione conclusa eliminata');
+  return $count;
  });
- if(!$images)return 'Non ci sono comunicazioni concluse da eliminare.';
- $fileError=false;
- foreach($images as $image){
-  if($image['token']===null)continue;
-  $path=campaignImagePath($image['token']);
-  if(is_file($path)&&!unlink($path)){
-   error_log('AMV: rimozione del file immagine di una comunicazione conclusa non riuscita.');
-   $fileError=true;
-  }
- }
+ if(!$count)return 'Non ci sono comunicazioni concluse da eliminare.';
  return ($id===null?'Comunicazioni concluse eliminate.':'Comunicazione eliminata.').
-  ($fileError?' Non è stato possibile rimuovere tutti i file immagine dal server.':'');
+  (cleanupCampaignImages()?'':' Non è stato possibile rimuovere tutti i file immagine dal server. Puoi riprovare da Gestisci storico.');
+}
+
+function cleanupCampaignImages(): bool {
+ $complete=true;
+ $entries=null;
+ foreach(rows('SELECT token FROM mail_campaign_image_cleanup') as $image){
+  $path=campaignImagePath($image['token']);
+  if(!@unlink($path)){
+   // A missing file is already clean, but an unreadable directory cannot confirm its absence.
+   if($entries===null){
+    $files=@scandir(dirname($path));
+    $entries=$files===false?false:array_fill_keys($files,true);
+   }
+   if($entries===false||isset($entries[basename($path)])){
+    error_log('AMV: rimozione del file immagine di una comunicazione conclusa non riuscita.');
+    $complete=false;
+    continue;
+   }
+  }
+  query('DELETE FROM mail_campaign_image_cleanup WHERE token=?',[$image['token']]);
+ }
+ return $complete;
 }
 
 function campaignAudienceLabel(array $campaign): string {
