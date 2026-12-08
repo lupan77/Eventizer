@@ -39,7 +39,7 @@ function saveRegistrationFields(int $eventId,array $previous): void {
  for($i=1;$i<=EVENT_CUSTOM_FIELD_COUNT;$i++){
   $key='field_'.$i;
   $name='registration_label_'.$i;
-  $label=eventEditorValidate($name,fn()=>eventRegistrationText($name,120));
+  $label=eventEditorField($name,120);
   $enabled=isset($_POST['registration_enabled_'.$i]);
   if($label===''&&$enabled)throw new EventEditorFieldError($name,'Scrivi il testo della domanda '.$i.' prima di attivarla.');
   if(isset($old[$key])&&$old[$key]['label']!==$label&&

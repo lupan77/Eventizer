@@ -65,6 +65,8 @@ L'Organizer può creare uno stand e modificarne nome, logo e stato. Solo un ammi
 4. In **Campi di iscrizione**, scrivi fino a sei domande di testo e seleziona **Mostra domanda** per ciascuna. Non ci sono caselle fisse per pranzo, note o intolleranze: definiscile solo quando servono. Disattivare una domanda non cancella le risposte esistenti, mentre annullare un'iscrizione cancella le relative risposte. Una domanda non si può rinominare finché ci sono risposte salvate.
 5. Salva la bozza. Verifica la pagina con **Anteprima pubblica** e **Controlli prima della pubblicazione**. Quando è pronta, attiva **Pubblica nel catalogo** e verifica **Apri pagina pubblica**. Per eliminare definitivamente un evento devi prima archiviarlo e poi digitare il suo slug.
 
+Se il database non risponde al salvataggio, il modulo di recupero conserva i dati inviati nella pagina corrente. Quando il portale torna disponibile, verifica in un'altra scheda se il salvataggio è riuscito prima di riprovare. Le immagini selezionate vanno caricate di nuovo.
+
 ### 2. Distribuisci i link e carica il programma
 
 | Link di iscrizione | Uso | Comportamento |
@@ -101,6 +103,8 @@ Per annullare una sola iscrizione, apri **Amministrazione → Iscritti → Annul
 4. Prepara un'etichetta singola o un lotto numerato. **Stampa o salva PDF** apre la stampa del browser: usa **100 × 62 mm**, orientamento orizzontale. Per correggere un badge, usa **Modifica categoria** nei risultati del Desk o negli elenchi amministrativi **Iscritti** e **Presenti**, poi stampa di nuovo: l’etichetta mostra la nuova categoria e mantiene lo stesso QR. La ristampa non toglie il badge dalla coda né conferma che sia stato stampato. Per tenere allineata la coda tra più postazioni, prendi in carico il badge, conferma la stampa fisica e registra la consegna in **Stampa e postazioni**.
 
 Desk, capienza, report e coda badge contano una persona una sola volta per evento, usando l'email normalizzata del profilo o del nominativo. Per i dati storici senza email ogni nominativo resta distinto. Se un duplicato ha già un badge consegnato, l'altra riga non riapre il lavoro. Annullare un'iscrizione dopo il check-in non cancella la presenza; un nuovo arrivo con la stessa email non viene registrato di nuovo. Apri **Stampa e postazioni** nella navbar del Desk, accanto a **Registra Attendee**, per lotti, ristampe e monitoraggio.
+
+**Azzera preparazione etichetta** non annulla la conferma di stampa fisica nella coda.
 
 **Scansione mobile con coda offline.** Prima dell'accoglienza apri **Scansiona QR** con la rete attiva e attendi che **Apri fotocamera** sia disponibile. Tieni aperta la pagina: fuori rete puoi acquisire i QR già sincronizzati e la schermata indica che la scansione non è ancora confermata. L'elenco dura fino a 12 ore dall'ultimo aggiornamento e resta solo in memoria. La coda (fino a 500 scansioni) resta invece nel browser per lo stesso evento e account, anche se la pagina si chiude. Dopo la riapertura serve la rete per ricaricare l'elenco. Non cancellare i dati del sito prima dello svuotamento della coda.
 

@@ -103,5 +103,10 @@ try{
 }catch(DomainException $ex){error(400,$ex->getMessage());}
 catch(PDOException $ex){
  error_log('AMV SQLSTATE '.$ex->getCode());
+ // CSRF has already been checked; this view echoes only the submitted draft, not stored event data.
+ if($isPost&&$area==='admin'&&$route==='admin-event'&&isset($_SESSION['uid'],$_SESSION['version'])&&standard()){
+  eventEditorRecovery(id('e'));
+  exit;
+ }
  error($ex->getCode()==='23505'?409:503,$ex->getCode()==='23505'?'Questo valore è già utilizzato.':'Operazione non confermata. Riapri la pagina e verifica lo stato.');
 }catch(Throwable $ex){error_log('AMV '.$ex::class.' '.$ex->getFile().':'.$ex->getLine());error(500,'Operazione non confermata.');}
