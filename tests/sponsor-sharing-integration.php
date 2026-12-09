@@ -3,7 +3,7 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 foreach(['base','routes','migrations','access','account-schema','events','event-registration','event-services',
- 'event-operations','participant-profile','tickets','mail-transport','sponsor'] as $file)
+ 'event-operations','participant-profile','tickets','mail-transport','sponsor','appearance','navigation','public','pwa','seo'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
 function checkSponsorSharing(bool $condition,string $message): void {
@@ -21,7 +21,7 @@ $cfg=['secret'=>bin2hex(random_bytes(32))];
 $event=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at,published,sponsors_open)
  VALUES('Conference','conference','Venue','Description',now()+interval '1 day',now()+interval '2 days',true,true) RETURNING id")['id'];
 $details=['first_name'=>'Test','last_name'=>'Participant','company'=>'','job'=>''];
-$_POST['registration_fields_version']=eventRegistrationFieldVersion([]);
+$_POST['registration_fields_version']=eventRegistrationFieldVersion('participant',[]);
 foreach([true,false] as $selfService){
  $account=one('INSERT INTO portal_accounts(email) VALUES(?) RETURNING *',[$selfService?'self@example.test':'admin-booked@example.test']);
  checkSponsorSharing(bookEvent($event,$account,$details,$selfService),'Booking must succeed without a sponsor form field.');
@@ -36,5 +36,73 @@ foreach([true,false] as $selfService){
   !flag(one('SELECT sharing FROM people WHERE id=?',[$person['id']])['sharing']),
   'Repeating a booking must not re-enable sharing.');
 }
+
+$operator=(int)one("INSERT INTO users(name,email,password_hash) VALUES('Operator','operator@example.test','unused') RETURNING id")['id'];
+$stands=[];
+foreach(['First stand','Second stand'] as $name)
+ $stands[]=['e'=>$event,'s'=>(int)one('INSERT INTO sponsors(event_id,name) VALUES(?,?) RETURNING id',[$event,$name])['id']];
+[$firstStand,$secondStand]=$stands;
+$account=(int)one("INSERT INTO portal_accounts(email) VALUES('capture@example.test') RETURNING id")['id'];
+$code=bin2hex(random_bytes(16));
+$person=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,checked_in,sharing,sharing_registrants,job)
+ VALUES(?,'Capture','Participant','capture@example.test',?,?,now(),true,false,'Event role') RETURNING id",[$event,$code,$account])['id'];
+
+$area='sponsor';$route='stand-capture';
+$scan=function(array $params,string $code): string {
+ $_POST=['code'=>$code];
+ ob_start();
+ try{standCapture(['name'=>'Stand'],$params);return ob_get_contents();}
+ finally{ob_end_clean();}
+};
+$before=$scan($firstStand,$code);
+checkSponsorSharing(str_contains($before,'name="company"')&&str_contains($before,'name="job"'),
+ 'Both inputs must be offered when the global profile is empty, even when the registration has a role.');
+checkSponsorSharing(saveStandCapture($firstStand,$person,$code,$operator,'First company','Profile role'),
+ 'The first capture must succeed.');
+checkSponsorSharing(one('SELECT company,job FROM portal_accounts WHERE id=?',[$account])===['company'=>'First company','job'=>'Profile role']&&
+ one('SELECT job FROM people WHERE id=?',[$person])['job']==='Event role',
+ 'Capture must fill the global profile even when registration data exists, without editing the registration.');
+$after=$scan($secondStand,$code);
+checkSponsorSharing(str_contains($after,'First company')&&str_contains($after,'Profile role')&&
+ !str_contains($after,'name="company"')&&!str_contains($after,'name="job"'),
+ 'A later stand must see the global profile details immediately after scanning, without editable fields.');
+checkSponsorSharing(!saveStandCapture($firstStand,$person,$code,$operator,'Duplicate company','Duplicate role'),
+ 'A duplicate capture must not edit the profile.');
+checkSponsorSharing(saveStandCapture($secondStand,$person,$code,$operator,'Second company','Second role'),
+ 'The second stand must still be able to register its own contact.');
+$contactSql='SELECT '.STAND_COMPANY.' AS company,'.STAND_JOB.' AS job'.STAND_CONTACTS.' AND p.id=?';
+checkSponsorSharing(one($contactSql,[$secondStand['s'],$event,$person])===['company'=>'First company','job'=>'Profile role'],
+ 'The second stand must see the global profile details, and its own submission must not overwrite them.');
+$_GET['q']='First company';
+checkSponsorSharing(str_contains(standAddressBook($secondStand,''),'Capture Participant'),
+ 'Searching by the new company must find the contact in the second stand.');
+checkSponsorSharing(one('SELECT sharing,sharing_registrants FROM people WHERE id=?',[$person])===['sharing'=>true,'sharing_registrants'=>false],
+ 'Capture must not change either sponsor sharing preference.');
+query('UPDATE people SET sharing=false WHERE id=?',[$person]);
+checkSponsorSharing(one($contactSql,[$secondStand['s'],$event,$person])===null&&
+ !str_contains(standAddressBook($secondStand,''),'Capture Participant'),
+ 'Revoking sharing must also hide the enriched contact.');
+unset($_GET['q']);
+
+$account=(int)one("INSERT INTO portal_accounts(email) VALUES('blocked@example.test') RETURNING id")['id'];
+$code=bin2hex(random_bytes(16));
+$person=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,checked_in,sharing)
+ VALUES(?,'Blocked','Participant','blocked@example.test',?,?,now(),false) RETURNING id",[$event,$code,$account])['id'];
+checkSponsorSharing(!saveStandCapture($firstStand,$person,$code,$operator,'Blocked company','Blocked role'),
+ 'Confirmation must fail when the participant is no longer sharing.');
+query('UPDATE people SET sharing=true WHERE id=?',[$person]);
+query('UPDATE portal_accounts SET email_unverified=true WHERE id=?',[$account]);
+checkSponsorSharing(!saveStandCapture($firstStand,$person,$code,$operator,'Blocked company','Blocked role'),
+ 'Confirmation must fail for an unverified participant.');
+checkSponsorSharing(one('SELECT company,job FROM portal_accounts WHERE id=?',[$account])===['company'=>'','job'=>''],
+ 'A blocked capture must never update the profile.');
+query('UPDATE portal_accounts SET email_unverified=false WHERE id=?',[$account]);
+checkSponsorSharing(saveStandCapture($firstStand,$person,$code,$operator,'','New role'),
+ 'After sharing becomes available, a stand may submit only the role.');
+checkSponsorSharing(one('SELECT company,job FROM portal_accounts WHERE id=?',[$account])===['company'=>'','job'=>'New role'],
+ 'The role must be saved even when the optional company is omitted.');
+$partial=$scan($secondStand,$code);
+checkSponsorSharing(str_contains($partial,'name="company"')&&!str_contains($partial,'name="job"')&&str_contains($partial,'New role'),
+ 'Only the remaining empty profile field must be offered to the next stand.');
 
 echo "Sponsor sharing integration checks passed.\n";

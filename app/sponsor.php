@@ -10,10 +10,13 @@ const SPONSOR_CONSENT='p.sharing AND p.eligible
  AND NOT EXISTS(SELECT 1 FROM portal_accounts a
   WHERE a.identity_email=lower(btrim(p.email)) AND NOT a.test_only AND a.email_unverified)';
 const SPONSOR_SHAREABLE=SPONSOR_CONSENT.' AND p.checked_in IS NOT NULL';
+const STAND_PROFILE=' LEFT JOIN portal_accounts a ON a.id=p.portal_account_id AND NOT a.test_only AND NOT a.email_unverified';
+const STAND_COMPANY="coalesce(nullif(btrim(a.company),''),p.company)";
+const STAND_JOB="coalesce(nullif(btrim(a.job),''),p.job)";
 const STAND_CONTACTS=' FROM contacts c JOIN people p ON p.event_id=c.event_id AND p.id=c.person_id
  LEFT JOIN contact_assignments ca ON ca.sponsor_id=c.sponsor_id AND ca.person_id=c.person_id
- LEFT JOIN users assignee ON assignee.id=ca.user_id AND assignee.active AND NOT assignee.test_only
- WHERE c.sponsor_id=? AND c.event_id=? AND '.SPONSOR_SHAREABLE;
+ LEFT JOIN users assignee ON assignee.id=ca.user_id AND assignee.active AND NOT assignee.test_only'.
+ STAND_PROFILE.' WHERE c.sponsor_id=? AND c.event_id=? AND '.SPONSOR_SHAREABLE;
 
 function manageSponsors(int $e,bool $saving): void {
  $event=adminScopedEvent($e);
@@ -254,7 +257,8 @@ function stand(string $r,bool $p): void {
   if(!is_string($kind)||!($available[$kind]??false))error(403,'CSV non disponibile per questo sponsor.');
   $select='SELECT p.first_name,p.last_name,p.company,p.job,p.email';
   $data=match($kind){
-   'contacts'=>rows($select.',c.notes,c.tags,assignee.name AS assignee,c.follow_up'.STAND_CONTACTS.
+   'contacts'=>rows('SELECT p.first_name,p.last_name,'.STAND_COMPANY.' AS company,'.STAND_JOB.' AS job,p.email,
+    c.notes,c.tags,assignee.name AS assignee,c.follow_up'.STAND_CONTACTS.
     ' ORDER BY p.last_name,p.first_name,p.id',[$sid,$eid]),
    'registrants'=>rows($select.' FROM people p WHERE p.event_id=? AND p.registered
     AND (p.checked_in IS NOT NULL OR p.sharing_registrants) AND '.SPONSOR_CONSENT.' ORDER BY p.last_name,p.first_name,p.id',[$eid]),
@@ -312,12 +316,33 @@ function standScanner(array $params,string $label): string {
   '<script defer src="'.h(asset('jsqr.js')).'"></script><script defer src="'.h(asset('scanner.js').'?v=3').'"></script></section>';
 }
 
+function saveStandCapture(array $params,int $person,string $code,int $operator,string $company,string $job): bool {
+ return atomic(function()use($params,$person,$code,$operator,$company,$job){
+  $written=query('INSERT INTO contacts(event_id,sponsor_id,person_id,captured_by)
+   SELECT p.event_id,?,p.id,? FROM people p WHERE p.id=? AND p.event_id=? AND p.badge=? AND '.SPONSOR_SHAREABLE.'
+   FOR SHARE OF p ON CONFLICT (sponsor_id,person_id) DO NOTHING',
+   [$params['s'],$operator,$person,$params['e'],$code])->rowCount();
+  if(!$written)return false;
+  if($company!==''||$job!=='')
+   query("UPDATE portal_accounts a
+    SET company=CASE WHEN btrim(a.company)='' AND v.company<>'' THEN v.company ELSE a.company END,
+        job=CASE WHEN btrim(a.job)='' AND v.job<>'' THEN v.job ELSE a.job END
+    FROM people p CROSS JOIN (VALUES (CAST(? AS text),CAST(? AS text))) AS v(company,job)
+    WHERE p.id=? AND a.id=p.portal_account_id AND NOT a.test_only AND NOT a.email_unverified AND ".SPONSOR_SHAREABLE."
+     AND ((btrim(a.company)='' AND v.company<>'') OR (btrim(a.job)='' AND v.job<>''))",
+    [$company,$job,$person]);
+  return true;
+ });
+}
+
 function standCapture(array $stand,array $params): void {
  $code=badgeCode(field('code',100));
  if($code===null)throw new DomainException('QR AMV non valido.');
- $person=one('SELECT p.id,p.first_name,p.last_name,c.person_id AS existing
-  FROM people p LEFT JOIN contacts c ON c.sponsor_id=? AND c.event_id=p.event_id AND c.person_id=p.id
-  WHERE p.event_id=? AND p.badge=? AND '.SPONSOR_SHAREABLE,[$params['s'],$params['e'],$code]);
+ $person=one("SELECT p.id,p.first_name,p.last_name,c.person_id AS existing,a.id AS account_id,
+  nullif(btrim(a.company),'') AS profile_company,nullif(btrim(a.job),'') AS profile_job,".
+  STAND_COMPANY.' AS company,'.STAND_JOB.' AS job
+  FROM people p LEFT JOIN contacts c ON c.sponsor_id=? AND c.event_id=p.event_id AND c.person_id=p.id'.
+  STAND_PROFILE.' WHERE p.event_id=? AND p.badge=? AND '.SPONSOR_SHAREABLE,[$params['s'],$params['e'],$code]);
  if(!$person)error(404,'Contatto non disponibile per questo stand.');
  $detail=$params+['person'=>$person['id']];
  if($person['existing']){
@@ -325,18 +350,22 @@ function standCapture(array $stand,array $params): void {
   amvRedirect('stand-contact',$detail);
  }
  if(isset($_POST['confirm'])){
-  $written=query('INSERT INTO contacts(event_id,sponsor_id,person_id,captured_by)
-   SELECT p.event_id,?,p.id,? FROM people p WHERE p.id=? AND p.event_id=? AND p.badge=? AND '.SPONSOR_SHAREABLE.'
-   ON CONFLICT (sponsor_id,person_id) DO NOTHING',
-   [$params['s'],me()['id'],$person['id'],$params['e'],$code])->rowCount();
+  $written=saveStandCapture($params,(int)$person['id'],$code,(int)me()['id'],field('company',160),field('job',160));
   if(!$written&&!one('SELECT 1'.STAND_CONTACTS.' AND p.id=?',[$params['s'],$params['e'],$person['id']]))
    error(404,'Contatto non più disponibile per questo stand.');
   flash($written?'Contatto registrato.':'Contatto già acquisito da questo stand.');
   amvRedirect('stand-contact',$detail);
  }
+ $fields='';
+ if($person['account_id']!==null){
+  if($person['profile_company']===null)$fields.=in('Azienda (facoltativo)','company','','text',false,'maxlength=160');
+  if($person['profile_job']===null)$fields.=in('Ruolo (facoltativo)','job','','text',false,'maxlength=160');
+ }
+ $known=implode(' · ',array_filter([$person['company'],$person['job']],fn(string $value)=>$value!==''));
  page('Conferma contatto',heading('Conferma contatto',$stand['name']).'<section class=surface><p>'.
-  h($person['first_name'].' '.$person['last_name']).'</p>'.post('stand-capture',$params).
+  h($person['first_name'].' '.$person['last_name']).'</p>'.($known===''?'':'<p>'.h($known).'</p>').post('stand-capture',$params).
   '<input type=hidden name=code value="'.h($code).'"><input type=hidden name=confirm value=1>'.
+  ($fields===''?'':'<p class=muted>Con il suo accordo, puoi aggiungere questi dati al profilo del partecipante.</p>'.$fields).
   button('Registra contatto').'</form><p>'.a('stand','Torna alla rubrica',$params+['scheda'=>'rubrica']).'</p></section>');
 }
 
@@ -348,7 +377,8 @@ function standTeam(int $sid): array {
 function standContact(array $stand,array $params,bool $saving): void {
  $person=id('person');
  $keys=[$params['s'],$params['e'],$person];
- $contact=one('SELECT p.first_name,p.last_name,p.company,p.job,p.email,c.notes,c.revision,c.tags,c.follow_up,assignee.id AS assignee_id'.
+ $contact=one('SELECT p.first_name,p.last_name,'.STAND_COMPANY.' AS company,'.STAND_JOB.' AS job,p.email,
+  c.notes,c.revision,c.tags,c.follow_up,assignee.id AS assignee_id'.
   STAND_CONTACTS.' AND p.id=?',$keys)??error(404,'Contatto non disponibile per questo stand.');
  $detail=$params+['person'=>$person];
  if($saving){
@@ -427,9 +457,9 @@ function standAddressBook(array $params,string $downloads): string {
  $term=trim($term);
  $page=min(id('pagina')?:1,intdiv(PHP_INT_MAX,50));
  $search=$term===''?[]:['q'=>$term];
- $found=rows('SELECT p.id,p.first_name,p.last_name,p.company,c.tags,c.follow_up,assignee.name AS assignee'.STAND_CONTACTS.
+ $found=rows('SELECT p.id,p.first_name,p.last_name,'.STAND_COMPANY.' AS company,c.tags,c.follow_up,assignee.name AS assignee'.STAND_CONTACTS.
   ($term===''?'':" AND EXISTS (SELECT 1 FROM (VALUES (concat_ws(' ',p.first_name,p.last_name)),
-   (concat_ws(' ',p.last_name,p.first_name)),(p.company)) AS matches(label) WHERE strpos(lower(label),lower(?))>0)").
+   (concat_ws(' ',p.last_name,p.first_name)),(".STAND_COMPANY.")) AS matches(label) WHERE strpos(lower(label),lower(?))>0)").
   ' ORDER BY c.captured DESC,c.person_id DESC LIMIT 51 OFFSET ?',[$params['s'],$params['e'],...array_values($search),($page-1)*50]);
  $html='<section class=surface><h2>Rubrica dello stand</h2><div class=row>'.$downloads.
   '</div><form method=get action="'.h(url('stand',$params)).
