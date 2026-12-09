@@ -10,6 +10,7 @@ require __DIR__.'/app/migrations.php';
 require __DIR__.'/app/access.php';
 require __DIR__.'/app/manage.php';
 require __DIR__.'/app/admin-roster.php';
+require __DIR__.'/app/admin-reports.php';
 require __DIR__.'/app/desk.php';
 require __DIR__.'/app/desk-scan.php';
 require __DIR__.'/app/desk-offline.php';

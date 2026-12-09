@@ -404,6 +404,12 @@ function management(string $r,bool $p): void {
  case 'admin-mail-inbox':if($p)break;amvRedirect('admin-mail');
  case 'admin-mail-certificate':if($p)break;downloadMailCertificate();
  case 'admin-appearance':manageAppearance($p);return;
+ case 'admin-reports':if($p)break;adminReports();return;
+ case 'admin-reports-portal-csv':if($p)break;exportAdminPortalProfiles();
+ case 'admin-reports-event-csv':
+  if($p)break;
+  if(!$e)error(400,'Seleziona un evento.');
+  exportAdminRoster(adminScopedEvent($e),report:true,registrantsOnly:true);
  case 'admin-cover':manageCover($e,$p);return;
  case 'admin-event':eventEditor($e,$p);return;
  case 'admin-reminder-test':if(!$p||!$e)break;adminReminderTest($e);

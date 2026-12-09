@@ -86,7 +86,7 @@ function adminCancelledRoster(int $id): void {
  page('Cancellati',$body.'</section>');
 }
 
-function exportAdminRoster(array $event,bool $present=false,bool $report=false): never {
+function exportAdminRoster(array $event,bool $present=false,bool $report=false,bool $registrantsOnly=false): never {
  $id=(int)$event['id'];
  $custom=$present?[]:array_filter(registrationFields($event),'is_array');
  $fields='first_name,last_name,email,company,job,linkedin,event_name,registration_kind';
@@ -99,12 +99,14 @@ function exportAdminRoster(array $event,bool $present=false,bool $report=false):
   $fields.=',registration_answers';
   foreach($custom as $key=>$item)$columns[]='Domanda '.substr($key,6).' - '.$item['label'];
  }
- $data=query('SELECT '.$fields.' FROM ('.adminRosterSql($present,$report).') exported
-  ORDER BY lower(last_name),lower(first_name),id',[$id]);
+ $data=query('SELECT '.$fields.' FROM ('.adminRosterSql($present,$report).') exported'.
+  ($registrantsOnly?" WHERE origin='Iscrizione'":'').' ORDER BY lower(last_name),lower(first_name),id',[$id]);
  audit($report?'export report completo evento':($present?'export presenze':'export iscritti'),$id);
- $exportRows=(function()use($data,$custom,$present,$report){
+ $awaitingCheckIn=$registrantsOnly&&strtotime($event['end_at'])>time();
+ $exportRows=(function()use($data,$custom,$present,$report,$awaitingCheckIn){
   foreach($data as $row){
    $row['registration_kind']=EVENT_REGISTRATION_KINDS[$row['registration_kind']];
+   if($awaitingCheckIn&&$row['status']==='Assente')$row['status']='In attesa di check-in';
    if($report)foreach(['arrival','cancellation'] as $date)
     $row[$date]=$row[$date]===null?'':formatEventTime($row[$date]);
    if(!$present){
