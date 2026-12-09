@@ -117,7 +117,8 @@ function exportAdminRoster(array $event,bool $present=false,bool $report=false,b
    yield $row;
   }
  })();
- csv($report?'report-completo-evento.csv':(($present?'presenti':'iscritti').'.csv'),$columns,$exportRows);
+ $filename=$report?($registrantsOnly?'report-iscritti-evento.csv':'report-completo-evento.csv'):($present?'presenti.csv':'iscritti.csv');
+ csv($filename,$columns,$exportRows);
 }
 
 function adminCancellationToken(int $id,int $person,string $badge): string {

@@ -255,14 +255,13 @@ function stand(string $r,bool $p): void {
   if($p)error(405,'Operazione non disponibile.');
   $kind=$_GET['tipo']??(id('full')===1?'present':'contacts');
   if(!is_string($kind)||!($available[$kind]??false))error(403,'CSV non disponibile per questo sponsor.');
-  $select='SELECT p.first_name,p.last_name,p.company,p.job,p.email';
+  $select='SELECT p.first_name,p.last_name,'.STAND_COMPANY.' AS company,'.STAND_JOB.' AS job,p.email';
   $data=match($kind){
-   'contacts'=>rows('SELECT p.first_name,p.last_name,'.STAND_COMPANY.' AS company,'.STAND_JOB.' AS job,p.email,
-    c.notes,c.tags,assignee.name AS assignee,c.follow_up'.STAND_CONTACTS.
+   'contacts'=>rows($select.',c.notes,c.tags,assignee.name AS assignee,c.follow_up'.STAND_CONTACTS.
     ' ORDER BY p.last_name,p.first_name,p.id',[$sid,$eid]),
-   'registrants'=>rows($select.' FROM people p WHERE p.event_id=? AND p.registered
+   'registrants'=>rows($select.' FROM people p'.STAND_PROFILE.' WHERE p.event_id=? AND p.registered
     AND (p.checked_in IS NOT NULL OR p.sharing_registrants) AND '.SPONSOR_CONSENT.' ORDER BY p.last_name,p.first_name,p.id',[$eid]),
-   'present'=>rows($select.' FROM people p WHERE p.event_id=? AND '.SPONSOR_SHAREABLE.' ORDER BY p.last_name,p.first_name,p.id',[$eid]),
+   'present'=>rows($select.' FROM people p'.STAND_PROFILE.' WHERE p.event_id=? AND '.SPONSOR_SHAREABLE.' ORDER BY p.last_name,p.first_name,p.id',[$eid]),
   };
   $user=me();
   atomic(function()use($eid,$sid,$user,$kind,$data){
@@ -323,16 +322,29 @@ function saveStandCapture(array $params,int $person,string $code,int $operator,s
    FOR SHARE OF p ON CONFLICT (sponsor_id,person_id) DO NOTHING',
    [$params['s'],$operator,$person,$params['e'],$code])->rowCount();
   if(!$written)return false;
-  if($company!==''||$job!=='')
-   query("UPDATE portal_accounts a
-    SET company=CASE WHEN btrim(a.company)='' AND v.company<>'' THEN v.company ELSE a.company END,
-        job=CASE WHEN btrim(a.job)='' AND v.job<>'' THEN v.job ELSE a.job END
-    FROM people p CROSS JOIN (VALUES (CAST(? AS text),CAST(? AS text))) AS v(company,job)
-    WHERE p.id=? AND a.id=p.portal_account_id AND NOT a.test_only AND NOT a.email_unverified AND ".SPONSOR_SHAREABLE."
-     AND ((btrim(a.company)='' AND v.company<>'') OR (btrim(a.job)='' AND v.job<>''))",
-    [$company,$job,$person]);
+  if($company!==''||$job!=='')completeStandProfile($params,$person,$company,$job);
   return true;
  });
+}
+
+function completeStandProfile(array $params,int $person,string $company,string $job): bool {
+ return query("UPDATE portal_accounts a
+  SET company=CASE WHEN btrim(a.company)='' AND v.company<>'' THEN v.company ELSE a.company END,
+      job=CASE WHEN btrim(a.job)='' AND v.job<>'' THEN v.job ELSE a.job END
+  FROM contacts c JOIN people p ON p.event_id=c.event_id AND p.id=c.person_id
+  CROSS JOIN (VALUES (CAST(? AS text),CAST(? AS text))) AS v(company,job)
+  WHERE c.sponsor_id=? AND c.event_id=? AND p.id=?
+   AND a.id=p.portal_account_id AND NOT a.test_only AND NOT a.email_unverified AND ".SPONSOR_SHAREABLE."
+   AND ((btrim(a.company)='' AND v.company<>'') OR (btrim(a.job)='' AND v.job<>''))",
+  [$company,$job,$params['s'],$params['e'],$person])->rowCount()>0;
+}
+
+function standProfileFields(array $person): string {
+ if($person['account_id']===null)return '';
+ $fields='';
+ if($person['profile_company']===null)$fields.=in('Azienda (facoltativo)','company','','text',false,'maxlength=160');
+ if($person['profile_job']===null)$fields.=in('Ruolo (facoltativo)','job','','text',false,'maxlength=160');
+ return $fields===''?'':'<p class=muted>Con il suo accordo, puoi aggiungere questi dati al profilo del partecipante.</p>'.$fields;
 }
 
 function standCapture(array $stand,array $params): void {
@@ -356,16 +368,11 @@ function standCapture(array $stand,array $params): void {
   flash($written?'Contatto registrato.':'Contatto già acquisito da questo stand.');
   amvRedirect('stand-contact',$detail);
  }
- $fields='';
- if($person['account_id']!==null){
-  if($person['profile_company']===null)$fields.=in('Azienda (facoltativo)','company','','text',false,'maxlength=160');
-  if($person['profile_job']===null)$fields.=in('Ruolo (facoltativo)','job','','text',false,'maxlength=160');
- }
  $known=implode(' · ',array_filter([$person['company'],$person['job']],fn(string $value)=>$value!==''));
  page('Conferma contatto',heading('Conferma contatto',$stand['name']).'<section class=surface><p>'.
   h($person['first_name'].' '.$person['last_name']).'</p>'.($known===''?'':'<p>'.h($known).'</p>').post('stand-capture',$params).
   '<input type=hidden name=code value="'.h($code).'"><input type=hidden name=confirm value=1>'.
-  ($fields===''?'':'<p class=muted>Con il suo accordo, puoi aggiungere questi dati al profilo del partecipante.</p>'.$fields).
+  standProfileFields($person).
   button('Registra contatto').'</form><p>'.a('stand','Torna alla rubrica',$params+['scheda'=>'rubrica']).'</p></section>');
 }
 
@@ -377,11 +384,24 @@ function standTeam(int $sid): array {
 function standContact(array $stand,array $params,bool $saving): void {
  $person=id('person');
  $keys=[$params['s'],$params['e'],$person];
- $contact=one('SELECT p.first_name,p.last_name,'.STAND_COMPANY.' AS company,'.STAND_JOB.' AS job,p.email,
-  c.notes,c.revision,c.tags,c.follow_up,assignee.id AS assignee_id'.
+ $contact=one("SELECT p.first_name,p.last_name,".STAND_COMPANY.' AS company,'.STAND_JOB." AS job,p.email,
+  a.id AS account_id,nullif(btrim(a.company),'') AS profile_company,nullif(btrim(a.job),'') AS profile_job,
+  c.notes,c.revision,c.tags,c.follow_up,assignee.id AS assignee_id".
   STAND_CONTACTS.' AND p.id=?',$keys)??error(404,'Contatto non disponibile per questo stand.');
  $detail=$params+['person'=>$person];
  if($saving){
+  $action=field('action');
+  if($action==='complete-profile'){
+   $company=field('company',160);
+   $job=field('job',160);
+   if(($company===''&&$job==='')||!mb_check_encoding([$company,$job],'UTF-8')||str_contains($company.$job,"\0"))
+    throw new DomainException('Inserisci un’azienda o un ruolo valido.');
+   if(!completeStandProfile($params,$person,$company,$job))
+    throw new DomainException('Nessun dato da completare o contatto non più disponibile.');
+   flash('Profilo del partecipante aggiornato.');
+   amvRedirect('stand-contact',$detail);
+  }
+  if($action!=='')error(405,'Operazione non disponibile.');
   $notes=field('notes',8000);
   $tags=standTags(field('tags',1360));
   $status=field('follow_up',20);
@@ -418,9 +438,12 @@ function standContact(array $stand,array $params,bool $saving): void {
   amvRedirect('stand-contact',$detail);
  }
  $name=$contact['first_name'].' '.$contact['last_name'];
+ $fields=standProfileFields($contact);
  $html=heading($name,$stand['name']).standTabs($params,'rubrica').'<div class=stand-workspace>'.
   '<section class=surface><h2>Scheda contatto</h2><p>'.
   h(implode(' · ',array_filter([$contact['company'],$contact['job'],$contact['email']]))).'</p>'.
+  ($fields===''?'':'<details><summary>Completa azienda e ruolo</summary>'.post('stand-contact',$detail).
+   '<input type=hidden name=action value=complete-profile>'.$fields.button('Salva dati del profilo').'</form></details>').
   post('stand-contact',$detail).'<input type=hidden name=revision value="'.h($contact['revision']).'">'.
   '<div class=split><label>Stato<select name=follow_up>';
  foreach(SPONSOR_FOLLOW_UP as $value=>$label)

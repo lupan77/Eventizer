@@ -13,6 +13,27 @@ function checkSponsorSharing(bool $condition,string $message): void {
 $dsn=getenv('EVENTIZER_TEST_PG_DSN');
 checkSponsorSharing(is_string($dsn)&&str_starts_with($dsn,'pgsql:'),'Set EVENTIZER_TEST_PG_DSN to a disposable PostgreSQL database.');
 $db=new PDO($dsn,null,null,[PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);
+$area='sponsor';
+if(isset($argv[1])){
+ $db->exec('SET search_path TO amv_web, pg_catalog');
+ $staff=one("SELECT id,version FROM users WHERE email='operator@example.test'");
+ $_SESSION=['uid'=>$staff['id'],'version'=>$staff['version']];
+ $_GET=['s'=>$argv[2],'person'=>$argv[3],'tipo'=>$argv[4]??''];
+ if($argv[1]==='stand-contact')$_POST=['action'=>'complete-profile','company'=>'New company','job'=>'Replacement'];
+ stand($argv[1],$argv[1]==='stand-contact');
+ exit;
+}
+
+function runSponsorRequest(string $route,int $stand,int $person,string $kind=''): string {
+ $process=proc_open([PHP_BINARY,__FILE__,$route,(string)$stand,(string)$person,$kind],
+  [1=>['pipe','w'],2=>['pipe','w']],$pipes);
+ checkSponsorSharing(is_resource($process),'Starting the sponsor request failed.');
+ $output=stream_get_contents($pipes[1]);fclose($pipes[1]);
+ $errors=stream_get_contents($pipes[2]);fclose($pipes[2]);
+ checkSponsorSharing(proc_close($process)===0&&$errors==='', 'Sponsor request failed: '.$errors);
+ return $output;
+}
+
 checkSponsorSharing(!one("SELECT to_regnamespace('amv_web') AS name")['name'],'The test requires a database without the amv_web schema.');
 atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
 $db->exec('SET search_path TO amv_web, pg_catalog');
@@ -47,7 +68,7 @@ $code=bin2hex(random_bytes(16));
 $person=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,checked_in,sharing,sharing_registrants,job)
  VALUES(?,'Capture','Participant','capture@example.test',?,?,now(),true,false,'Event role') RETURNING id",[$event,$code,$account])['id'];
 
-$area='sponsor';$route='stand-capture';
+$route='stand-capture';
 $scan=function(array $params,string $code): string {
  $_POST=['code'=>$code];
  ob_start();
@@ -104,5 +125,41 @@ checkSponsorSharing(one('SELECT company,job FROM portal_accounts WHERE id=?',[$a
 $partial=$scan($secondStand,$code);
 checkSponsorSharing(str_contains($partial,'name="company"')&&!str_contains($partial,'name="job"')&&str_contains($partial,'New role'),
  'Only the remaining empty profile field must be offered to the next stand.');
+
+$_GET=['person'=>(string)$person];
+$route='stand-contact';
+$showContact=function()use($firstStand): string {
+ ob_start();
+ try{standContact(['name'=>'Stand'],$firstStand,false);return ob_get_contents();}
+ finally{ob_end_clean();}
+};
+$detail=$showContact();
+checkSponsorSharing(str_contains($detail,'Completa azienda e ruolo')&&str_contains($detail,'name="company"')&&
+ !str_contains($detail,'name="job"'),'The existing contact must offer only the remaining empty profile field.');
+checkSponsorSharing(!completeStandProfile($secondStand,$person,'Other stand company',''),
+ 'A stand without an acquired contact must not be able to complete its profile.');
+query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?)',[$operator,$firstStand['s']]);
+query("UPDATE contacts SET notes='Saved note',revision=3 WHERE sponsor_id=? AND person_id=?",[$firstStand['s'],$person]);
+runSponsorRequest('stand-contact',$firstStand['s'],$person);
+checkSponsorSharing(one('SELECT company,job FROM portal_accounts WHERE id=?',[$account])===['company'=>'New company','job'=>'New role']&&
+ one('SELECT notes,revision FROM contacts WHERE sponsor_id=? AND person_id=?',[$firstStand['s'],$person])===['notes'=>'Saved note','revision'=>3]&&
+ !str_contains($showContact(),'Completa azienda e ruolo'),
+ 'Completion must fill the missing field, preserve the existing profile and follow-up, and hide the completed form.');
+
+query("UPDATE people SET company='Event company',job='Event role',registered=true WHERE id=?",[$person]);
+query("UPDATE events SET start_at=now()-interval '2 days',end_at=now()-interval '1 day' WHERE id=?",[$event]);
+query("UPDATE sponsors SET registrants_export=true,full_export=true,export_until=now()+interval '1 day' WHERE id=?",[$firstStand['s']]);
+foreach(['contacts','registrants','present'] as $kind){
+ $output=runSponsorRequest('stand-csv',$firstStand['s'],$person,$kind);
+ checkSponsorSharing(str_contains($output,'Blocked,Participant,"New company","New role",blocked@example.test')&&
+  !str_contains($output,'Event company'),'Each sponsor CSV must prefer the verified profile: '.$kind);
+}
+query("UPDATE portal_accounts SET company=' ' WHERE id=?",[$account]);
+foreach(['contacts','registrants','present'] as $kind)
+ checkSponsorSharing(str_contains(runSponsorRequest('stand-csv',$firstStand['s'],$person,$kind),
+  'Blocked,Participant,"Event company","New role",blocked@example.test'),'Each CSV must fall back field by field: '.$kind);
+query('UPDATE people SET sharing=false WHERE id=?',[$person]);
+checkSponsorSharing(!completeStandProfile($firstStand,$person,'Revoked company',''),
+ 'A stand must not complete a contact after sharing is revoked.');
 
 echo "Sponsor sharing integration checks passed.\n";
