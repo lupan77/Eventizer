@@ -16,6 +16,19 @@ if (emailEditor) {
   const tools = emailEditor.querySelector('.campaign-tools');
   const file = emailEditor.querySelector('[data-campaign-file]');
   const status = emailEditor.querySelector('[data-editor-status]');
+  const send = form.querySelector('[data-campaign-send]');
+  const unsaved = form.querySelector('[data-campaign-unsaved]');
+  const hasUnsavedTest = send?.disabled;
+  let uploading = false;
+  const draft = () => [audience.value, audience.value === 'event' ? form.elements.event_id.value : '',
+    form.elements.subject.value.trim(), rich.innerHTML];
+  const savedDraft = send ? JSON.stringify(draft()) : null;
+  const updateSend = () => {
+    if (!send) return;
+    const dirty = hasUnsavedTest || JSON.stringify(draft()) !== savedDraft;
+    send.disabled = uploading || dirty;
+    unsaved.hidden = !dirty;
+  };
   let savedRange;
   const selection = window.getSelection();
   const restore = () => {
@@ -37,6 +50,11 @@ if (emailEditor) {
     if (source.hasAttribute(attr)) rich.setAttribute(attr, source.getAttribute(attr));
   }
   document.addEventListener('selectionchange', remember);
+  if (send) {
+    form.addEventListener('input', updateSend);
+    form.addEventListener('change', updateSend);
+    window.addEventListener('pageshow', updateSend);
+  }
   form.addEventListener('submit', () => { source.value = rich.innerHTML; });
   rich.addEventListener('paste', event => {
     event.preventDefault();
@@ -77,6 +95,7 @@ if (emailEditor) {
       document.execCommand('fontSize', false, String(next));
     } else if (command === 'heading') document.execCommand('formatBlock', false, 'h2');
     else document.execCommand(command);
+    updateSend();
   });
   file?.addEventListener('change', async () => {
     const image = file.files[0];
@@ -87,8 +106,10 @@ if (emailEditor) {
     data.append('csrf', form.elements.csrf.value);
     data.append('image', image);
     status.textContent = 'Caricamento immagine…';
-    const submits = form.querySelectorAll('button:not([type]), button[type=submit]');
+    const submits = form.querySelectorAll('.campaign-compose button[name=action]');
     for (const submit of submits) submit.disabled = true;
+    uploading = true;
+    updateSend();
     try {
       const response = await fetch(emailEditor.dataset.upload, {method: 'POST', body: data});
       if (!response.ok) throw new Error();
@@ -105,6 +126,8 @@ if (emailEditor) {
     } finally {
       file.value = '';
       for (const submit of submits) submit.disabled = false;
+      uploading = false;
+      updateSend();
     }
   });
 }

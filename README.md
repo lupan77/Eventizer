@@ -68,7 +68,7 @@ L'Organizer può creare uno stand e modificarne nome, logo e stato. Solo un ammi
 
 In **Pubblicazione → Gestione evento**, **Segna come concluso** chiude le iscrizioni senza cambiare le date salvate. Alla fine prevista, oppure dopo la conclusione manuale, il sito mostra **Evento concluso** al posto di data e ora.
 
-L'amministratore può **Archiviare** un evento per nasconderlo dal sito e dall'area partecipanti. Admin, organizer assegnati e operatori con accesso a desk o stand continuano a consultare i dati autorizzati; per riabilitare l'evento occorre prima **Rimuoverlo dall'archivio**. Per il desk archiviato si usa l'account operativo, non il PIN.
+L'amministratore può **Archiviare** un evento per nasconderlo dal sito e dall'area partecipanti. Admin, organizer assegnati e operatori con accesso a desk o stand continuano a consultare i dati autorizzati; per riabilitare l'evento occorre prima **Rimuoverlo dall'archivio**. Il desk resta disattivato dopo il ripristino: puoi riabilitarlo dalla scheda **Desk**. Per consultare il desk archiviato si usa l'account operativo, non il PIN.
 
 **Elimina evento** non richiede l'archiviazione. La pagina di conferma avvisa che l'operazione è irreversibile e richiede un codice di otto cifre generato al momento. Vengono rimossi i dati legati all'evento, incluse iscrizioni, presenze, badge, contatti, campagne e messaggi tracciati per quell'evento. Gli utenti e i profili globali rimangono; le email già consegnate non possono essere ritirate. Per le email anteriori alla migrazione, il collegamento può essere recuperato solo quando il riferimento all'evento è ancora presente.
 
@@ -125,7 +125,7 @@ Per un promemoria, imposta **Promemoria automatico** da 1 a 30 giorni prima e pe
 
 Per un messaggio manuale usa **Scrivi agli iscritti** nella scheda evento, oppure crea una bozza da **Comunicazioni**. Scegli fra iscritti a un evento e account verificati con avvisi attivi. L'editor delle campagne permette anche fino a tre immagini JPG o PNG da 500 kB ciascuna.
 
-Con Exchange Online attivo, usa **Invia una prova alla mia email** per mandare il messaggio corrente, immagini comprese, al solo indirizzo del tuo account amministratore. L'oggetto inizia con `[TEST]`; la prova non salva la bozza e non include il link di disiscrizione.
+Con Exchange Online attivo, usa **Invia una prova alla mia email** per mandare il messaggio corrente, immagini comprese, al solo indirizzo del tuo account amministratore. L'oggetto inizia con `[TEST]`; la prova non salva la bozza e non include il link di disiscrizione. Se cambi oggetto, messaggio o destinatari, devi salvare la bozza prima di metterla in coda o programmarla.
 
 Per l'invio ai destinatari, salva la bozza, controlla il numero di destinatari e scegli **Metti in coda ora** o **Programma invio**. Puoi annullare una campagna programmata prima dell'avvio. Il sistema ricalcola i destinatari all'avvio e ne verifica l'idoneità prima dell'invio. Nel report **Accettata dal servizio** significa che Microsoft Graph ha preso in carico il messaggio, non che è arrivato: per il recapito consulta **Message trace** in Exchange.
 
