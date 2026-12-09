@@ -103,6 +103,19 @@ $draft=one("INSERT INTO mail_campaigns(audience,event_id,subject,body) VALUES('e
  [$event['id'],$savedHtml]);
 $input=['audience'=>'event','event_id'=>(string)$event['id'],'subject'=>'Subject','body'=>campaignContent($savedHtml,false)[0]];
 checkCampaign(campaignDraftMatches($draft,$input),'Browser preview HTML with image URLs must still match the saved draft.');
+$person=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,eligible)
+ VALUES(?,'Test','Recipient','recipient@example.test',?,true,true) RETURNING id",[$event['id'],bin2hex(random_bytes(16))]);
+$graph=['mode'=>'graph','graph'=>['mailbox'=>'sender@example.test']];
+checkCampaign(campaignAddresses(['audience'=>'event','event_id'=>$event['id']])===['recipient@example.test']&&
+ campaignSendSummary($draft,$input,$graph)===['count'=>1,'sender'=>'sender@example.test'],
+ 'The live count and the review must use the same eligible audience and report the configured sender.');
+query('UPDATE people SET eligible=false WHERE id=?',[$person['id']]);
+try{
+ campaignSendSummary($draft,$input,$graph);
+ throw new RuntimeException('A review was accepted with no eligible recipients.');
+}catch(DomainException $error){
+ checkCampaign(str_contains($error->getMessage(),'Non ci sono ancora destinatari validi'),'A review must check the current audience again.');
+}
 foreach([
  ['body'=>'<p>New text tested but not saved</p>'],
  ['subject'=>'New subject'],

@@ -443,7 +443,7 @@ function management(string $r,bool $p): void {
   exportAdminRoster(adminScopedEvent($e),report:true,registrantsOnly:true);
  case 'admin-cover':manageCover($e,$p);return;
  case 'admin-event':eventEditor($e,$p);return;
- case 'admin-reminder-test':if(!$p||!$e)break;adminReminderTest($e);
+ case 'admin-reminder-test':if(!$p||!$e)break;adminReminderComposer($e);
  case 'admin-registration-links':if(!$p)break;generateEventRegistrationLink($e);
  case 'admin-duplicate':
   if(!$p)break;

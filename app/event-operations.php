@@ -177,7 +177,16 @@ function eventWaitlistSummary(string $address): string {
  return $html.'</ul></section>';
 }
 
-function eventReminderMessage(array $event,bool $test=false): array {
+function reminderDraftBody(): string {
+ $template=field('reminder_template');
+ if($template==='standard')return '';
+ if($template!==''&&$template!=='custom')throw new DomainException('Scegli il tipo di messaggio del promemoria.');
+ $images=[];
+ $html=cleanEmailText(field('reminder_body',80000),$images,false);
+ return preg_match('/[^\s\p{Z}]/u',html_entity_decode(strip_tags($html),ENT_QUOTES|ENT_HTML5,'UTF-8'))?$html:'';
+}
+
+function eventReminderMessage(array $event,bool $test=false,bool $preview=false): array {
  $address=eventAddress($event);
  $details=formatEventTime($event['start_at'])."\n".$address;
  $ticketText=$test?'Questa è una prova: non contiene un biglietto né consente di annullare un’iscrizione.':
@@ -185,10 +194,18 @@ function eventReminderMessage(array $event,bool $test=false): array {
  $body="Ti aspettiamo a ".$event['title'].".\n\n".$details."\n\n".$ticketText;
  $links=[];
  if($address!==''&&$address!=='Online')$links['Apri la mappa']='https://www.google.com/maps/search/?api=1&query='.rawurlencode($address);
- if(!$test)$links['Annulla l’iscrizione']=eventMailUrl($event,'/i-miei-eventi/','/annulla');
+ if(!$test)$links['Annulla l’iscrizione']=$preview?'#':eventMailUrl($event,'/i-miei-eventi/','/annulla');
  $custom=$event['reminder_body'];
  $formatted=$custom===''?'':$custom.'<p>'.nl2br(h($details),false).'</p><p>'.h($ticketText).'</p>';
  return [$body,$links,$formatted];
+}
+
+function eventReminderPreview(array $event): string {
+ [$body,$links,$formatted]=eventReminderMessage($event,preview:true);
+ $badge=str_repeat('0',32);
+ return mailMessageHtml($body,$links,$formatted?:null).
+  mailTicketMarkup($badge,'data:image/png;base64,'.base64_encode(ticketPng($badge))).
+  (walletProviders()&&walletEventOpen($event)?eventMailLinks(['Salva il biglietto nel Wallet'=>'#']):'');
 }
 
 function queueEventOperations(): void {
@@ -205,7 +222,7 @@ function queueEventOperations(): void {
  });
  $reminders=rows("SELECT e.*,p.id AS person_id,p.badge,p.email FROM events e JOIN people p ON p.event_id=e.id
   WHERE e.reminder_days IS NOT NULL AND e.published AND NOT e.archived AND e.start_at>clock_timestamp()
-  AND e.start_at-interval '1 day'*e.reminder_days<=clock_timestamp()
+  AND ((e.start_at AT TIME ZONE 'Europe/Rome')-interval '1 day'*e.reminder_days) AT TIME ZONE 'Europe/Rome'<=clock_timestamp()
   AND NOT e.test_only AND NOT e.manually_completed AND p.eligible AND p.registered AND p.checked_in IS NULL AND p.email<>''
   AND NOT EXISTS(SELECT 1 FROM portal_accounts a WHERE a.identity_email=lower(btrim(p.email))
    AND NOT a.test_only AND a.email_unverified)

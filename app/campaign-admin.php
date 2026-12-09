@@ -9,6 +9,12 @@ const CAMPAIGN_RESULTS=['queued'=>'In coda','sending'=>'In invio','accepted'=>'A
 function campaignAdmin(string $route,bool $isPost): void {
  $admin=admin();
  $id=id('c');
+ if($route==='admin-campaign-count'&&!$isPost){
+  $audience=$_GET['audience']??'';
+  $eventId=id('e');
+  if($audience!=='portal'&&($audience!=='event'||!$eventId))error(400,'Scegli i destinatari.');
+  campaignJson(['count'=>count(campaignAddresses(['audience'=>$audience,'event_id'=>$eventId]))]);
+ }
  if($route==='admin-campaign-image'){
   if($isPost){
    $source=uploadedPortalImage('image',500000,8,8,2400,2400);
@@ -52,34 +58,10 @@ function campaignAdmin(string $route,bool $isPost): void {
  }
  if($route==='admin-campaign'&&$isPost){
   $action=field('action');
-  if($action===''&&isset($_POST['when']))$action='schedule';
+  if($action==='preview'||$action==='send-test')campaignComposerRequest($action,$id,$admin);
   if($action==='save')saveCampaign($id,(int)$admin['id']);
-  if($action==='send-test'){
-   $campaign=$id?one('SELECT * FROM mail_campaigns WHERE id=?',[$id]):null;
-   if($id&&!$campaign)error(404,'Comunicazione non trovata.');
-   if($campaign&&$campaign['state']!=='draft')throw new DomainException('Puoi inviare una prova solo dall’editor.');
-   $input=campaignDraftInput();
-   $settings=participantMailSettings();
-   try{
-    $eventId=$input['audience']==='event'&&$input['event_id']!==''?
-     (int)(one('SELECT id FROM events WHERE id=? AND NOT archived AND NOT test_only',
-      [filter_var($input['event_id'],FILTER_VALIDATE_INT)?:0])['id']??0):null;
-    if($eventId===0)throw new DomainException('Scegli un evento non archiviato.');
-    $outbox=queueCampaignTest($settings,$id,$admin,$input['subject'],$input['body'],$eventId);
-    $result=processOneMail($settings,$outbox);
-    flash('Prova email: '.($result['detail']??'messaggio in coda.'));
-   }catch(DomainException $error){
-    http_response_code(422);
-    flash($error->getMessage());
-   }
-   if(mb_check_encoding($input['body'],'UTF-8')&&class_exists(DOMDocument::class)){
-    $images=[];
-    $input['body']=cleanRichText($input['body'],$images,true,true);
-   }else $input['body']='';
-   editCampaign($campaign,$input);
-   return;
-  }
   if(!$id)error(404,'Comunicazione non trovata.');
+  if($action==='review'){reviewCampaign($id);return;}
   if($action==='schedule')scheduleCampaign($id);
   if($action==='cancel'){
    if(!query("UPDATE mail_campaigns SET state='cancelled',finished_at=clock_timestamp() WHERE id=? AND state='scheduled'",[$id])->rowCount())
@@ -124,7 +106,7 @@ function campaignAdmin(string $route,bool $isPost): void {
   audit('export report comunicazione');
   csv('comunicazione-'.$id.'.csv',['Destinatario','Stato','Tentativi','Ultimo esito (Roma)','Dettaglio'],$report);
  }
- if(!$campaign||$campaign['state']==='draft'){editCampaign($campaign);return;}
+ if(!$campaign||$campaign['state']==='draft'){editCampaign($campaign,$admin);return;}
  campaignReport($campaign);
 }
 
@@ -132,6 +114,43 @@ function campaignJson(array $data): never {
  header('Content-Type: application/json; charset=utf-8');
  echo json_encode($data,JSON_THROW_ON_ERROR);
  exit;
+}
+
+function emailComposerResponse(callable $request): never {
+ try{$data=$request();}
+ catch(DomainException $error){
+  http_response_code(422);
+  $data=['error'=>$error->getMessage()];
+ }
+ campaignJson($data);
+}
+
+function campaignComposerRequest(string $action,int $id,array $admin): never {
+ emailComposerResponse(function()use($action,$id,$admin){
+  if($id&&(one('SELECT state FROM mail_campaigns WHERE id=?',[$id])['state']??null)!=='draft')
+   throw new DomainException('La bozza non è più disponibile.');
+  $input=campaignDraftInput();
+  if($action==='preview'){
+   if(!mb_check_encoding($input['subject'],'UTF-8'))throw new DomainException('L’oggetto deve essere in UTF-8.');
+   $images=[];
+   [$html]=campaignContent(cleanEmailText($input['body'],$images,true),false);
+   if($input['audience']==='portal'&&flag(campaignSettings()['unsubscribe_link']))
+    $html.=campaignUnsubscribeMarkup('#');
+   return ['subject'=>$input['subject'],'html'=>$html];
+  }
+  if(field('test_recipient',1020)!==$admin['email'])
+   throw new DomainException('L’indirizzo della prova è cambiato. Ricarica la pagina.');
+  $eventId=null;
+  if($input['audience']==='event'&&$input['event_id']!==''){
+   $eventId=(int)(one('SELECT id FROM events WHERE id=? AND NOT archived AND NOT test_only',
+    [filter_var($input['event_id'],FILTER_VALIDATE_INT)?:0])['id']??0);
+   if(!$eventId)throw new DomainException('Scegli un evento non archiviato.');
+  }
+  $settings=participantMailSettings();
+  $outbox=queueCampaignTest($settings,$id,$admin,$input['subject'],$input['body'],$eventId);
+  $result=processOneMail($settings,$outbox);
+  return ['message'=>'Prova email: '.($result['detail']??'messaggio in coda.')];
+ });
 }
 
 function campaignNavigation(string $active): string {
@@ -237,9 +256,8 @@ function campaignStatus(array $campaign): array {
 function campaignMessage(string $subject,string $raw): array {
  if(!mb_check_encoding($subject,'UTF-8')||mb_strlen($subject)<1||mb_strlen($subject)>255||preg_match('/[\r\n]/',$subject))
   throw new DomainException('Inserisci un oggetto valido fino a 255 caratteri.');
- if(!mb_check_encoding($raw,'UTF-8')||!class_exists(DOMDocument::class))throw new DomainException('Verifica che PHP DOM sia disponibile e il testo sia UTF-8.');
  $images=[];
- $html=cleanRichText($raw,$images,true,true);
+ $html=cleanEmailText($raw,$images,true);
  if(!trim(html_entity_decode(strip_tags($html),ENT_QUOTES|ENT_HTML5,'UTF-8'))&&!str_contains($html,'<img '))
   throw new DomainException('Inserisci il contenuto della comunicazione.');
  if(count($images)>3)throw new DomainException('Inserisci fino a tre immagini caricate per messaggio.');
@@ -307,94 +325,145 @@ function saveCampaign(int $id,int $adminId): never {
  amvRedirect('admin-campaign',['c'=>$id]);
 }
 
-function scheduleCampaign(int $id): never {
- $when=null;
+function campaignSendTime(): ?string {
  $action=field('when');
+ if($action==='now')return null;
  if($action==='later'){
   $value=field('send_at');
   $zone=new DateTimeZone('Europe/Rome');
   $time=DateTimeImmutable::createFromFormat('!Y-m-d\TH:i',$value,$zone);
   if(!$time||$time->format('Y-m-d\TH:i')!==$value||$time->getTimestamp()<=time())
    throw new DomainException('Indica una data e ora future nel fuso Europe/Rome.');
-  $when=$time->format(DATE_ATOM);
- }elseif($action!=='now')throw new DomainException('Scegli quando inviare la comunicazione.');
+  return $time->format(DATE_ATOM);
+ }
+ throw new DomainException('Scegli quando inviare la comunicazione.');
+}
+
+function campaignSendSummary(?array $campaign,array $input,array $settings): array {
+ if(!$campaign)throw new DomainException('La comunicazione non è più una bozza.');
+ if(!campaignDraftMatches($campaign,$input))
+  throw new DomainException('La bozza non corrisponde all’editor. Salva le modifiche prima di inviare.');
+ if(mailMode($settings)!=='graph')throw new DomainException('Attiva Exchange Online per inviare comunicazioni.');
+ if($campaign['audience']==='portal'&&campaignSettings()['origin']==='')
+  throw new DomainException('Indica l’indirizzo pubblico del portale nelle impostazioni Comunicazioni.');
+ $count=count(campaignAddresses($campaign));
+ if(!$count)throw new DomainException('Non ci sono ancora destinatari validi per questo pubblico.');
+ return ['count'=>$count,'sender'=>emailComposerSender($settings)];
+}
+
+function reviewCampaign(int $id): void {
+ $when=campaignSendTime();
+ $input=campaignDraftInput();
+ $campaign=one("SELECT * FROM mail_campaigns WHERE id=? AND state='draft'",[$id]);
+ $summary=campaignSendSummary($campaign,$input,participantMailSettings());
+ $event=$campaign['audience']==='event'?one('SELECT title FROM events WHERE id=?',[$campaign['event_id']]):null;
+ $fields=['Oggetto'=>$campaign['subject'],'Evento'=>$event['title']??'Nessun evento specifico',
+  'Pubblico'=>$event?'Iscritti all’evento':'Iscritti al portale con avvisi attivi',
+  'Destinatari al momento'=>$summary['count'],'Mittente'=>$summary['sender'],
+  'Orario (Italia)'=>$when?formatEventTime($when):'Appena il worker elabora la coda'];
+ $html=heading('Rivedi e invia','Comunicazioni').campaignNavigation('admin-campaigns').'<section class="surface setup"><dl>';
+ foreach($fields as $label=>$value)$html.='<dt>'.h($label).'</dt><dd>'.h($value).'</dd>';
+ $html.='</dl><p>Il pubblico viene ricalcolato all’avvio. Il numero di destinatari può cambiare.</p>'.
+  post('admin-campaign',['c'=>$id]);
+ foreach($input+['when'=>field('when'),'send_at'=>field('send_at'),'review_count'=>$summary['count'],
+  'review_sender'=>$summary['sender']] as $name=>$value)
+  $html.='<input type=hidden name="'.h($name).'" value="'.h($value).'">';
+ campaignPage('Rivedi e invia',$html.'<div class=toolbar><button name=action value=schedule>'.
+  ($when?'Conferma programmazione':'Conferma invio').'</button>'.
+  a('admin-campaign','Torna alla bozza',['c'=>$id],'button secondary').'</div></form></section>');
+}
+
+function scheduleCampaign(int $id): never {
+ $when=campaignSendTime();
  atomic(function()use($id,$when){
   $campaign=one("SELECT * FROM mail_campaigns WHERE id=? AND state='draft' FOR UPDATE",[$id]);
-  if(!$campaign)throw new DomainException('La comunicazione è già stata programmata.');
-  if(!campaignDraftMatches($campaign,campaignDraftInput()))
-   throw new DomainException('La bozza non corrisponde all’editor. Salva le modifiche prima di inviare.');
-  $mode=mailMode(participantMailSettings());
-  if($mode!=='graph')throw new DomainException('Attiva Exchange Online per inviare comunicazioni.');
-  if($campaign['audience']==='portal'&&campaignSettings()['origin']==='')
-   throw new DomainException('Indica l’indirizzo pubblico del portale nelle impostazioni Comunicazioni.');
-  if(!campaignAddresses($campaign))throw new DomainException('Non ci sono ancora destinatari validi per questo pubblico.');
-  query("UPDATE mail_campaigns SET state='scheduled',transport=?,send_at=coalesce(CAST(? AS timestamptz),clock_timestamp()) WHERE id=?",
-   [$mode,$when,$id]);
+  $summary=campaignSendSummary($campaign,campaignDraftInput(),participantMailSettings());
+  if(field('review_count')!==(string)$summary['count']||field('review_sender')!==$summary['sender'])
+   throw new DomainException('Il riepilogo non è più aggiornato. Riapri la bozza e rivedi l’invio.');
+  query("UPDATE mail_campaigns SET state='scheduled',transport='graph',send_at=coalesce(CAST(? AS timestamptz),clock_timestamp()) WHERE id=?",
+   [$when,$id]);
   audit('invio comunicazione programmato',$campaign['event_id']?(int)$campaign['event_id']:null);
  });
  flash($when?'Comunicazione programmata.':'Comunicazione in coda.');
  amvRedirect('admin-campaign',['c'=>$id]);
 }
 
-function editCampaign(?array $campaign,?array $input=null): void {
+function editCampaign(?array $campaign,array $admin): void {
  $params=$campaign?['c'=>$campaign['id']]:[];
- $audience=$input['audience']??$campaign['audience']??'event';
- $selectedEvent=(int)($input['event_id']??($campaign?$campaign['event_id']:id('e')));
- $mode=mailMode(participantMailSettings());
- $dirty=$campaign&&$input!==null&&!campaignDraftMatches($campaign,$input);
+ $audience=$campaign['audience']??'event';
+ $selectedEvent=(int)($campaign?$campaign['event_id']:id('e'));
+ $settings=participantMailSettings();
+ $mode=mailMode($settings);
+ $recipient=$mode==='graph'&&filter_var($admin['email'],FILTER_VALIDATE_EMAIL)?$admin['email']:'';
  $options='<option value="">Scegli un evento</option>';
  foreach(rows('SELECT id,title,start_at FROM events WHERE NOT archived AND NOT test_only ORDER BY start_at DESC') as $event)
   $options.='<option value="'.h($event['id']).'"'.($selectedEvent===(int)$event['id']?' selected':'').'>'.
    h($event['title'].' · '.formatEventTime($event['start_at'])).'</option>';
  $body=heading($campaign?'Bozza comunicazione':'Nuova comunicazione','Comunicazioni').
   campaignNavigation($campaign?'admin-campaigns':'admin-campaign').post('admin-campaign',$params).
-  '<section class="surface campaign-compose">'.
+  '<section class="surface campaign-compose" data-campaign-count-url="'.h(url('admin-campaign-count')).'">'.
   '<label>Destinatari<select name=audience data-campaign-audience><option value=event>Iscritti a un evento</option>'.
   '<option value=portal'.($audience==='portal'?' selected':'').'>Iscritti al portale con avvisi attivi</option></select></label>'.
   '<label data-campaign-event>Evento<select name=event_id>'.$options.'</select></label>'.
-  in('Oggetto','subject',$input['subject']??$campaign['subject']??'','text',true,'maxlength=255').
-  emailEditor('body','Messaggio',$input['body']??$campaign['body']??'',true).
-  '<div class=toolbar><button name=action value=save>Salva bozza</button>'.
-  ($mode==='graph'?'<button name=action value=send-test class=secondary>Invia una prova alla mia email</button>':'').'</div>'.
-  ($mode==='graph'?'<p class=muted>La prova usa il testo corrente e non viene inviata agli iscritti.</p>':'').
+  '<p class=muted data-campaign-count role=status></p>'.
+  emailEditor('body','Messaggio',$campaign['body']??'',true,
+   endpoint:url('admin-campaign',$params),sender:emailComposerSender($settings),recipient:$recipient,
+   subjectInput:in('Oggetto','subject',$campaign['subject']??'','text',true,'maxlength=255')).
+  '<div class=toolbar><button name=action value=save>Salva bozza</button></div>'.
   '</section>';
  if($campaign){
-  $size=count(campaignAddresses($campaign));
-  $body.='<section class=surface><h2>Invio</h2><p>'.h($size===1?'1 indirizzo valido al momento.':$size.' indirizzi validi al momento.').' Il pubblico viene ricalcolato all’avvio.</p>'.
-   '<p>'.h(campaignAudienceLabel($campaign)).'</p>'.
+  $body.='<section class=surface><h2>Invio</h2><p>Il pubblico viene ricalcolato all’avvio.</p>'.
    ($mode!=='graph'?'<p>Attiva Exchange Online per programmare l’invio.</p>':
-   '<p class=muted data-campaign-unsaved role=status'.($dirty?'':' hidden').'>Salva le modifiche alla bozza prima di inviare.</p>'.
-   '<fieldset data-campaign-send'.($dirty?' disabled':'').'><legend>Invio ai destinatari</legend>'.
-   '<div class=toolbar><button name=when value=now>Metti in coda ora</button></div>'.
+   '<p class=muted data-campaign-unsaved role=status hidden>Salva le modifiche alla bozza prima di inviare.</p>'.
+   '<fieldset data-campaign-send><legend>Quando inviare</legend>'.
+   '<label><input type=radio name=when value=now checked> Appena possibile</label>'.
+   '<label><input type=radio name=when value=later> Programma invio</label>'.
    in('Data e ora in Italia','send_at','','datetime-local',false).
-   '<button name=when value=later class=secondary>Programma invio</button></fieldset>').'</section>';
+   '<button name=action value=review>Rivedi e invia</button></fieldset>').'</section>';
  }
  campaignPage('Comunicazione',$body.'</form>');
 }
 
-function emailEditor(string $name,string $label,string $html,bool $withImages=false,bool $preview=false,
- string $errorAttrs='',string $error=''): string {
+function emailComposerSender(array $settings): string {
+ return mailMode($settings)==='graph'?($settings['graph']['mailbox']??'Non configurato'):'Non configurato';
+}
+
+function emailEditor(string $name,string $label,string $html,bool $withImages=false,
+ string $errorAttrs='',string $error='',string $endpoint='',string $sender='',string $recipient='',
+ string $subjectInput='',string $previewNote='',string $messageOptions=''): string {
  $GLOBALS['campaign_assets']=true;
  $id='mail-'.$name;
- [$content]=$withImages?campaignContent($html,false):[$html];
- if($preview){
-  $images=[];
-  $content=class_exists(DOMDocument::class)?cleanRichText($html,$images,false,true):h($html);
- }
+ $images=[];
+ $content=class_exists(DOMDocument::class)?cleanRichText($html,$images,$withImages,true):h($html);
+ if($withImages)[$content]=campaignContent($content,false);
  $tools=['bold'=>'Grassetto','italic'=>'Corsivo','underline'=>'Sottolineato','font-smaller'=>'Riduci testo',
   'font-larger'=>'Ingrandisci testo','heading'=>'Titolo','insertUnorderedList'=>'Elenco',
   'insertOrderedList'=>'Elenco numerato','link'=>'Link','removeFormat'=>'Rimuovi formattazione'];
  if($withImages)$tools['image']='Immagine';
- $buttons='';
- foreach($tools as $command=>$text)$buttons.='<button type=button data-format="'.h($command).'">'.h($text).'</button>';
- return '<div class=campaign-editor data-campaign-editor'.($withImages?' data-upload="'.h(url('admin-campaign-image')).'"':'').'>'.
+ $buttons=$extra='';
+ foreach($tools as $command=>$text){
+  $button='<button type=button data-format="'.h($command).'">'.h($text).'</button>';
+  if(in_array($command,['bold','italic','insertUnorderedList','link','image'],true))$buttons.=$button;
+  else $extra.=$button;
+ }
+ return '<div class=campaign-editor data-campaign-editor'.($withImages?' data-upload="'.h(url('admin-campaign-image')).'"':'').
+  ($endpoint?' data-email-endpoint="'.h($endpoint).'"':'').'><div>'.$subjectInput.$messageOptions.'<div data-email-content>'.
   '<label id="'.h($id).'-label" for="'.h($errorAttrs===''?$id:'event-field-'.$name).'">'.h($label).'</label>'.
   '<textarea'.($errorAttrs?:' id="'.h($id).'"').' name="'.h($name).'" rows=9>'.h($html).'</textarea>'.
   '<div class="rich-editor-tools campaign-tools" role=group aria-label="Formattazione messaggio" hidden>'.$buttons.
+  '<details><summary>Altre opzioni</summary><div class=toolbar>'.$extra.'</div></details>'.
   ($withImages?'<input type=file data-campaign-file accept="image/jpeg,image/png" hidden>':'').'</div>'.
-  ($preview?'<p class=muted data-email-preview hidden>Anteprima email · area modificabile</p>':'').
   '<div class="rich-editor-input campaign-rich" contenteditable=true role=textbox aria-multiline=true aria-labelledby="'.h($id).'-label" hidden>'.$content.'</div>'.
-  $error.'<p class=muted data-editor-status role=status></p></div>';
+  $error.'</div><p class=muted data-editor-status role=status></p>'.
+  ($recipient?'<div data-email-test-controls hidden><button type=button class=secondary data-email-test="'.h($recipient).'">Invia prova</button>'.
+   '<p class=muted>La prova usa il testo corrente e va solo a <strong>'.h($recipient).'</strong>. Non salva le modifiche.</p>'.
+   '<p data-email-test-status role=status></p></div>':'').'</div>'.
+  ($endpoint?'<div class=campaign-email-preview data-email-preview hidden>'.
+   '<button type=button class=secondary data-email-preview-toggle aria-expanded=false aria-controls="'.h($id).'-preview">Mostra anteprima email</button>'.
+   '<div class=campaign-preview-panel id="'.h($id).'-preview"><h3>Anteprima email</h3>'.
+   ($previewNote?'<p class=muted>'.h($previewNote).'</p>':'').'<dl class=campaign-envelope><dt>Mittente</dt><dd>'.h($sender).
+   '</dd><dt>Oggetto</dt><dd data-email-subject></dd></dl><p data-email-preview-status role=status></p>'.
+   '<div class=campaign-rich campaign-preview data-email-body></div></div></div>':'').'</div>';
 }
 
 function campaignReport(array $campaign): void {

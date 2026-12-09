@@ -121,15 +121,15 @@ Al ritorno della rete le scansioni vengono inviate automaticamente. Il contatore
 
 ### 5. Scegli la comunicazione o l'esportazione giusta
 
-Per un promemoria, imposta **Promemoria automatico** da 1 a 30 giorni prima e personalizza il **Testo del promemoria automatico**. Puoi usare grassetto, corsivo, sottolineatura, titoli, dimensione del carattere, elenchi e link HTTPS. Se il testo è vuoto, viene usato quello standard. I dettagli dell'evento, il link per annullare e il QR vengono aggiunti automaticamente, con il link alla mappa quando disponibile.
+In **Iscrizioni → Promemoria**, imposta un anticipo da 1 a 30 giorni per vedere la data prevista; lascia il campo vuoto per disattivare l'invio. Scegli **Usa il messaggio standard** o **Personalizza messaggio**. L'anteprima usa il testo corrente e i dati salvati dell'evento, con dettagli, link e un QR di esempio. **Feedback post-evento** ha impostazioni separate e riguarda chi risulta presente.
 
 Per un messaggio manuale usa **Scrivi agli iscritti** nella scheda evento, oppure crea una bozza da **Comunicazioni**. Scegli fra iscritti a un evento e account verificati con avvisi attivi. L'editor delle campagne permette anche fino a tre immagini JPG o PNG da 500 kB ciascuna.
 
 In **Comunicazioni → Limiti e link**, l'indirizzo pubblico HTTPS è obbligatorio per le comunicazioni agli iscritti al portale. Il link di disiscrizione è un'opzione separata, disattivata per impostazione predefinita.
 
-Con Exchange Online attivo, usa **Invia una prova alla mia email** per mandare il messaggio corrente, immagini comprese, al solo indirizzo del tuo account amministratore. L'oggetto inizia con `[TEST]`; la prova non salva la bozza e non include il link di disiscrizione. Se cambi oggetto, messaggio o destinatari, devi salvare la bozza prima di metterla in coda o programmarla.
+Quando scegli il pubblico, il conteggio compare anche prima di salvare. L'anteprima mostra mittente, oggetto e corpo; su mobile si apre con **Mostra anteprima email**. Con Exchange Online attivo, **Invia prova** manda il messaggio corrente, immagini comprese, solo all'indirizzo amministrativo indicato. L'oggetto inizia con `[TEST]`; la prova non salva la bozza e non include il link di disiscrizione.
 
-Per l'invio ai destinatari, salva la bozza, controlla il numero di destinatari e scegli **Metti in coda ora** o **Programma invio**. Puoi annullare una campagna programmata prima dell'avvio. Il sistema ricalcola i destinatari all'avvio e ne verifica l'idoneità prima dell'invio. Nel report **Accettata dal servizio** significa che Microsoft Graph ha preso in carico il messaggio, non che è arrivato: per il recapito consulta **Message trace** in Exchange.
+Per l'invio ai destinatari, salva la bozza, scegli quando inviare e usa **Rivedi e invia**. Controlla evento, pubblico, conteggio, mittente e orario prima di confermare. Puoi annullare una campagna programmata prima dell'avvio. Il sistema ricalcola i destinatari all'avvio e ne verifica l'idoneità prima dell'invio. Nel report **Accettata dal servizio** significa che Microsoft Graph ha preso in carico il messaggio, non che è arrivato: per il recapito consulta **Message trace** in Exchange.
 
 In **Comunicazioni → Storico**, sotto l'elenco, **Gestisci storico** mostra quante comunicazioni concluse e quanti report verranno eliminati. Le email già inviate non vengono ritirate. Se alcuni file immagine non vengono rimossi, **Riprova la pulizia delle immagini** resta disponibile nella stessa sezione anche quando lo storico è vuoto.
 
@@ -161,7 +161,7 @@ La gestione dell'evento è divisa in **Panoramica**, **Iscrizioni**, **Agenda**,
 
 In **Panoramica → Informazioni**, imposta l'**Email pubblica di contatto** per mostrare **Contattaci** subito dopo **Condividi** nella scheda pubblica. Con Exchange Online, lo stesso indirizzo riceve una copia informativa di ogni nuova conferma di iscrizione, con nome, cognome ed email del partecipante ma senza il biglietto QR, e gli avvisi di annullamento richiesti dai partecipanti al posto degli amministratori della piattaforma. Le email al partecipante non cambiano. Se il campo è vuoto, il pulsante non compare e gli avvisi di annullamento continuano ad arrivare agli amministratori.
 
-Con un indirizzo di contatto salvato e Exchange Online attivo, in **Iscrizioni → Promemoria e feedback** puoi usare **Invia promemoria di prova** anche se il promemoria automatico non è programmato. La prova usa il testo salvato (o quello standard), arriva solo al contatto dell'evento e non contiene un biglietto QR né un link di annullamento.
+Con un indirizzo di contatto salvato e Exchange Online attivo, in **Iscrizioni → Promemoria** puoi usare **Invia prova** anche se il promemoria automatico è disattivato. La prova usa il testo corrente (o quello standard), arriva solo al contatto salvato dell'evento, non modifica le impostazioni e non contiene un biglietto QR né un link di annullamento.
 
 In **Amministrazione → Aspetto del portale**, **Identità visiva** raggruppa titolo, logo, icona e favicon con anteprime desktop e mobile. **Home** gestisce la testata; **SEO e footer** contiene i metadati, i tag pubblici e l’**Immagine social della home**. Quest’ultima si può caricare o ripristinare indipendentemente dalla testata e non cambia le anteprime del catalogo o dei singoli eventi. Il logo accetta JPG, PNG, WebP e SVG statico fino a 2 MB. Ogni tag del footer apre la ricerca dei post su LinkedIn per il corrispondente hashtag.
 

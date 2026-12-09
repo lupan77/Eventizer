@@ -80,29 +80,39 @@ function adminTicketResend(int $eventId): never {
  amvRedirect('admin-registrations',['e'=>$eventId,'pagina'=>max(1,id('pagina'))]);
 }
 
-function queueReminderTest(array $event,array $settings): int {
+function queueReminderTest(array $event,array $settings,string $message): int {
  if(flag($event['archived'])||flag($event['test_only']))throw new DomainException('Questo evento non è modificabile.');
  $recipient=$event['contact_email'];
  if(!filter_var($recipient,FILTER_VALIDATE_EMAIL))
   throw new DomainException('Salva prima un’Email pubblica di contatto valida nella Panoramica.');
  if(mailMode($settings)!=='graph')throw new DomainException('Attiva prima Exchange Online.');
+ $event['reminder_body']=$message;
  [$body,$links,$formatted]=eventReminderMessage($event,true);
  return enqueuePortalMail('graph','probe',$recipient,'[TEST] Promemoria | '.$event['title'],$body,time()+600,[],[],$links,$formatted,eventId:(int)$event['id']);
 }
 
-function adminReminderTest(int $eventId): never {
+function adminReminderComposer(int $eventId): never {
  $event=adminScopedEvent($eventId);
- $settings=participantMailSettings();
- try{
-  $outbox=atomic(function()use($event,$settings,$eventId){
-   $outbox=queueReminderTest($event,$settings);
+ emailComposerResponse(function()use($event,$eventId){
+  if(flag($event['archived'])||flag($event['test_only']))throw new DomainException('Questo evento non è modificabile.');
+  $action=field('action');
+  if($action!=='preview'&&$action!=='send-test')throw new DomainException('Operazione non disponibile.');
+  $message=reminderDraftBody();
+  if($action==='preview'){
+   $event['reminder_body']=$message;
+   return ['subject'=>'Promemoria | '.$event['title'],'html'=>eventReminderPreview($event)];
+  }
+  if(field('test_recipient',1020)!==$event['contact_email'])
+   throw new DomainException('L’indirizzo della prova è cambiato. Ricarica la pagina.');
+  $settings=participantMailSettings();
+  $outbox=atomic(function()use($event,$settings,$eventId,$message){
+   $outbox=queueReminderTest($event,$settings,$message);
    audit('prova promemoria accodata',$eventId);
    return $outbox;
   });
   $result=processOneMail($settings,$outbox);
-  flash($result['detail']??'Promemoria di prova in coda.');
- }catch(DomainException $error){flash($error->getMessage());}
- amvRedirect('admin-event',['e'=>$eventId,'scheda'=>'iscrizioni']);
+  return ['message'=>'Prova email: '.($result['detail']??'messaggio in coda.')];
+ });
 }
 
 function adminWaitlist(int $eventId,bool $saving): void {

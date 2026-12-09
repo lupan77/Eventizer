@@ -199,7 +199,13 @@ function eventEditorForm(int $id,array $event,bool $globalAdmin,string $tab,?arr
   };
   $toggle=fn(string $label,string $name,bool $on=false)=>check($label,$name,$draft===null?$on:isset($draft[$name]));
   $contact=$event['contact_email']??'';
-  $reminderTest=$id&&!$offline&&filter_var($contact,FILTER_VALIDATE_EMAIL);
+  $reminderEndpoint=$id&&!$offline&&!flag($event['archived']??false)&&!flag($event['test_only']??false)?
+   url('admin-reminder-test',['e'=>$id]):'';
+  $mailSettings=$reminderEndpoint?participantMailSettings():[];
+  $reminderRecipient=mailMode($mailSettings)==='graph'&&filter_var($contact,FILTER_VALIDATE_EMAIL)?$contact:'';
+  $reminderBody=$value('reminder_body',$event['reminder_body']??'');
+  $customReminder=match($value('reminder_template')){'custom'=>true,'standard'=>false,default=>$reminderBody!==''};
+  $reminderDays=$value('reminder_days',(string)($event['reminder_days']??''));
   $body='<form class="event-editor" method=post enctype="multipart/form-data"'.($failure?' data-event-recovered':'').
    ' action="'.h(url('admin-event',$id?['e'=>$id]:[])).'">'.csrf();
   if($failure){
@@ -266,13 +272,19 @@ function eventEditorForm(int $id,array $event,bool $globalAdmin,string $tab,?arr
    $input('Ore per confermare un posto riservato','waitlist_offer_hours',(string)($event['waitlist_offer_hours']??24),'number',true,'min=1 max=168').
    '<p class=muted>Per le nuove offerte, la scadenza non supera la chiusura delle iscrizioni o l’inizio dell’evento.</p>'.
    '<hr>'.adminRegistrationFields($event,$input,$toggle).'</section>'.
-   '<section class=surface data-event-panel=iscrizioni><h2>Promemoria e feedback</h2>'.
-   $input('Promemoria automatico, giorni prima dell’evento (facoltativo)','reminder_days',(string)($event['reminder_days']??''),'number',false,'min=1 max=30').
-   '<p class=muted>Se non scrivi un messaggio, viene usato il testo standard. Data, sede, link utili e biglietto QR restano automatici.</p>'.
-   emailEditor('reminder_body','Testo del promemoria automatico (facoltativo)',$value('reminder_body',$event['reminder_body']??''),
-    preview:true,errorAttrs:eventEditorErrorAttrs($failure,'reminder_body'),error:eventEditorError($failure,'reminder_body')).
-   ($reminderTest?'<p class=muted>La prova usa il testo salvato e va solo a '.h($contact).'.</p>'.
-    '<button type=submit form=event-reminder-test class=secondary>Invia promemoria di prova</button>':'').
+   '<section class=surface data-event-panel=iscrizioni><h2>Promemoria</h2>'.
+   '<p>Destinatari: iscritti che non hanno ancora effettuato il check-in.</p>'.
+   $input('Giorni prima dell’evento (lascia vuoto per disattivare)','reminder_days',(string)($event['reminder_days']??''),'number',false,'min=1 max=30').
+   '<p data-reminder-state role=status>'.($reminderDays===''?'Disattivato':'Attivo').'</p>'.
+   emailEditor('reminder_body','Testo del promemoria',$reminderBody,
+    errorAttrs:eventEditorErrorAttrs($failure,'reminder_body'),error:eventEditorError($failure,'reminder_body'),
+    endpoint:$reminderEndpoint,sender:emailComposerSender($mailSettings),recipient:$reminderRecipient,
+    previewNote:'I dati dell’evento sono quelli salvati. Link e QR sono di esempio.',
+    messageOptions:'<label>Messaggio<select name=reminder_template><option value=standard>Usa il messaggio standard</option>'.
+     '<option value=custom'.($customReminder?' selected':'').'>Personalizza messaggio</option></select></label>').
+   ($reminderEndpoint&&!$reminderRecipient?'<p class=muted>Per inviare una prova servono Exchange Online attivo e un indirizzo di contatto salvato.</p>':'').
+   (!$id?'<p class=muted>Salva l’evento per aprire l’anteprima completa e inviare una prova.</p>':'').
+   '</section><section class=surface data-event-panel=iscrizioni><h2>Feedback post-evento</h2>'.
    $toggle('Chiedi un feedback ai presenti dopo l’evento','feedback_enabled',flag($event['feedback_enabled']??false)).
    '</section><section class=surface data-event-panel=desk><h2>Impostazioni Desk</h2>'.
    $toggle('Abilita Desk','desk_open',flag($event['desk_open']??false)).
@@ -284,7 +296,6 @@ function eventEditorForm(int $id,array $event,bool $globalAdmin,string $tab,?arr
    ($globalAdmin?$toggle('Metti in evidenza nella home','featured',flag($event['featured']??false)):'').
    '</section><input type=hidden name=event_operations value=1><div class="event-save row">'.button('Salva evento').
    '<strong class=muted role=status data-event-dirty>'.($failure?'Modifiche non salvate':'').'</strong></div></form>';
-  if($reminderTest)$body.='<form id=event-reminder-test method=post action="'.h(url('admin-reminder-test',['e'=>$id])).'">'.csrf().'</form>';
   return $body;
 }
 
@@ -347,12 +358,7 @@ function saveEventEditor(int $id): never {
  if($offerHours===false)throw new EventEditorFieldError('waitlist_offer_hours','Imposta da 1 a 168 ore per confermare un posto riservato.');
  $reminderBody=null;
  if(array_key_exists('reminder_body',$_POST)){
-  $rawReminder=eventEditorValidate('reminder_body',fn()=>field('reminder_body',80000));
-  if(!mb_check_encoding($rawReminder,'UTF-8')||!class_exists(DOMDocument::class))
-   throw new EventEditorFieldError('reminder_body','Verifica che PHP DOM sia disponibile e il testo del promemoria sia UTF-8.');
-  $images=[];
-  $reminderBody=cleanRichText($rawReminder,$images,false,true);
-  if(!preg_match('/[^\s\p{Z}]/u',html_entity_decode(strip_tags($reminderBody),ENT_QUOTES|ENT_HTML5,'UTF-8')))$reminderBody='';
+  $reminderBody=eventEditorValidate('reminder_body','reminderDraftBody');
  }
  $richDescription=field('description_format')==='html';
  $description=$richDescription?eventEditorValidate('description',fn()=>field('description',80000)):eventEditorField('description',6000);
