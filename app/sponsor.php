@@ -11,8 +11,8 @@ const SPONSOR_CONSENT='p.sharing AND p.eligible
   WHERE a.identity_email=lower(btrim(p.email)) AND NOT a.test_only AND a.email_unverified)';
 const SPONSOR_SHAREABLE=SPONSOR_CONSENT.' AND p.checked_in IS NOT NULL';
 const STAND_PROFILE=' LEFT JOIN portal_accounts a ON a.id=p.portal_account_id AND NOT a.test_only AND NOT a.email_unverified';
-const STAND_COMPANY="CASE WHEN btrim(p.company)<>'' THEN p.company ELSE coalesce(nullif(btrim(a.company),''),'') END";
-const STAND_JOB="CASE WHEN btrim(p.job)<>'' THEN p.job ELSE coalesce(nullif(btrim(a.job),''),'') END";
+const STAND_COMPANY="coalesce(nullif(btrim(a.company),''),p.company)";
+const STAND_JOB="coalesce(nullif(btrim(a.job),''),p.job)";
 const STAND_CONTACTS=' FROM contacts c JOIN people p ON p.event_id=c.event_id AND p.id=c.person_id
  LEFT JOIN contact_assignments ca ON ca.sponsor_id=c.sponsor_id AND ca.person_id=c.person_id
  LEFT JOIN users assignee ON assignee.id=ca.user_id AND assignee.active AND NOT assignee.test_only'.
@@ -325,12 +325,11 @@ function saveStandCapture(array $params,int $person,string $code,int $operator,s
   if(!$written)return false;
   if($company!==''||$job!=='')
    query("UPDATE portal_accounts a
-    SET company=CASE WHEN btrim(p.company)='' AND btrim(a.company)='' AND v.company<>'' THEN v.company ELSE a.company END,
-        job=CASE WHEN btrim(p.job)='' AND btrim(a.job)='' AND v.job<>'' THEN v.job ELSE a.job END
+    SET company=CASE WHEN btrim(a.company)='' AND v.company<>'' THEN v.company ELSE a.company END,
+        job=CASE WHEN btrim(a.job)='' AND v.job<>'' THEN v.job ELSE a.job END
     FROM people p CROSS JOIN (VALUES (CAST(? AS text),CAST(? AS text))) AS v(company,job)
     WHERE p.id=? AND a.id=p.portal_account_id AND NOT a.test_only AND NOT a.email_unverified AND ".SPONSOR_SHAREABLE."
-     AND ((btrim(p.company)='' AND btrim(a.company)='' AND v.company<>'')
-       OR (btrim(p.job)='' AND btrim(a.job)='' AND v.job<>''))",
+     AND ((btrim(a.company)='' AND v.company<>'') OR (btrim(a.job)='' AND v.job<>''))",
     [$company,$job,$person]);
   return true;
  });
@@ -339,7 +338,8 @@ function saveStandCapture(array $params,int $person,string $code,int $operator,s
 function standCapture(array $stand,array $params): void {
  $code=badgeCode(field('code',100));
  if($code===null)throw new DomainException('QR AMV non valido.');
- $person=one('SELECT p.id,p.first_name,p.last_name,c.person_id AS existing,a.id AS account_id,'.
+ $person=one("SELECT p.id,p.first_name,p.last_name,c.person_id AS existing,a.id AS account_id,
+  nullif(btrim(a.company),'') AS profile_company,nullif(btrim(a.job),'') AS profile_job,".
   STAND_COMPANY.' AS company,'.STAND_JOB.' AS job
   FROM people p LEFT JOIN contacts c ON c.sponsor_id=? AND c.event_id=p.event_id AND c.person_id=p.id'.
   STAND_PROFILE.' WHERE p.event_id=? AND p.badge=? AND '.SPONSOR_SHAREABLE,[$params['s'],$params['e'],$code]);
@@ -358,8 +358,8 @@ function standCapture(array $stand,array $params): void {
  }
  $fields='';
  if($person['account_id']!==null){
-  if($person['company']==='')$fields.=in('Azienda (facoltativo)','company','','text',false,'maxlength=160');
-  if($person['job']==='')$fields.=in('Ruolo (facoltativo)','job','','text',false,'maxlength=160');
+  if($person['profile_company']===null)$fields.=in('Azienda (facoltativo)','company','','text',false,'maxlength=160');
+  if($person['profile_job']===null)$fields.=in('Ruolo (facoltativo)','job','','text',false,'maxlength=160');
  }
  $known=implode(' · ',array_filter([$person['company'],$person['job']],fn(string $value)=>$value!==''));
  page('Conferma contatto',heading('Conferma contatto',$stand['name']).'<section class=surface><p>'.

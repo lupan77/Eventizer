@@ -3,7 +3,7 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 foreach(['base','routes','migrations','access','account-schema','events','event-registration','event-services',
- 'event-operations','participant-profile','tickets','mail-transport','sponsor'] as $file)
+ 'event-operations','participant-profile','tickets','mail-transport','sponsor','appearance','navigation','public','pwa','seo'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
 function checkSponsorSharing(bool $condition,string $message): void {
@@ -47,17 +47,32 @@ $code=bin2hex(random_bytes(16));
 $person=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,checked_in,sharing,sharing_registrants,job)
  VALUES(?,'Capture','Participant','capture@example.test',?,?,now(),true,false,'Event role') RETURNING id",[$event,$code,$account])['id'];
 
-checkSponsorSharing(saveStandCapture($firstStand,$person,$code,$operator,'First company','Ignored role'),
+$area='sponsor';$route='stand-capture';
+$scan=function(array $params,string $code): string {
+ $_POST=['code'=>$code];
+ ob_start();
+ try{standCapture(['name'=>'Stand'],$params);return ob_get_contents();}
+ finally{ob_end_clean();}
+};
+$before=$scan($firstStand,$code);
+checkSponsorSharing(str_contains($before,'name="company"')&&str_contains($before,'name="job"'),
+ 'Both inputs must be offered when the global profile is empty, even when the registration has a role.');
+checkSponsorSharing(saveStandCapture($firstStand,$person,$code,$operator,'First company','Profile role'),
  'The first capture must succeed.');
-checkSponsorSharing(one('SELECT company,job FROM portal_accounts WHERE id=?',[$account])===['company'=>'First company','job'=>''],
- 'The first capture must only fill fields missing from both the registration and profile.');
+checkSponsorSharing(one('SELECT company,job FROM portal_accounts WHERE id=?',[$account])===['company'=>'First company','job'=>'Profile role']&&
+ one('SELECT job FROM people WHERE id=?',[$person])['job']==='Event role',
+ 'Capture must fill the global profile even when registration data exists, without editing the registration.');
+$after=$scan($secondStand,$code);
+checkSponsorSharing(str_contains($after,'First company')&&str_contains($after,'Profile role')&&
+ !str_contains($after,'name="company"')&&!str_contains($after,'name="job"'),
+ 'A later stand must see the global profile details immediately after scanning, without editable fields.');
 checkSponsorSharing(!saveStandCapture($firstStand,$person,$code,$operator,'Duplicate company','Duplicate role'),
  'A duplicate capture must not edit the profile.');
 checkSponsorSharing(saveStandCapture($secondStand,$person,$code,$operator,'Second company','Second role'),
  'The second stand must still be able to register its own contact.');
 $contactSql='SELECT '.STAND_COMPANY.' AS company,'.STAND_JOB.' AS job'.STAND_CONTACTS.' AND p.id=?';
-checkSponsorSharing(one($contactSql,[$secondStand['s'],$event,$person])===['company'=>'First company','job'=>'Event role'],
- 'The second stand must see the saved profile field and preserve existing registration data.');
+checkSponsorSharing(one($contactSql,[$secondStand['s'],$event,$person])===['company'=>'First company','job'=>'Profile role'],
+ 'The second stand must see the global profile details, and its own submission must not overwrite them.');
 $_GET['q']='First company';
 checkSponsorSharing(str_contains(standAddressBook($secondStand,''),'Capture Participant'),
  'Searching by the new company must find the contact in the second stand.');
@@ -86,5 +101,8 @@ checkSponsorSharing(saveStandCapture($firstStand,$person,$code,$operator,'','New
  'After sharing becomes available, a stand may submit only the role.');
 checkSponsorSharing(one('SELECT company,job FROM portal_accounts WHERE id=?',[$account])===['company'=>'','job'=>'New role'],
  'The role must be saved even when the optional company is omitted.');
+$partial=$scan($secondStand,$code);
+checkSponsorSharing(str_contains($partial,'name="company"')&&!str_contains($partial,'name="job"')&&str_contains($partial,'New role'),
+ 'Only the remaining empty profile field must be offered to the next stand.');
 
 echo "Sponsor sharing integration checks passed.\n";
