@@ -144,7 +144,7 @@ function reception(string $r,bool $p): void {
   flash(!$n?'Operazione non disponibile.':match($r){'desk-checkin'=>'Presenza registrata.','desk-deliver'=>'Consegna registrata.',default=>'Preparazione etichetta azzerata.'});
   amvRedirect('desk',['e'=>$id,'q'=>isset($_POST['q'])?field('q',200):'','size'=>(id('size')?:50),'p'=>(id('p')?:1)]+deskFilterParams());
  case 'desk-arrival':
-  if(!$p)break;
+  if(!$p){deskArrivalView($event,$id);return;}
   $first=field('first',100);$last=field('last',100);$email=email();$key=field('request',40);
   if($first===''||$last===''||!preg_match('/\A[a-f0-9]{32}\z/',$key))throw new DomainException('Controlla nome, cognome e richiesta.');
   if(($_POST['privacy']??null)!=='1')throw new DomainException('Conferma di aver mostrato l’informativa.');
@@ -162,7 +162,7 @@ function reception(string $r,bool $p): void {
    page('Conferma arrivo oltre capienza',heading('Conferma arrivo oltre capienza',$event['title']).
     '<section class="surface setup"><p class=alert role=alert>Presenti: '.$present.' su '.$capacity.
     '. Registrare questo arrivo supererà la capienza prevista.</p><p>'.h($first.' '.$last).'</p>'.$form.
-    '<div class=booking-actions>'.a('desk','Annulla',['e'=>$id,'vista'=>'registrazione'],'button secondary').
+    '<div class=booking-actions>'.a('desk-arrival','Annulla',['e'=>$id],'button secondary').
     button('Conferma arrivo oltre capienza','danger').'</div></form></section>');return;
   }
   flash('Iscrizione e check-in registrati.');amvRedirect('desk',['e'=>$id,'q'=>$email]);
@@ -279,13 +279,19 @@ function deskView(array $e,int $id): void {
   '<input type=hidden name=vista value=registrazione>'.
   in('Nome, email, azienda o QR','q',$q,'search',false,'autocomplete=off').
   $filterSelect('Categoria','categoria',$categories).$filterSelect('Stato','stato',DESK_STATUSES).$select.button('Cerca').'</form></section><p id=search-status role=status></p>'.
-  '<div class="layout desk-arrival-layout">'.$results.'<section class=surface id=desk-arrival><h2>Nuovo arrivo</h2>'.post('desk-arrival',['e'=>$id]).
+  $results;
+ page('Accoglienza',$html);
+}
+
+function deskArrivalView(array $event,int $id): void {
+ $html=heading('Nuovo arrivo',$event['title']).deskLiveMarkup($id,eventDeskMetrics($id)).
+  '<section class="surface setup" id=desk-arrival>'.post('desk-arrival',['e'=>$id]).
   '<input type=hidden name=request value="'.bin2hex(random_bytes(16)).'"><div class=split>'.in('Nome','first').in('Cognome','last').'</div>'.
   in('Email','email','','email').in('Azienda','company','','text',false).in('Ruolo','job','','text',false).
   '<p class=muted>Per i nuovi profili gli aggiornamenti sugli eventi sono attivi. Il partecipante può disattivarli dal proprio profilo.</p>'.
   '<label class=toggle><input type=checkbox name=privacy value=1 required checked autocomplete=off>Informativa mostrata</label>'.
-  button('Registra arrivo').'</form></section></div>';
- page('Accoglienza',$html);
+  button('Registra arrivo').'</form></section>';
+ page('Nuovo arrivo',$html);
 }
 function badgePlan(int $id): ?array {
  $plan=$_SESSION['badges'][$id]??null;
@@ -305,7 +311,7 @@ function badgeBatches(int $id,array $event,bool $p): void {
   amvRedirect('desk-batches',['e'=>$id]);
  }
  $plan=badgePlan($id);
- $body=heading('Lotti di stampa',$event['title']).'<div class=toolbar>'.a('desk-queue','Stampa e postazioni',['e'=>$id]).'</div><div class=layout>'.
+ $body=heading('Lotti di stampa',$event['title']).'<div class=toolbar>'.a('desk-queue','Coda badge',['e'=>$id]).'</div><div class=layout>'.
   '<section class=surface><h2>Blocchi numerati</h2>';
  if(!$plan||!$plan['blocks'])$body.='<p>Nessun blocco disponibile.</p>';
  foreach($plan['blocks']??[] as $i=>$keys){
@@ -321,7 +327,7 @@ function badgeBatches(int $id,array $event,bool $p): void {
 function printBadges(array $e,array $people,int $id,int $block,bool $openPrint=false,?string $adminReturn=null): void {
  $title=$block?'Badge · blocco '.$block:'Etichette badge';
  $html=heading($title,$e['title']).'<div class="toolbar no-print"><button type=button id=print-page'.($openPrint?' data-open-print':'').'>Stampa o salva PDF</button>'.
-  ($adminReturn?a($adminReturn,'Torna all’elenco',['e'=>$id]):a('desk-queue','Stampa e postazioni',['e'=>$id])).
+  ($adminReturn?a($adminReturn,'Torna all’elenco',['e'=>$id]):a('desk-queue','Coda badge',['e'=>$id])).
   '<p>100 × 62 mm, orizzontale, scala 100%, senza margini o intestazioni.</p></div><div class=labels>';
  foreach($people as $x){
   $category=registrationBadgeLabel($x['registration_kind']);
@@ -368,10 +374,9 @@ function printQueue(int $eventId, array $event, bool $isPost): void {
  $action=static fn(string $operation,string $caption,int $person=0)=>post('desk-queue',['e'=>$eventId,'person'=>$person]).
   '<input type=hidden name=operation value="'.h($operation).'">'.button($caption,$operation==='claim'?'':'secondary').'</form>';
  $params=['e'=>$eventId];
- $html=heading('Stampa e postazioni',$event['title']).deskLiveMarkup($eventId,eventDeskMetrics($eventId)).'<div class=toolbar>'.
+ $html=heading('Coda badge',$event['title']).deskLiveMarkup($eventId,eventDeskMetrics($eventId)).'<div class=toolbar>'.
   a('desk-batches','Lotti di stampa',$params,'button secondary').
-  post('badge',$params).button('Stampa o ristampa tutte le etichette','secondary').'</form>'.
-  ($admin?a('admin-desk-stations','Monitora postazioni',$params,'button secondary'):'').'</div>'.
+  post('badge',$params).button('Stampa o ristampa tutte le etichette','secondary').'</form></div>'.
   '<section class=surface><h2>Coda condivisa</h2><div class=toolbar>'.
   a('desk-queue','Aggiorna coda',$params).$action('claim','Prendi il prossimo badge').'</div>';
  if(!$jobs)$html.='<p>Nessun badge in attesa di consegna.</p>';
@@ -388,5 +393,5 @@ function printQueue(int $eventId, array $event, bool $isPost): void {
   }
   $html.='</div></li>';
  }
- page('Coda condivisa',$html.'</ul></section>');
+ page('Coda badge',$html.'</ul></section>');
 }

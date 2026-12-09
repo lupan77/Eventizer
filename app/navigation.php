@@ -41,8 +41,9 @@ function portalAreaNavigation(?array $staff): string {
   ]:[],
   'desk'=>in_array($route,['desk-login','desk-account'],true)?[]:($event?[
    ['desk-fast','Scansiona QR',$event],
-   ['desk','Registra Attendee',$event+['vista'=>'registrazione']],
-   ['desk-queue','Stampa e postazioni',$event],
+   ['desk','Cerca partecipante',$event+['vista'=>'registrazione']],
+   ['desk-arrival','Nuovo arrivo',$event],
+   ['desk-queue','Coda badge',$event],
   ]:(standard()?[['desk-index','Postazioni']]:[])),
   'sponsor'=>standard()?array_values(array_filter([
    ['sponsor-index','Eventi sponsor'],
@@ -57,7 +58,6 @@ function portalAreaNavigation(?array $staff): string {
   [$destination,$label]=$item;
   $active=$route===$destination||($destination==='desk-fast'&&$route==='desk-scan')||
    ($destination==='admin-campaigns'&&(str_starts_with($route,'admin-campaign')||$route==='admin-mail'))||
-   ($destination==='desk'&&$route==='desk-arrival')||
    ($destination==='desk-queue'&&in_array($route,['desk-batches','badge'],true));
   $html.='<a href="'.h(url($destination,$item[2]??[])).'"'.
    ($active?' aria-current=page':'').'>'.h($label).'</a>';
@@ -78,7 +78,7 @@ function adminEventNavigation(?array $staff): string {
   'admin-event'=>adminEventTab($_POST['editor_tab']??$_GET['scheda']??null),
   'admin-registrations','admin-attendance','admin-participants','admin-cancelled','admin-registration-links','admin-event-waitlist','admin-event-report'=>'iscrizioni',
   'admin-agenda'=>'agenda',
-  'admin-desk-stations'=>'desk',
+  'admin-desk-stations'=>'panoramica',
   'admin-sponsors','admin-sponsor-edit','admin-sponsor-log'=>'sponsor',
   'admin-event-preview','admin-archive','admin-delete'=>'pubblicazione',
   default=>null,

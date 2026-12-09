@@ -130,9 +130,11 @@ function eventEditor(int $id,bool $saving): void {
    '</div></details></section>';
   $body.='<section class="surface event-maintenance" data-event-panel=agenda><h2>Programma</h2>'.
    a('admin-agenda','Anteprima e sincronizzazione',$params,'button secondary').'</section>'.
-   '<section class="surface event-maintenance" data-event-panel=desk><h2>Postazioni</h2><div class=row>'.
-   (flag($event['desk_open'])&&!$archived&&!flag($event['test_only'])?a('desk','Apri Desk',$params,'button'):'').
-   a('admin-desk-stations','Monitora postazioni',$params,'button secondary').'</div></section>'.
+   '<section class="surface event-maintenance" data-event-panel=panoramica><h2>Postazioni Desk</h2>'.
+   a('admin-desk-stations','Stato postazioni',$params,'button secondary').'</section>'.
+   (flag($event['desk_open'])&&!$archived&&!flag($event['test_only'])?
+    '<section class="surface event-maintenance" data-event-panel=desk><h2>Postazioni</h2>'.
+    a('desk','Apri Desk',$params,'button').'</section>':'').
    '<section class="surface event-maintenance" data-event-panel=sponsor><h2>Stand sponsor</h2><div class=row>'.
    ($archived?'<p>Ripristina l’evento per gestire gli stand.</p>':a('admin-sponsors','Gestisci sponsor',$params,'button secondary')).
    (flag($event['sponsors_open'])&&!$archived&&!flag($event['test_only'])?a('sponsor-event','Link sponsor',$params):'').

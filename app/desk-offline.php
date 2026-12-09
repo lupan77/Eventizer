@@ -105,7 +105,7 @@ function adminDeskStations(int $id): void {
   LEFT JOIN desk_scan_receipts r USING(event_id,user_id,station)
   WHERE s.event_id=? GROUP BY s.event_id,s.user_id,s.station,u.name ORDER BY s.seen DESC",[$id]);
  $params=['e'=>$id];
- $body=heading('Postazioni Desk',$event['title']).'<div class=toolbar>'.
+ $body=heading('Stato postazioni',$event['title']).'<div class=toolbar>'.
   a('admin-event','Torna all’evento',$params).a('admin-desk-stations','Aggiorna riepilogo',$params,'button secondary').'</div>'.
   '<section class=surface><p>Una postazione è operativa se ha comunicato negli ultimi 90 secondi. Durante un’interruzione la coda indicata è l’ultima ricevuta, non quella in tempo reale.</p>';
  if(!$stations)$body.='<p>Nessuna postazione ha ancora sincronizzato la scansione rapida.</p>';
@@ -134,5 +134,5 @@ function adminDeskStations(int $id): void {
     h($item['name'].' · '.substr($item['station'],0,8).' · '.formatEventTime($item['received'])).'</small></div></li>';
   $body.='</ul>';
  }
- page('Postazioni Desk',$body.'</section>');
+ page('Stato postazioni',$body.'</section>');
 }
