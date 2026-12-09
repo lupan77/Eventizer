@@ -22,8 +22,24 @@ function backupJobView(array $job): array {
 
 function backupDisplaySize(int $bytes): string {
  if($bytes>=1_000_000_000)return number_format($bytes/1_000_000_000,2,',','.').' GB';
- if($bytes<10_000)return '< 0,01 MB';
+ if($bytes>0&&$bytes<10_000)return '< 0,01 MB';
  return number_format($bytes/1_000_000,2,',','.').' MB';
+}
+
+function backupStoredBytes(): ?int {
+ try{
+  if(is_link(BACKUP_STORAGE))throw new UnexpectedValueException('Directory di backup non valida.');
+  if(!file_exists(BACKUP_STORAGE))return 0;
+  $bytes=0;
+  foreach(new FilesystemIterator(BACKUP_STORAGE) as $entry){
+   if(preg_match('/\Aeventizer-[1-9][0-9]*\.zip\.age\z/',$entry->getFilename())&&!$entry->isLink()&&$entry->isFile())
+    $bytes+=$entry->getSize();
+  }
+  return $bytes;
+ }catch(RuntimeException $ex){
+  error_log('Eventizer: calcolo dello spazio degli archivi di backup non riuscito. '.$ex->getMessage());
+  return null;
+ }
 }
 
 function adminBackup(bool $post): void {
@@ -36,9 +52,12 @@ function adminBackup(bool $post): void {
  }
  $jobs=rows('SELECT * FROM backup_jobs ORDER BY id DESC LIMIT 50');
  $active=in_array($jobs[0]['status']??null,['queued','running'],true);
+ $storedBytes=backupStoredBytes();
  $body=heading('Backup').'<section class=surface><h2>Backup completo</h2>'.
   '<p>L’archivio cifrato contiene il database e i dati locali del portale. Per ripristinarlo serve la chiave privata age.</p>'.
-  '<p>Gli archivi rimangono sul server dopo il download e non scadono automaticamente. La rimozione è manuale.</p>';
+  '<p>Gli archivi rimangono sul server dopo il download e non scadono automaticamente. La rimozione è manuale.</p>'.
+  '<p>Spazio occupato dagli archivi sul server: <strong>'.
+  ($storedBytes===null?'Non disponibile':h(backupDisplaySize($storedBytes))).'</strong>.</p>';
  if($missing){
   $body.='<ul class=alert role=alert>';
   foreach($missing as $reason)$body.='<li>'.h($reason).'</li>';

@@ -1,6 +1,12 @@
 <?php
 declare(strict_types=1);
 defined('AMV') || exit;
+function setupPostTooLarge(): bool {
+ $limit=ini_parse_quantity((string)ini_get('post_max_size'));
+ $length=(string)($_SERVER['CONTENT_LENGTH']??'');
+ return $limit>0&&ctype_digit($length)&&$length>$limit;
+}
+
 function setupWrite(array $c,string $target=STATE): void {
  $tmp=tempnam(STORAGE,'state-');
  if($tmp===false)throw new DomainException('La cartella storage deve essere scrivibile da PHP.');
@@ -129,13 +135,24 @@ function initialize(): never {
   in('Chiave di installazione','key','','password');
  if($step===1){
   $pendingRestore=is_file(RESTORE_INTENT);
+  $submitted=static function(string $name,int $limit,string $default=''): string {
+   $value=$_POST[$name]??null;
+   return is_string($value)&&strlen($value)<=$limit?$value:$default;
+  };
+  $tls=$submitted('tls',20,'verify-full');
+  $bootUser=$submitted('boot_user',63);
   if($pendingRestore)$body.='<p role=alert class=alert>Ripristino precedente da verificare. Se il database è già stato importato, ripeti con lo stesso database e archivio per completare l’installazione.</p>';
-  $body.=in('Nome portale','site',PRODUCT_NAME).'<div class=split>'.in('Host PostgreSQL','host').in('Porta','port','5432','number').'</div>'.
-   '<div class=split>'.in('Nome del database','name','amv_portale').in('Utente PostgreSQL','user','amv_app').'</div>'.
-   in('Password PostgreSQL','dbpass','','password').'<label>Connessione PostgreSQL<select name=tls><option value=verify-full>Verifica certificato e nome</option><option value=require>TLS richiesto, ambiente di prova</option><option value=disable>Senza TLS, solo test locale</option></select></label>'.
-   in('Percorso CA sul server applicativo','ca','','text',false).
-   '<details><summary>Credenziali temporanee per creare il database</summary>'.
-    in('Utente di installazione','boot_user','','text',false).in('Password temporanea','boot_password','','password',false).
+  $body.=in('Nome portale','site',$submitted('site',120,PRODUCT_NAME)).'<div class=split>'.
+   in('Host PostgreSQL','host',$submitted('host',253)).in('Porta','port',$submitted('port',5,'5432'),'number').'</div>'.
+   '<div class=split>'.in('Nome del database','name',$submitted('name',63,'amv_portale')).
+   in('Utente PostgreSQL','user',$submitted('user',63,'amv_app')).'</div>'.
+   in('Password PostgreSQL','dbpass','','password').'<label>Connessione PostgreSQL<select name=tls>'.
+   '<option value=verify-full>Verifica certificato e nome</option>'.
+   '<option value=require'.($tls==='require'?' selected':'').'>TLS richiesto, ambiente di prova</option>'.
+   '<option value=disable'.($tls==='disable'?' selected':'').'>Senza TLS, solo test locale</option></select></label>'.
+   in('Percorso CA sul server applicativo','ca',$submitted('ca',512),'text',false).
+   '<details'.($bootUser!==''?' open':'').'><summary>Credenziali temporanee per creare il database</summary>'.
+    in('Utente di installazione','boot_user',$bootUser,'text',false).in('Password temporanea','boot_password','','password',false).
    '<p>Se il database esiste già, lascia vuoti questi campi. Le credenziali temporanee non vengono salvate.</p></details>'.
    '<details'.($pendingRestore||!empty($_POST['restore'])?' open':'').'><summary>Ripristino da backup</summary>'.
    '<p>Usa un archivio Eventizer attendibile e un database vuoto. Le credenziali PostgreSQL sono quelle inserite sopra. Accederai con l’amministratore del backup.</p>'.

@@ -117,6 +117,22 @@ try{
   'Download must stream the encrypted archive.');
  checkBackup(count(rows("SELECT id FROM audit WHERE action LIKE 'backup completo %'"))===2,'Queue and download must be audited.');
 
+ query("INSERT INTO backup_jobs(schema_version,status) SELECT ?,'failed' FROM generate_series(1,50)",[PORTAL_SCHEMA_VERSION]);
+ $unlisted=backupArchivePath(10000000);
+ $link=backupArchivePath(10000001);
+ file_put_contents($unlisted,str_repeat('x',1_250_000));
+ symlink($unlisted,$link);
+ file_put_contents(BACKUP_STORAGE.'/temporary.zip.age',str_repeat('x',1_250_000));
+ [$status,$body]=backupRequest('/amministrazione/backup','admin',$id);
+ $usageLabel='Spazio occupato dagli archivi sul server: <strong>';
+ checkBackup(!str_contains($body,'<h3>Backup #'.$id.' ·')&&
+  str_contains($body,$usageLabel.h(backupDisplaySize($ready['size_bytes']+1_250_000)).'</strong>'),
+  'Usage must count archives outside the last 50 jobs and without a job, but not links or unrelated files.');
+ unlink($unlisted);
+ [$status,$body]=backupRequest('/amministrazione/backup','admin',$id);
+ checkBackup(str_contains($body,$usageLabel.h(backupDisplaySize($ready['size_bytes'])).'</strong>'),
+  'Usage must reflect manual removal, not the job history.');
+
  backupMkdir($fake);
  putenv('PATH='.$fake.PATH_SEPARATOR.$path);
  foreach(['pg_dump','age'] as $tool){

@@ -391,7 +391,7 @@ L'archivio contiene lo schema PostgreSQL `amv_web`, gli asset locali (incluse le
    ```
 
 3. `pg_dump` e `age` hanno ciascuno un limite di 15 minuti. Se un comando lo supera, il worker lo termina, porta il lavoro a **Errore** con il nome del comando e rilascia il lock. Controlla il carico del server e lo spazio disponibile prima di accodare un nuovo backup.
-4. Quando lo stato è **Pronto**, premi **Scarica backup**. Conserva il `.zip.age` fuori dal server e la chiave privata separatamente. La pagina mostra la dimensione in MB o GB e gli ultimi 50 lavori; il download non elimina il file e gli archivi in `storage/backups/` non scadono automaticamente. Pianifica la conservazione e rimuovi manualmente solo gli archivi scaduti già copiati altrove. Per backup in cui database e asset devono corrispondere, evita scritture sul portale e sospendi gli altri worker durante la preparazione.
+4. Quando lo stato è **Pronto**, premi **Scarica backup**. Conserva il `.zip.age` fuori dal server e la chiave privata separatamente. La pagina mostra la dimensione in MB o GB, gli ultimi 50 lavori e lo spazio occupato da tutti gli archivi presenti in `storage/backups/`, anche quelli fuori dall’elenco. Il download non elimina il file e gli archivi non scadono automaticamente. Pianifica la conservazione e rimuovi manualmente solo gli archivi scaduti già copiati altrove. Per backup in cui database e asset devono corrispondere, evita scritture sul portale e sospendi gli altri worker durante la preparazione.
 
 Se la pagina segnala che `pg_dump` e `age` non sono nel `PATH` o che manca `EVENTIZER_BACKUP_RECIPIENT`, controlla i pacchetti e il **pool che serve il sito**. Le variabili esportate nel terminale o impostate solo nel cron non valgono per PHP-FPM.
 
