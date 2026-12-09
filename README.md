@@ -231,7 +231,7 @@ Per un'installazione in sottocartella, su Nginx aggiungi il prefisso al `locatio
 
 Prima di aprire il portale al pubblico, accedi da `/amministrazione`, verifica che **Comunicazioni → Storico** si apra e mostri l'elenco vuoto, quindi avvia i worker come indicato sotto. Se vuoi verificare lo schema via CLI, `php app/migrate.php` deve rispondere `Schema già aggiornato`.
 
-Una nuova installazione non contiene eventi, iscrizioni o dati dimostrativi. Per trasferire un'istanza esistente su un altro server, ripristina insieme il backup PostgreSQL e la directory `storage/` invece di avviare il wizard, e verifica che la configurazione punti al database ripristinato.
+Una nuova installazione non contiene eventi, iscrizioni o dati dimostrativi. Per trasferire un'istanza esistente o creare una copia di collaudo, usa **Ripristino da backup** al primo passo del wizard e segui la [procedura di recupero](Installazione_Eventizer.md#ripristina-un-backup-completo).
 
 ### 3. Configura l'email e fai la prima prova
 
@@ -274,7 +274,7 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
 
 ## Aggiornamenti e backup
 
-1. Salva un backup del **database PostgreSQL** (ad esempio con `pg_dump` in formato custom) e di tutta la directory **`storage/`** in una destinazione riservata. Il database contiene iscrizioni, QR, presenze, foto profilo e nuove copertine; `storage/` contiene la configurazione, il segreto applicativo, asset caricati e, se presenti, impostazioni, certificato e chiave cifrata del servizio email. Conserva insieme i due backup.
+1. In **Amministrazione → Backup**, l'amministratore della piattaforma può accodare un **Backup completo**, seguirne lo stato e scaricare il file `.zip.age` quando è pronto. Contiene lo schema applicativo PostgreSQL (`amv_web`), gli asset locali e le impostazioni del portale, incluso il segreto applicativo. Richiede `pg_dump`, `age`, PHP `zip` e `proc_open`, una chiave pubblica age e il [worker CLI](Installazione_Eventizer.md#configura-il-backup-completo). Conserva l'archivio cifrato fuori dal server e la chiave privata separatamente. Se stai aggiornando da una versione senza questa funzione, salva prima un `pg_dump` in formato custom e l'intera directory `storage/`.
 2. Durante la finestra di manutenzione, sospendi i worker e distribuisci `index.php`, `app/` e `assets/` dalla stessa revisione, conservando `storage/` e le regole del server web. È importante aggiornare PHP e CSS insieme: il portale cambia la versione nell'URL dei fogli di stile per sostituire la copia in cache.
 3. Dalla directory del portale, esegui `php app/migrate.php` con lo stesso utente di PHP-FPM e PHP CLI con `pdo_pgsql`. Il ruolo PostgreSQL configurato deve poter modificare le tabelle. Il comando è ripetibile: riapri il servizio solo dopo un esito positivo (codice di uscita `0`). Le visite e i worker non migrano il database. Verifica `/amministrazione`, una pagina evento, un accesso, il desk e il worker, quindi riattiva i cron.
 
@@ -286,7 +286,7 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
      sudo -u www-data php app/migrate.php
    ```
 
-4. Per verificare la procedura di ripristino, ripristina database e `storage/` su un'istanza separata con gli invii bloccati prima di avviare il worker. Non usare la produzione per la prima prova di ripristino.
+4. Prova il [ripristino dal wizard](Installazione_Eventizer.md#ripristina-un-backup-completo) su un'istanza separata e riservata, con gli invii bloccati. Non usare la produzione per la prima prova.
 
 La precedente modalità di prova del portale non è più disponibile. Gli eventi storici di prova restano consultabili in amministrazione ma non sono pubblicabili: duplicali come bozze se vuoi riusarli. I profili preesistenti di prova richiedono una verifica dell'indirizzo prima di essere riutilizzati; se esiste già un profilo ordinario con quella email, questo ha la precedenza. I vecchi ruoli operativi di prova non vengono promossi. Controlla gli amministratori e le assegnazioni già presenti prima dell'aggiornamento. Le configurazioni SMTP legacy non inviano più: seleziona Exchange Online per riprendere gli invii ordinari e verifica le comunicazioni già pianificate con SMTP.
 

@@ -505,3 +505,27 @@ if (deskMetrics) {
     setInterval(refreshDesk, 15000);
     document.addEventListener("visibilitychange", refreshDesk);
 }
+
+const backupStatus = document.querySelector("[data-backup-status]");
+if (backupStatus) {
+    const refreshBackup = async () => {
+        if (!document.hidden) {
+            try {
+                const response = await fetch(backupStatus.dataset.backupStatus, {
+                    headers: {Accept: "application/json"},
+                    signal: AbortSignal.timeout(10000)
+                });
+                if (!response.ok) throw new Error();
+                const job = await response.json();
+                if (job.status !== backupStatus.dataset.state) {
+                    window.location.reload();
+                    return;
+                }
+            } catch {
+                // The manual refresh link remains available when polling fails.
+            }
+        }
+        setTimeout(refreshBackup, 5000);
+    };
+    setTimeout(refreshBackup, 5000);
+}

@@ -30,6 +30,8 @@ const AMV_ROUTES = [
  'admin-campaign-status'=>'/amministrazione/comunicazioni/stato', 'admin-campaign-csv'=>'/amministrazione/comunicazioni/report',
  'admin-campaign-image'=>'/amministrazione/comunicazioni/immagine',
  'admin-reports'=>'/amministrazione/report',
+ 'admin-backup'=>'/amministrazione/backup', 'admin-backup-status'=>'/amministrazione/backup/stato',
+ 'admin-backup-download'=>'/amministrazione/backup/scarica',
  'admin-reports-portal-csv'=>'/amministrazione/report/portale',
  'admin-reports-event-csv'=>'/amministrazione/report/evento',
  'admin-campaign-settings'=>'/amministrazione/comunicazioni/impostazioni',

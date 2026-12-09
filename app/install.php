@@ -36,6 +36,12 @@ function initialize(): never {
    $cfg=is_file(STATE)?require STATE:null;
    if(($cfg['complete']??false))amvRedirect('admin-login');
    if(!$cfg){
+    $restore=($_POST['restore']??null)==='1';
+    $upload=$_FILES['backup_archive']??null;
+    if($restore&&(($upload['error']??null)!==UPLOAD_ERR_OK||!is_string($upload['tmp_name']??null)||!is_uploaded_file($upload['tmp_name'])))
+     throw new DomainException('Carica l’archivio .zip.age. Controlla i limiti di caricamento di PHP e del server web.');
+    if(!$restore&&($upload['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE)
+     throw new DomainException('Seleziona Ripristina da backup per usare l’archivio caricato.');
     $c=['site'=>field('site',120),'host'=>field('host',253),'port'=>field('port',5),'name'=>field('name',63),
      'user'=>field('user',63),'password'=>inputPassword('dbpass',1024),'tls'=>field('tls',20),'ca'=>field('ca',512),
      'secret'=>bin2hex(random_bytes(32)),'complete'=>false];
@@ -71,8 +77,14 @@ function initialize(): never {
     }
     if($db->query('SELECT current_database()')->fetchColumn()!==$c['name'])
      throw new DomainException('Il server non ha aperto il database selezionato.');
-    $phase='Creazione dello schema e delle tabelle';
     limitSetupQueries($db);
+    if($restore){
+     $phase='Ripristino del backup';
+     restoreFullBackup($upload['tmp_name'],$c);
+     flash('Ripristino completato. Accedi con l’account amministratore del backup. L’invio email è disattivato.');
+     amvRedirect('admin-login');
+    }
+    $phase='Creazione dello schema e delle tabelle';
     atomic(function() use ($db){
      $db->exec('SELECT pg_advisory_xact_lock(68170425)');
      $db->exec(require __DIR__.'/schema.php');
@@ -110,7 +122,8 @@ function initialize(): never {
  $step=is_array($cfg)?2:1;
  $body=heading('Installa il portale','Passo '.$step.' di 2').'<section class="surface setup">'.
   ($message?'<p role=alert class=alert>'.h($message).'</p>':'').
-  '<h2>'.($step===1?'Collega PostgreSQL':'Crea l’amministratore').'</h2>'.post('setup').
+  '<h2>'.($step===1?'Collega PostgreSQL':'Crea l’amministratore').'</h2>'.
+  ($step===1?'<form method=post enctype="multipart/form-data" action="'.h(url('setup')).'">'.csrf():post('setup')).
   in('Chiave di installazione','key','','password');
  if($step===1){
   $body.=in('Nome portale','site',PRODUCT_NAME).'<div class=split>'.in('Host PostgreSQL','host').in('Porta','port','5432','number').'</div>'.
@@ -120,7 +133,13 @@ function initialize(): never {
    '<details><summary>Credenziali temporanee per creare il database</summary>'.
     in('Utente di installazione','boot_user','','text',false).in('Password temporanea','boot_password','','password',false).
    '<p>Se il database esiste già, lascia vuoti questi campi. Le credenziali temporanee non vengono salvate.</p></details>'.
-   button('Prepara il database');
+   '<details'.(!empty($_POST['restore'])?' open':'').'><summary>Ripristino da backup</summary>'.
+   '<p>Usa un archivio Eventizer attendibile e un database vuoto. Le credenziali PostgreSQL sono quelle inserite sopra. Accederai con l’amministratore del backup.</p>'.
+   check('Ripristina da backup','restore',($_POST['restore']??null)==='1').
+   '<label>Archivio Eventizer (.zip.age)<input type=file name=backup_archive accept=".age"></label>';
+  $missing=backupDependencies(true);
+  if($missing)$body.='<p class=muted>'.h(implode(' ',$missing)).'</p>';
+  $body.='</details>'.button('Continua');
  }else $body.=in('Nome','fullname').in('Email','email','','email').newPasswordInput('Password').button('Crea amministratore');
  page('Installazione',$body.'</form></section>');exit;
 }
