@@ -29,6 +29,7 @@ const AMV_ROUTES = [
  'admin-campaigns'=>'/amministrazione/comunicazioni', 'admin-campaign'=>'/amministrazione/comunicazioni/messaggio',
  'admin-campaign-status'=>'/amministrazione/comunicazioni/stato', 'admin-campaign-csv'=>'/amministrazione/comunicazioni/report',
  'admin-campaign-image'=>'/amministrazione/comunicazioni/immagine',
+ 'admin-campaign-count'=>'/amministrazione/comunicazioni/destinatari',
  'admin-reports'=>'/amministrazione/report',
  'admin-backup'=>'/amministrazione/backup', 'admin-backup-status'=>'/amministrazione/backup/stato',
  'admin-backup-download'=>'/amministrazione/backup/scarica',

@@ -77,7 +77,7 @@ function processCampaignMail(array $settings,?callable $transport=null): ?string
    if($origin==='')throw new MailSendFailure('Indirizzo pubblico del portale mancante.');
    if(flag($campaignSettings['unsubscribe_link'])){
     $link=$origin.'/accedi/annulla-avvisi?t='.rawurlencode(campaignUnsubscribeToken($row['recipient']));
-    $html.='<hr><p><a href="'.h($link).'">Disattiva gli avvisi sui prossimi eventi</a></p>';
+    $html.=campaignUnsubscribeMarkup($link);
    }
   }
   if($transport)$transport($row['recipient'],$campaign['subject'],$html,$images);

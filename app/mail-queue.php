@@ -185,11 +185,10 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null): ?a
    $links=$message['links']??[];
    $formatted=$message['formatted']??null;
    $html=(bool)($ticket||$links||$formatted!==null);
-   if($html)$body=($formatted??'<p>'.nl2br(h($body),false).'</p>').eventMailLinks($links);
+   if($html)$body=mailMessageHtml($body,$links,$formatted);
    if(!empty($message['campaign_images']))[$body,$images]=campaignContent($body,true);
    if($ticket){
-    $body.='<p><img src="cid:eventizer-ticket" width="264" alt="QR per il check-in"></p>'.
-     '<p>Codice biglietto: '.h($ticket['badge']).'</p>';
+    $body.=mailTicketMarkup($ticket['badge'],'cid:eventizer-ticket');
     $images['eventizer-ticket']=['data'=>ticketPng($ticket['badge']),'name'=>'biglietto-eventizer.png','type'=>'image/png'];
     if(walletProviders()){
      $event=one('SELECT slug,end_at,archived,test_only,manually_completed FROM events WHERE id=?',[$ticket['event_id']]);
@@ -217,6 +216,15 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null): ?a
   WHERE id=? AND lease=?",
   [$state,$detail,$state==='queued'?$row['payload']:null,$state==='queued'?$delay:0,$row['id'],$lease]);
  return ['state'=>$state,'detail'=>$detail];
+}
+
+function mailMessageHtml(string $body,array $links,?string $formatted): string {
+ return ($formatted??'<p>'.nl2br(h($body),false).'</p>').eventMailLinks($links);
+}
+
+function mailTicketMarkup(string $badge,string $source): string {
+ return '<p><img src="'.h($source).'" width="264" alt="QR per il check-in"></p>'.
+  '<p>Codice biglietto: '.h($badge).'</p>';
 }
 
 function eventMailLinks(array $links): string {

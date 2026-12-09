@@ -1,15 +1,52 @@
 'use strict';
 
+class EmailComposerError extends Error {}
+
 const audience = document.querySelector('[data-campaign-audience]');
 if (audience) {
-  const eventField = document.querySelector('[data-campaign-event]');
-  const updateAudience = () => { eventField.hidden = audience.value !== 'event'; };
+  const form = audience.form;
+  const eventField = form.querySelector('[data-campaign-event]');
+  const eventSelect = form.elements.event_id;
+  const count = form.querySelector('[data-campaign-count]');
+  const countUrl = count.closest('[data-campaign-count-url]').dataset.campaignCountUrl;
+  let pending;
+  const updateAudience = async () => {
+    const isEvent = audience.value === 'event';
+    eventField.hidden = !isEvent;
+    pending?.abort();
+    if (isEvent && !eventSelect.value) {
+      count.textContent = 'Scegli un evento per vedere il conteggio.';
+      return;
+    }
+    const request = pending = new AbortController();
+    const url = new URL(countUrl, window.location.href);
+    url.searchParams.set('audience', audience.value);
+    if (isEvent) url.searchParams.set('e', eventSelect.value);
+    count.textContent = 'Conteggio destinatari in corso…';
+    try {
+      const response = await fetch(url, {signal: request.signal});
+      if (!response.ok) throw new Error();
+      const result = await response.json();
+      if (!request.signal.aborted) count.textContent = result.count === 1
+        ? '1 iscritto destinatario' : `${result.count} iscritti destinatari`;
+    } catch {
+      if (!request.signal.aborted) count.textContent = 'Conteggio non disponibile.';
+    }
+  };
   audience.addEventListener('change', updateAudience);
+  eventSelect.addEventListener('change', updateAudience);
   updateAudience();
+
+  const timing = form.querySelector('[data-campaign-send]');
+  if (timing) {
+    const date = form.elements.send_at;
+    const updateTiming = () => { date.closest('label').hidden = form.elements.when.value !== 'later'; };
+    timing.addEventListener('change', updateTiming);
+    updateTiming();
+  }
 }
 
-const emailEditor = document.querySelector('[data-campaign-editor]');
-if (emailEditor) {
+for (const emailEditor of document.querySelectorAll('[data-campaign-editor]')) {
   const form = emailEditor.closest('form');
   const source = emailEditor.querySelector('textarea');
   const rich = emailEditor.querySelector('[contenteditable]');
@@ -18,14 +55,13 @@ if (emailEditor) {
   const status = emailEditor.querySelector('[data-editor-status]');
   const send = form.querySelector('[data-campaign-send]');
   const unsaved = form.querySelector('[data-campaign-unsaved]');
-  const hasUnsavedTest = send?.disabled;
   let uploading = false;
   const draft = () => [audience.value, audience.value === 'event' ? form.elements.event_id.value : '',
     form.elements.subject.value.trim(), rich.innerHTML];
   const savedDraft = send ? JSON.stringify(draft()) : null;
   const updateSend = () => {
     if (!send) return;
-    const dirty = hasUnsavedTest || JSON.stringify(draft()) !== savedDraft;
+    const dirty = JSON.stringify(draft()) !== savedDraft;
     send.disabled = uploading || dirty;
     unsaved.hidden = !dirty;
   };
@@ -39,13 +75,14 @@ if (emailEditor) {
     }
   };
   const remember = () => {
-    if (selection.rangeCount && rich.contains(selection.anchorNode)) savedRange = selection.getRangeAt(0).cloneRange();
+    if (selection.rangeCount && rich.contains(selection.anchorNode) && rich.contains(selection.focusNode)) {
+      savedRange = selection.getRangeAt(0).cloneRange();
+    }
   };
   source.hidden = true;
   rich.hidden = false;
   tools.hidden = false;
-  const preview = emailEditor.querySelector('[data-email-preview]');
-  if (preview) preview.hidden = false;
+  emailEditor.querySelector('label[for="' + CSS.escape(source.id) + '"]')?.removeAttribute('for');
   for (const attr of ['aria-invalid', 'aria-describedby']) {
     if (source.hasAttribute(attr)) rich.setAttribute(attr, source.getAttribute(attr));
   }
@@ -55,7 +92,102 @@ if (emailEditor) {
     form.addEventListener('change', updateSend);
     window.addEventListener('pageshow', updateSend);
   }
-  form.addEventListener('submit', () => { source.value = rich.innerHTML; });
+  form.addEventListener('submit', event => {
+    if (uploading) event.preventDefault();
+    else source.value = rich.innerHTML;
+  });
+
+  const template = form.elements.reminder_template;
+  if (template) {
+    const updateTemplate = () => { emailEditor.querySelector('[data-email-content]').hidden = template.value === 'standard'; };
+    template.addEventListener('change', updateTemplate);
+    updateTemplate();
+  }
+
+  const preview = emailEditor.querySelector('[data-email-preview]');
+  const test = emailEditor.querySelector('[data-email-test]');
+  let refreshPreview = () => {};
+  const requestEmail = async (action, signal) => {
+    const data = new FormData();
+    data.set('csrf', form.elements.csrf.value);
+    data.set('action', action);
+    data.set(source.name, rich.innerHTML);
+    for (const name of ['subject', 'audience', 'event_id', 'reminder_template']) {
+      if (form.elements[name]) data.set(name, form.elements[name].value);
+    }
+    if (action === 'send-test') data.set('test_recipient', test.dataset.emailTest);
+    const response = await fetch(emailEditor.dataset.emailEndpoint, {method: 'POST', body: data, signal});
+    const result = await response.json();
+    if (result.error) throw new EmailComposerError(result.error);
+    if (!response.ok) throw new Error();
+    return result;
+  };
+  if (preview) {
+    const toggle = preview.querySelector('[data-email-preview-toggle]');
+    const previewStatus = preview.querySelector('[data-email-preview-status]');
+    const body = preview.querySelector('[data-email-body]');
+    const subject = preview.querySelector('[data-email-subject]');
+    const desktop = window.matchMedia('(min-width: 60rem)');
+    let pending;
+    let timer;
+    refreshPreview = () => {
+      window.clearTimeout(timer);
+      pending?.abort();
+      if (!desktop.matches && toggle.getAttribute('aria-expanded') !== 'true') return;
+      body.hidden = true;
+      subject.textContent = '';
+      previewStatus.textContent = 'Aggiornamento anteprima…';
+      timer = window.setTimeout(async () => {
+        const request = pending = new AbortController();
+        try {
+          const result = await requestEmail('preview', request.signal);
+          if (request.signal.aborted) return;
+          subject.textContent = result.subject || 'Nessun oggetto';
+          body.innerHTML = result.html;
+          for (const link of body.querySelectorAll('a[href]')) link.removeAttribute('href');
+          body.hidden = false;
+          previewStatus.textContent = '';
+        } catch (error) {
+          if (!request.signal.aborted) previewStatus.textContent = error instanceof EmailComposerError
+            ? error.message : 'Anteprima non disponibile.';
+        }
+      }, 250);
+    };
+    toggle.addEventListener('click', () => {
+      const open = toggle.getAttribute('aria-expanded') !== 'true';
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.textContent = open ? 'Nascondi anteprima email' : 'Mostra anteprima email';
+      preview.toggleAttribute('data-open', open);
+      refreshPreview();
+    });
+    desktop.addEventListener('change', refreshPreview);
+    rich.addEventListener('input', refreshPreview);
+    form.elements.subject?.addEventListener('input', refreshPreview);
+    form.elements.audience?.addEventListener('change', refreshPreview);
+    template?.addEventListener('change', refreshPreview);
+    preview.hidden = false;
+    refreshPreview();
+  }
+  let testing = false;
+  if (test) {
+    test.closest('[data-email-test-controls]').hidden = false;
+    const testStatus = emailEditor.querySelector('[data-email-test-status]');
+    test.addEventListener('click', async () => {
+      if (testing || uploading || (form.elements.subject && !form.elements.subject.reportValidity())) return;
+      testing = test.disabled = true;
+      testStatus.textContent = 'Invio della prova in corso…';
+      try {
+        const result = await requestEmail('send-test');
+        testStatus.textContent = result.message;
+      } catch (error) {
+        testStatus.textContent = error instanceof EmailComposerError ? error.message :
+          'Esito della prova non disponibile. Verifica la ricezione prima di riprovare.';
+      } finally {
+        testing = false;
+        test.disabled = uploading;
+      }
+    });
+  }
   rich.addEventListener('paste', event => {
     event.preventDefault();
     document.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
@@ -96,6 +228,7 @@ if (emailEditor) {
     } else if (command === 'heading') document.execCommand('formatBlock', false, 'h2');
     else document.execCommand(command);
     updateSend();
+    refreshPreview();
   });
   file?.addEventListener('change', async () => {
     const image = file.files[0];
@@ -109,6 +242,7 @@ if (emailEditor) {
     const submits = form.querySelectorAll('.campaign-compose button[name=action]');
     for (const submit of submits) submit.disabled = true;
     uploading = true;
+    if (test) test.disabled = true;
     updateSend();
     try {
       const response = await fetch(emailEditor.dataset.upload, {method: 'POST', body: data});
@@ -127,10 +261,33 @@ if (emailEditor) {
       file.value = '';
       for (const submit of submits) submit.disabled = false;
       uploading = false;
+      if (test) test.disabled = testing;
       updateSend();
+      refreshPreview();
     }
   });
 }
+
+function updateReminderState(form) {
+  const state = form.querySelector('[data-reminder-state]');
+  const days = form.elements.reminder_days;
+  const start = form.elements.start;
+  const dateFormat = new Intl.DateTimeFormat('it-IT', {day: 'numeric', month: 'long', timeZone: 'UTC'});
+  const update = () => {
+    if (!days.value) { state.textContent = 'Disattivato'; return; }
+    if (!days.validity.valid) { state.textContent = 'Imposta un anticipo da 1 a 30 giorni.'; return; }
+    const date = new Date(`${start.value.slice(0, 10)}T00:00:00Z`);
+    if (Number.isNaN(date.getTime())) { state.textContent = 'Attivo · Imposta la data dell’evento.'; return; }
+    date.setUTCDate(date.getUTCDate() - Number(days.value));
+    state.textContent = `Attivo · Invio previsto il ${dateFormat.format(date)}`;
+  };
+  days.addEventListener('input', update);
+  start.addEventListener('input', update);
+  update();
+}
+
+const reminderState = document.querySelector('[data-reminder-state]');
+if (reminderState) updateReminderState(reminderState.closest('form'));
 
 const report = document.querySelector('[data-campaign-report]');
 if (report) {

@@ -60,6 +60,16 @@ function cleanRichText(string $input,array &$images,bool $withImages=true,bool $
  return $output;
 }
 
+function cleanEmailText(string $raw,array &$images,bool $withImages): string {
+ if(!mb_check_encoding($raw,'UTF-8')||!class_exists(DOMDocument::class))
+  throw new DomainException('Verifica che PHP DOM sia disponibile e il testo sia UTF-8.');
+ return cleanRichText($raw,$images,$withImages,true);
+}
+
+function campaignUnsubscribeMarkup(string $link): string {
+ return '<hr><p><a href="'.h($link).'">Disattiva gli avvisi sui prossimi eventi</a></p>';
+}
+
 function campaignContent(string $body,bool $email): array {
  $attachments=[];
  $body=preg_replace_callback('/<img data-mail-image="([a-f0-9]{32})" alt="([^"]*)"\s*>/',function(array $match)use(&$attachments,$email){
