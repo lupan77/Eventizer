@@ -70,9 +70,9 @@ function reception(string $r,bool $p): void {
   foreach($events as $event){
    routeEvent($event);
    $html.='<section class=surface><h2>'.h($event['title']).'</h2><p>'.h($event['venue']).'</p>'.
-    a('desk','Apri desk',['e'=>$event['id']],'button').'</section>';
+    a('desk',flag($event['archived'])?'Consulta desk archiviato':'Apri desk',['e'=>$event['id']],'button').'</section>';
   }
-  page('Desk',$html.($events?'':'<p>Nessun desk assegnato è attivo.</p>').'</div>');
+  page('Desk',$html.($events?'':'<p>Nessun desk assegnato è disponibile.</p>').'</div>');
   return;
  }
  if($r==='desk-index')$r='desk-login';
@@ -119,7 +119,7 @@ function reception(string $r,bool $p): void {
   }
   page('Desk',$html);return;
  }
- $event=desk($id);
+ $event=desk($id,!$p&&in_array($r,['desk','desk-live'],true));
  switch($r){
  case 'desk-live':if($p)break; deskLive($id);return;
  case 'desk-queue':printQueue($id,$event,$p);return;
@@ -204,6 +204,8 @@ function reception(string $r,bool $p): void {
  error(405,'Operazione non disponibile.');
 }
 function deskView(array $e,int $id): void {
+ $archived=flag($e['archived']);
+ if($archived)$GLOBALS['desk_archive_view']=true;
  $value=$_GET['q']??'';$q=is_string($value)?substr(trim($value),0,200):'';
  $filters=deskFilterParams();
  $size=in_array(id('size'),[50,100,150],true)?id('size'):50;$page=max(1,id('p'));
@@ -226,7 +228,7 @@ function deskView(array $e,int $id): void {
   'delivered'=>' AND delivered IS NOT NULL',
   default=>'',
  };
- $searching=$q!==''||$filters!==[];
+ $searching=$archived||$q!==''||$filters!==[];
  $total=$searching?(int)one('SELECT count(*) AS n'.$roster.$where,$queryParams)['n']:0;
  $pages=max(1,(int)ceil($total/$size));$page=min($pages,$page);$offset=($page-1)*$size;
  $list=$total?rows('SELECT id,first_name,last_name,email,company,job,registration_kind,checked_in,badge_pdf,delivered,sharing,eligible'.
@@ -240,7 +242,9 @@ function deskView(array $e,int $id): void {
   $results.='<li><div><strong>'.h($x['first_name'].' '.$x['last_name']).'</strong><small>'.h(implode(' · ',array_filter([$x['job'],$x['company'],$x['email']]))).'</small><div class=tags>'.
    '<span class=pill>'.h(registrationBadgeLabel($x['registration_kind'])).'</span>'.
    ($x['checked_in']?'<span class=pill>Presente</span>':'').($x['badge_pdf']?'<span class=pill>Etichetta preparata</span>':'').($x['delivered']?'<span class=pill>Consegnato</span>':'').
-   (flag($x['sharing'])?'<span class=pill>Condivisione attiva</span>':'').'</div></div><div class=row>';
+   (flag($x['sharing'])?'<span class=pill>Condivisione attiva</span>':'').'</div></div>';
+  if($archived){$results.='</li>';continue;}
+  $results.='<div class=row>';
   $action=function(string $r,string $label,string $class='secondary')use($args,$q){
    return post($r,$args).'<input type=hidden name=q value="'.h($q).'">'.button($label,$class).'</form>';
   };
@@ -269,11 +273,12 @@ function deskView(array $e,int $id): void {
   return $html.'</select></label>';
  };
  $categories=['participant'=>registrationBadgeLabel('participant')]+EVENT_REGISTRATION_KINDS;
- $defaultScan=array_diff_key($_GET,array_flip(['e','r']))===[]?
+ $defaultScan=!$archived&&array_diff_key($_GET,array_flip(['e','r']))===[]?
   ' data-mobile-scan="'.h(url('desk-fast',['e'=>$id])).'"':'';
  $html=heading('Accoglienza',$e['title']).deskLiveMarkup($id,$count).
-  '<section class="surface desk-reader" aria-labelledby=desk-reader-heading><h2 id=desk-reader-heading>Scansiona con il lettore QR</h2>'.
-  deskReaderForm($id).'</section>'.
+  ($archived?'<p class=muted>Evento archiviato · Sola lettura</p>':
+   '<section class="surface desk-reader" aria-labelledby=desk-reader-heading><h2 id=desk-reader-heading>Scansiona con il lettore QR</h2>'.
+   deskReaderForm($id).'</section>').
   '<section class=surface aria-labelledby=desk-search-heading><h2 id=desk-search-heading>Cerca partecipante</h2>'.
   '<form class="searchbar desk-searchbar" id=desk-search method=get action="'.h(url('desk',['e'=>$id])).'"'.$defaultScan.'>'.
   '<input type=hidden name=vista value=registrazione>'.

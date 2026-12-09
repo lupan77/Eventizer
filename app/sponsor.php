@@ -20,7 +20,8 @@ const STAND_CONTACTS=' FROM contacts c JOIN people p ON p.event_id=c.event_id AN
 
 function manageSponsors(int $e,bool $saving): void {
  $event=adminScopedEvent($e);
- if(flag($event['archived']))error(409,'L’evento è archiviato.');
+ $archived=flag($event['archived']);
+ if($archived&&($saving||id('s')))error(409,'L’evento è archiviato.');
  $sid=id('s');
  $sponsor=$sid?sponsorForAdmin($e,$sid):null;
  $action=$saving?field('action'):'';
@@ -45,10 +46,10 @@ function manageSponsors(int $e,bool $saving): void {
   (SELECT count(*) FROM sponsor_users su WHERE su.sponsor_id=s.id) AS members
   FROM sponsors s WHERE event_id=? ORDER BY name',[$e]) as $s)
   $html.='<section class=surface>'.sponsorMark($s,'admin-sponsor-logo',$e).
-   '<p>'.(flag($s['active'])?'Stand attivo':'Stand disattivato').'</p><div class=row>'.
+   '<p>'.(flag($s['active'])?'Stand attivo':'Stand disattivato').'</p>'.($archived?'':'<div class=row>'.
    a('admin-sponsor-edit','Modifica sponsor',['e'=>$e,'s'=>$s['id']],'button secondary').
-   ($globalAdmin?a('admin-sponsors','Utenti associati ('.$s['members'].')',['e'=>$e,'s'=>$s['id']],'button secondary'):'').'</div></section>';
- page('Sponsor',$html.'<section class=surface><h2>Nuovo sponsor</h2>'.sponsorEditorForm($e,null).'</section></div>');
+   ($globalAdmin?a('admin-sponsors','Utenti associati ('.$s['members'].')',['e'=>$e,'s'=>$s['id']],'button secondary'):'').'</div>').'</section>';
+ page('Sponsor',$html.($archived?'':'<section class=surface><h2>Nuovo sponsor</h2>'.sponsorEditorForm($e,null).'</section>').'</div>');
 }
 
 function sponsorForAdmin(int $eventId,int $id): array {
@@ -241,6 +242,8 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
 function stand(string $r,bool $p): void {
  $sid=id('s');$s=sponsor($sid);$eid=(int)$s['event_id'];
  $params=['e'=>$eid,'s'=>$sid];
+ $archived=flag($s['archived']);
+ if($archived&&$p)error(409,'L’evento è archiviato. Lo stand è in sola lettura.');
  if($r==='stand-logo'){if($p)error(405,'Operazione non disponibile.');outputSponsorLogo($eid,$sid);}
  if($r==='stand-capture'){
   if(!$p)error(405,'Operazione non disponibile.');
@@ -249,7 +252,7 @@ function stand(string $r,bool $p): void {
  if($r==='stand-contact'){
   standContact($s,$params,$p);return;
  }
- $published=$s['export_until']&&strtotime($s['export_until'])>time()&&strtotime($s['end_at'])<=time();
+ $published=$s['export_until']&&strtotime($s['export_until'])>time()&&eventCompleted($s);
  $available=['contacts'=>true,'registrants'=>$published&&flag($s['registrants_export']),'present'=>$published&&flag($s['full_export'])];
  if($r==='stand-csv'){
   if($p)error(405,'Operazione non disponibile.');
@@ -286,12 +289,13 @@ function stand(string $r,bool $p): void {
  $title=flag($s['has_logo'])?'<div class="page-head sponsor-heading"><p>'.h($s['title']).'</p><h1><img class=sponsor-logo src="'.
   h(url('stand-logo',['e'=>$eid,'s'=>$sid])).'" alt="'.h($s['name']).'"></h1></div>':heading($s['name'],$s['title']);
  $tab=standTab();
+ if($archived&&$tab==='scansiona')$tab='rubrica';
  $content=match($tab){
   'rubrica'=>standAddressBook($params,$downloads),
   'riepilogo'=>standSummary($params),
   default=>standScanner($params,'Apri fotocamera'),
  };
- page('Area sponsor',$title.standTabs($params,$tab).$content);
+ page('Area sponsor',$title.($archived?'<p class=muted>Evento archiviato · Sola lettura</p>':'').standTabs($params,$tab,$archived).$content);
 }
 
 function standTab(): string {
@@ -299,9 +303,10 @@ function standTab(): string {
  return in_array($tab,['rubrica','riepilogo'],true)?$tab:'scansiona';
 }
 
-function standTabs(array $params,string $active): string {
+function standTabs(array $params,string $active,bool $archived=false): string {
  $html='<nav class=section-tabs aria-label="Sezioni dello stand">';
- foreach(['scansiona'=>'Scansiona','rubrica'=>'Rubrica','riepilogo'=>'Riepilogo'] as $tab=>$label)
+ $tabs=($archived?[]:['scansiona'=>'Scansiona'])+['rubrica'=>'Rubrica','riepilogo'=>'Riepilogo'];
+ foreach($tabs as $tab=>$label)
   $html.='<a href="'.h(url('stand',$params+['scheda'=>$tab])).'"'.($tab===$active?' aria-current=page':'').'>'.h($label).'</a>';
  return $html.'</nav>';
 }
@@ -438,6 +443,15 @@ function standContact(array $stand,array $params,bool $saving): void {
   amvRedirect('stand-contact',$detail);
  }
  $name=$contact['first_name'].' '.$contact['last_name'];
+ if(flag($stand['archived'])){
+  $assignee=$contact['assignee_id']?one('SELECT name FROM users WHERE id=?',[$contact['assignee_id']])['name']??'':'';
+  page('Scheda contatto',heading($name,$stand['name']).standTabs($params,'rubrica',true).
+   '<section class=surface><h2>Scheda contatto</h2><p>'.h(implode(' · ',array_filter([$contact['company'],$contact['job'],$contact['email']]))).
+   '</p><dl><dt>Stato</dt><dd>'.h(SPONSOR_FOLLOW_UP[$contact['follow_up']]).'</dd>'.
+   '<dt>Assegnatario</dt><dd>'.h($assignee?:'Non assegnato').'</dd><dt>Tag</dt><dd>'.h($contact['tags']).
+   '</dd><dt>Nota privata dello stand</dt><dd>'.nl2br(h($contact['notes']),false).'</dd></dl></section>');
+  return;
+ }
  $fields=standProfileFields($contact);
  $html=heading($name,$stand['name']).standTabs($params,'rubrica').'<div class=stand-workspace>'.
   '<section class=surface><h2>Scheda contatto</h2><p>'.

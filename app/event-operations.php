@@ -30,7 +30,7 @@ function queueEventAdminAlert(array $event,string $subject,string $message): voi
  if(mailMode(participantMailSettings())!=='graph')return;
  foreach(rows('SELECT DISTINCT identity_email AS email FROM users WHERE admin AND active AND NOT test_only') as $admin)
   enqueuePortalMail('live','admin-alert',$admin['email'],$subject.' | '.$event['title'],
-   $message."\n\nEvento: ".$event['title'],time()+86400);
+   $message."\n\nEvento: ".$event['title'],time()+86400,eventId:(int)$event['id']);
 }
 
 function waitlistOfferExpiry(array $event): int {
@@ -93,7 +93,7 @@ function queueWaitlistOffer(array $event,int $account,string $email,string $unti
 function waitlistOfferValid(array $offer): bool {
  return one('SELECT 1 FROM event_waitlist w JOIN events e ON e.id=w.event_id
   WHERE w.event_id=? AND w.account_id=? AND w.offer_until=? AND w.offer_until>clock_timestamp() AND NOT w.expired
-  AND e.published AND NOT e.archived AND e.waitlist_enabled AND e.start_at>clock_timestamp()
+  AND e.published AND NOT e.archived AND NOT e.manually_completed AND e.waitlist_enabled AND e.start_at>clock_timestamp()
   AND (e.registrations_open_at IS NULL OR e.registrations_open_at<=clock_timestamp())
   AND coalesce(e.registrations_close_at,e.end_at)>clock_timestamp()',
   [$offer['event_id'],$offer['account_id'],$offer['until']])!==null;
@@ -153,7 +153,7 @@ function waitlistPageSection(array $event,array $account,bool $canBook): string 
 function eventWaitlistSummary(string $address): string {
  $items=rows('SELECT e.id,e.slug,e.title,w.offer_until,w.expired,
   NOT w.expired AND w.offer_until>clock_timestamp() AS offered,
-  coalesce(e.registrations_close_at,e.end_at)<=clock_timestamp() AS closed,
+  e.manually_completed OR coalesce(e.registrations_close_at,e.end_at)<=clock_timestamp() AS closed,
   e.registrations_open_at>clock_timestamp() AS scheduled
   FROM event_waitlist w JOIN portal_accounts a ON a.id=w.account_id JOIN events e ON e.id=w.event_id
   WHERE a.identity_email=? AND NOT a.test_only AND NOT e.test_only
@@ -193,7 +193,7 @@ function eventReminderMessage(array $event,bool $test=false): array {
 
 function queueEventOperations(): void {
  $list=rows('SELECT id FROM events WHERE waitlist_enabled AND published AND NOT archived AND start_at>clock_timestamp()
-  AND NOT test_only
+  AND NOT test_only AND NOT manually_completed
   AND (registrations_open_at IS NULL OR registrations_open_at<=clock_timestamp())
   AND coalesce(registrations_close_at,end_at)>clock_timestamp()
   AND EXISTS(SELECT 1 FROM event_waitlist WHERE event_id=events.id AND NOT expired
@@ -206,7 +206,7 @@ function queueEventOperations(): void {
  $reminders=rows("SELECT e.*,p.id AS person_id,p.badge,p.email FROM events e JOIN people p ON p.event_id=e.id
   WHERE e.reminder_days IS NOT NULL AND e.published AND NOT e.archived AND e.start_at>clock_timestamp()
   AND e.start_at-interval '1 day'*e.reminder_days<=clock_timestamp()
-  AND NOT e.test_only AND p.eligible AND p.registered AND p.checked_in IS NULL AND p.email<>''
+  AND NOT e.test_only AND NOT e.manually_completed AND p.eligible AND p.registered AND p.checked_in IS NULL AND p.email<>''
   AND NOT EXISTS(SELECT 1 FROM portal_accounts a WHERE a.identity_email=lower(btrim(p.email))
    AND NOT a.test_only AND a.email_unverified)
   AND NOT EXISTS(SELECT 1 FROM event_reminders r WHERE r.person_id=p.id AND r.badge=p.badge AND r.starts_at=e.start_at)
@@ -277,7 +277,7 @@ function adminEventReport(int $id): void {
   FROM (SELECT bool_or(p.registered AND p.eligible) AS confirmed,
    bool_or(p.checked_in IS NOT NULL) AS attended,bool_or(p.cancelled_at IS NOT NULL) AS cancelled
    FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id WHERE p.event_id=? GROUP BY $identity) stats",[$id]);
- $ended=strtotime($event['end_at'])<=time();
+ $ended=eventCompleted($event);
  if(!$ended)unset($counts['assenti']);
  if(waitlistOpen($event)){
   $counts+=one('SELECT count(*) FILTER(WHERE NOT expired AND offer_until IS NULL) AS in_attesa,
@@ -313,7 +313,7 @@ function adminEventReport(int $id): void {
 }
 
 function feedbackOpen(array $event): bool {
- return flag($event['feedback_enabled'])&&flag($event['attended'])&&strtotime($event['end_at'])<=time();
+ return !flag($event['archived']??false)&&flag($event['feedback_enabled'])&&flag($event['attended'])&&eventCompleted($event);
 }
 
 function participantFeedback(array $event,array $account,bool $isPost): void {
@@ -326,7 +326,7 @@ function participantFeedback(array $event,array $account,bool $isPost): void {
   $comment=field('comment',8000);
   if(mb_strlen($comment)>2000)throw new DomainException('Il commento può contenere al massimo 2000 caratteri.');
   atomic(function()use($keys,$rating,$comment,$account){
-   $current=one('SELECT feedback_enabled,end_at FROM events WHERE id=? FOR UPDATE',[$keys[0]]);
+   $current=one('SELECT feedback_enabled,end_at,archived,manually_completed FROM events WHERE id=? FOR UPDATE',[$keys[0]]);
    $booking=participantBookingRows((int)$keys[0],$account,false,true)[0]??null;
    if(!$current||!feedbackOpen($current+['attended'=>$booking!==null]))throw new DomainException('Feedback non disponibile.');
    query('INSERT INTO event_feedback(event_id,account_id,rating,comment) VALUES(?,?,?,?)

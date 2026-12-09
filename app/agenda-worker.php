@@ -14,7 +14,7 @@ try{
  if(!flag(one('SELECT pg_try_advisory_lock(68170436) AS acquired')['acquired']))exit;
  requirePortalSchema();
  $updated=$failed=0;
- $due=rows("SELECT id,sessionize_id FROM events WHERE sessionize_id<>'' AND NOT archived AND NOT test_only AND end_at>=now()
+ $due=rows("SELECT id,sessionize_id FROM events WHERE sessionize_id<>'' AND NOT archived AND NOT test_only AND NOT manually_completed AND end_at>now()
   AND (agenda_attempted IS NULL OR agenda_attempted<=now()-interval '15 minutes')
   ORDER BY agenda_attempted NULLS FIRST,id LIMIT 10");
  foreach($due as $event){

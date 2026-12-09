@@ -10,7 +10,7 @@ function adminScopedEvent(int $id): array {
 
 function eventRegistrationStatus(array $event): string {
  $now=time();
- if($now>=strtotime($event['registrations_close_at']??$event['end_at']))return 'closed';
+ if(eventCompleted($event)||$now>=strtotime($event['registrations_close_at']??$event['end_at']))return 'closed';
  if(!empty($event['registrations_open_at'])&&$now<strtotime($event['registrations_open_at']))return 'scheduled';
  return 'open';
 }
@@ -31,7 +31,7 @@ function eventPublicationChecklist(array $event): string {
    $event['address']!==''=>'Indirizzo configurato',
    default=>'Verifica l’indirizzo della sede',
   },
-  'Date'=>strtotime($event['end_at'])<=time()?'Evento concluso':formatEventTime($event['start_at']).' – '.formatEventTime($event['end_at']),
+  'Date'=>eventCompleted($event)?'Evento concluso':formatEventTime($event['start_at']).' – '.formatEventTime($event['end_at']),
   'Iscrizioni'=>eventRegistrationMessage($event)?:'Iscrizioni aperte con la pubblicazione',
   'Agenda'=>$event['agenda']?'Sincronizzata':($event['sessionize_id']?'Da sincronizzare':'Sessionize da configurare'),
   'Desk'=>flag($event['desk_open'])?'Abilitato':'Disabilitato',
@@ -54,7 +54,7 @@ function resendEventTicket(array $event,int $personId,?string $identity=null): v
  $eventId=(int)$event['id'];
  $queued=atomic(function()use($eventId,$personId,$identity){
   $event=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$eventId]);
-  if(!$event||flag($event['test_only']))
+  if(!$event||flag($event['archived'])||flag($event['test_only']))
    throw new DomainException('Iscrizione non disponibile.');
   [$filter,$args]=$identity===null?['true',[]]:participantBookingOwner($identity);
   $person=one('SELECT p.id,p.badge,coalesce(a.identity_email,lower(btrim(p.email))) AS email,coalesce(a.email_unverified,false) AS email_unverified
@@ -87,7 +87,7 @@ function queueReminderTest(array $event,array $settings): int {
   throw new DomainException('Salva prima un’Email pubblica di contatto valida nella Panoramica.');
  if(mailMode($settings)!=='graph')throw new DomainException('Attiva prima Exchange Online.');
  [$body,$links,$formatted]=eventReminderMessage($event,true);
- return enqueuePortalMail('graph','probe',$recipient,'[TEST] Promemoria | '.$event['title'],$body,time()+600,[],[],$links,$formatted);
+ return enqueuePortalMail('graph','probe',$recipient,'[TEST] Promemoria | '.$event['title'],$body,time()+600,[],[],$links,$formatted,eventId:(int)$event['id']);
 }
 
 function adminReminderTest(int $eventId): never {

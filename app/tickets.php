@@ -49,7 +49,7 @@ function ticketStillValid(array $ticket): bool {
  if(isset($ticket['reminder_start'])){
   return one('SELECT 1 FROM people p JOIN events e ON e.id=p.event_id
    WHERE p.event_id=? AND p.badge=? AND p.eligible AND p.registered AND p.checked_in IS NULL
-   AND e.published AND NOT e.archived AND e.reminder_days IS NOT NULL AND e.start_at=?',
+   AND e.published AND NOT e.archived AND NOT e.manually_completed AND e.reminder_days IS NOT NULL AND e.start_at=?',
    [...$args,$ticket['reminder_start']])!==null;
  }
  return one('SELECT 1 FROM people WHERE event_id=? AND badge=? AND eligible AND registered',$args)!==null;

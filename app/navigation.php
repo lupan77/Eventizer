@@ -39,12 +39,13 @@ function portalAreaNavigation(?array $staff): string {
    ['admin','Gestione eventi'],['admin-users','Utenti e ruoli'],['admin-appearance','Aspetto del portale'],
    ['admin-campaigns','Comunicazioni'],['admin-reports','Report'],
   ]:[],
-  'desk'=>in_array($route,['desk-login','desk-account'],true)?[]:($event?[
+  'desk'=>!empty($GLOBALS['desk_archive_view'])?[['desk-index','Postazioni'],['desk','Consulta archivio',$event]]:
+   (in_array($route,['desk-login','desk-account'],true)?[]:($event?[
    ['desk-fast','Scansiona QR',$event],
    ['desk','Cerca partecipante',$event+['vista'=>'registrazione']],
    ['desk-arrival','Nuovo arrivo',$event],
    ['desk-queue','Coda badge',$event],
-  ]:(standard()?[['desk-index','Postazioni']]:[])),
+  ]:(standard()?[['desk-index','Postazioni']]:[]))),
   'sponsor'=>standard()?array_values(array_filter([
    ['sponsor-index','Eventi sponsor'],
    $event?['sponsor-event','Stand dell’evento',$event]:null,
@@ -80,7 +81,7 @@ function adminEventNavigation(?array $staff): string {
   'admin-agenda'=>'agenda',
   'admin-desk-stations'=>'panoramica',
   'admin-sponsors','admin-sponsor-edit','admin-sponsor-log'=>'sponsor',
-  'admin-event-preview','admin-archive','admin-delete'=>'pubblicazione',
+  'admin-event-preview','admin-archive','admin-complete','admin-delete'=>'pubblicazione',
   default=>null,
  };
  if($active===null)return '';

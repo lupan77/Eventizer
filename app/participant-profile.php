@@ -133,7 +133,7 @@ function participantEventList(array $events): string {
  foreach($events as $event){
   routeEvent($event);
   $params=['e'=>$event['id']];
-  $past=strtotime($event['end_at'])<time();
+  $past=eventCompleted($event);
   $historical=flag($event['test_only']);
   $key=$historical?'Storico di prova':($past?'Conclusi':'In programma');
   $qrClass=$primary&&!$historical&&!$past&&!flag($event['archived'])?'button':'button secondary';
@@ -146,7 +146,7 @@ function participantEventList(array $events): string {
    '<div class="event-art art-'.(crc32($event['slug'])%4).'" aria-hidden=true></div>';
   $sections[$key].='<li><article class="surface participant-event-row">'.
    '<a class=participant-event-cover href="'.h($link).'" tabindex="-1" aria-hidden=true>'.$cover.'</a>'.
-   '<div><p class=participant-event-date>'.h(formatEventTime($event['start_at'])).'</p>'.
+   '<div><p class=participant-event-date>'.h($past?'Evento concluso':formatEventTime($event['start_at'])).'</p>'.
    '<h3>'.a('participant-event',$event['title'],$params).'</h3><p class=muted>'.h(eventLocation($event)).'</p></div>'.
    '<span class=pill>'.($historical?'Iscrizione storica':(flag($event['attended'])?'Presenza registrata':'Iscrizione confermata')).'</span>'.
    ($historical?a('participant-event','Vedi storico',$params,'button secondary'):a('participant-ticket-view','Mostra QR',$params,$qrClass)).'</article></li>';

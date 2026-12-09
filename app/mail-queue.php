@@ -58,7 +58,24 @@ function queuePortalMail(array $settings,string $kind,string $recipient,string $
  return enqueuePortalMail($mode,$kind,$recipient,$subject,$body,$expires);
 }
 
-function enqueuePortalMail(string $mode,string $kind,string $recipient,string $subject,string $body,?int $expires,array $ticket=[],array $offer=[],array $links=[],string $formatted='',array $cancellation=[],array $eventContact=[],bool $campaignImages=false): int {
+function mailPayloadEvent(array $content): ?int {
+ $id=$content['ticket']['event_id']??$content['offer']['event_id']??
+  $content['cancellation']['event_id']??$content['event_contact']['event_id']??null;
+ return $id===null?null:(int)$id;
+}
+
+function backfillEventOutbox(): void {
+ require_once __DIR__.'/mail-transport.php';
+ query('UPDATE mail_outbox m SET event_id=p.event_id FROM ticket_resends t JOIN people p ON p.id=t.person_id
+  WHERE m.id=t.outbox_id AND m.event_id IS NULL');
+ foreach(query("SELECT id,payload FROM mail_outbox WHERE event_id IS NULL AND kind NOT IN ('code','probe') AND payload IS NOT NULL") as $row){
+  $message=json_decode(openMailData($row['payload'],'message'),true,8,JSON_THROW_ON_ERROR);
+  $eventId=mailPayloadEvent($message);
+  if($eventId!==null)query('UPDATE mail_outbox SET event_id=(SELECT id FROM events WHERE id=?) WHERE id=?',[$eventId,$row['id']]);
+ }
+}
+
+function enqueuePortalMail(string $mode,string $kind,string $recipient,string $subject,string $body,?int $expires,array $ticket=[],array $offer=[],array $links=[],string $formatted='',array $cancellation=[],array $eventContact=[],bool $campaignImages=false,?int $eventId=null): int {
  $content=['subject'=>$subject,'body'=>$body];
  if($ticket)$content['ticket']=$ticket;
  if($offer)$content['offer']=$offer;
@@ -69,8 +86,9 @@ function enqueuePortalMail(string $mode,string $kind,string $recipient,string $s
  if($campaignImages)$content['campaign_images']=true;
  $payload=sealMailData(json_encode($content,JSON_THROW_ON_ERROR),'message');
  $state=$mode==='test'?'simulated':'queued';
- $row=one('INSERT INTO mail_outbox(transport,kind,recipient,payload,state,expires_at)
-  VALUES(?,?,?,?,?,coalesce(to_timestamp(?),\'infinity\'::timestamptz)) RETURNING id',[$mode,$kind,$recipient,$payload,$state,$expires]);
+ $row=one('INSERT INTO mail_outbox(transport,kind,recipient,payload,state,expires_at,event_id)
+  VALUES(?,?,?,?,?,coalesce(to_timestamp(?),\'infinity\'::timestamptz),?) RETURNING id',
+  [$mode,$kind,$recipient,$payload,$state,$expires,$eventId??mailPayloadEvent($content)]);
  return (int)$row['id'];
 }
 
@@ -128,7 +146,10 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null): ?a
   $eventContact=$message['event_contact']??null;
   $legacyAdminCancellation=!$eventContact&&$row['kind']==='cancellation'&&$message['subject']===ADMIN_CANCELLATION_SUBJECT;
   $adminAlert=$row['kind']==='admin-alert'||$legacyAdminCancellation;
-  if($eventContact&&!one('SELECT 1 FROM events WHERE id=? AND NOT test_only AND contact_email=?',
+  if($row['event_id']!==null&&!one('SELECT 1 FROM events WHERE id=? AND NOT archived',[$row['event_id']])){
+   $state='expired';
+   $detail='Evento non disponibile.';
+  }elseif($eventContact&&!one('SELECT 1 FROM events WHERE id=? AND NOT test_only AND contact_email=?',
    [$eventContact['event_id'],$row['recipient']])){
    $state='expired';
    $detail='Il destinatario non è più il contatto pubblico dell’evento.';
@@ -165,7 +186,7 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null): ?a
      '<p>Codice biglietto: '.h($ticket['badge']).'</p>';
     $images['eventizer-ticket']=['data'=>ticketPng($ticket['badge']),'name'=>'biglietto-eventizer.png','type'=>'image/png'];
     if(walletProviders()){
-     $event=one('SELECT slug,end_at,archived,test_only FROM events WHERE id=?',[$ticket['event_id']]);
+     $event=one('SELECT slug,end_at,archived,test_only,manually_completed FROM events WHERE id=?',[$ticket['event_id']]);
      if($event&&walletEventOpen($event))$body.=eventMailLinks([
       'Salva il biglietto nel Wallet'=>eventMailUrl($event,'/i-miei-eventi/','/biglietto'),
      ]);

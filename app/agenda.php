@@ -28,7 +28,7 @@ function loadSessionizeAgenda(string $id): array {
 
 function syncSessionizeAgenda(int $id,string $source,bool $automatic): bool {
  $attempt=one('UPDATE events SET agenda_attempted=clock_timestamp() WHERE id=? AND sessionize_id=? AND NOT archived'.
-  ($automatic?" AND NOT test_only AND end_at>=now()
+  ($automatic?" AND NOT test_only AND NOT manually_completed AND end_at>now()
    AND (agenda_attempted IS NULL OR agenda_attempted<=now()-interval '15 minutes')":"").
   ' RETURNING agenda_attempted',[$id,$source]);
  if(!$attempt)return false;

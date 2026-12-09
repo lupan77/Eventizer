@@ -42,6 +42,7 @@ const AMV_ROUTES = [
  'admin-event'=>'/amministrazione/evento', 'admin-archive'=>'/amministrazione/evento/archivia', 'admin-cover'=>'/amministrazione/evento/copertina',
  'admin-registration-links'=>'/amministrazione/evento/link-iscrizione',
  'admin-delete'=>'/amministrazione/evento/elimina', 'admin-duplicate'=>'/amministrazione/evento/duplica',
+ 'admin-complete'=>'/amministrazione/evento/concludi',
  'admin-sponsors'=>'/amministrazione/evento/sponsor', 'admin-attendance'=>'/amministrazione/evento/presenze',
  'admin-registrations'=>'/amministrazione/evento/iscritti', 'admin-registrations-csv'=>'/amministrazione/evento/iscritti/csv',
  'admin-participants'=>'/amministrazione/evento/partecipanti',

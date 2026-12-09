@@ -51,6 +51,9 @@ function eventPersonKey(): string {
  return "coalesce('email:'||nullif(a.identity_email,''),'email:'||nullif(lower(btrim(p.email)),''),'persona:'||p.id)";
 }
 function flag(mixed $v): bool {return $v===true || $v===1 || $v==='1' || $v==='t';}
+function eventCompleted(array $event): bool {
+ return flag($event['manually_completed']??false)||strtotime($event['end_at'])<=time();
+}
 function atomic(callable $fn): mixed {
  global $db;$db->beginTransaction();
  try{$result=$fn();$db->commit();return $result;}catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
@@ -79,10 +82,11 @@ function admin(): array {
  if(!standard()||!flag($u['admin']))error(403,'Questa pagina è riservata agli amministratori.');
  return $u;
 }
-function desk(int $e): array {
+function desk(int $e,bool $readArchive=false): array {
  $u=me(); if(!$u) amvRedirect('desk-login',['e'=>$e]);
  $event=event($e);
- if(!flag($event['desk_open'])||flag($event['archived']))error(403,'Il desk di questo evento è disabilitato.');
+ if(flag($event['archived'])?(!$readArchive||!standard()):!flag($event['desk_open']))
+  error(403,'Il desk di questo evento è disabilitato.');
  if(flag($u['test_only'])&&!flag($event['test_only']))error(403,'Questo desk richiede un account operativo.');
  if(canManageEvent($u,$e))return $event;
  $permit=one('SELECT version FROM desks WHERE user_id=? AND event_id=?',[$u['id'],$e]);
@@ -97,9 +101,10 @@ function sponsor(int $id): array {
   amvRedirect($e?'sponsor-event':'sponsor-index',$e?['e'=>$e]:[]);
  }
  if(!standard())error(403,'Entra con il tuo account per usare l’area sponsor.');
- $s=one('SELECT s.id,s.event_id,s.name,s.full_export,s.registrants_export,s.export_until,s.logo IS NOT NULL AS has_logo,e.title,e.end_at FROM sponsors s JOIN events e ON e.id=s.event_id
+ $s=one('SELECT s.id,s.event_id,s.name,s.full_export,s.registrants_export,s.export_until,s.logo IS NOT NULL AS has_logo,
+  e.title,e.end_at,e.manually_completed,e.archived FROM sponsors s JOIN events e ON e.id=s.event_id
   JOIN sponsor_users m ON m.sponsor_id=s.id AND m.user_id=?
-  WHERE s.id=? AND s.active AND e.sponsors_open AND NOT e.archived AND NOT e.test_only',[$u['id'],$id]);
+  WHERE s.id=? AND s.active AND (e.sponsors_open OR e.archived) AND NOT e.test_only',[$u['id'],$id]);
  return $s??error(403,'Accesso a questo stand non abilitato.');
 }
 function audit(string $action,?int $e=null,?int $s=null): void {
@@ -169,7 +174,7 @@ function page(string $title,string $body,array $meta=[]): void {
  $search=$portal?publicSearchBar($route==='catalog'?publicSearchTerm():''):'';
  $subnav=$portal?portalAreaNavigation($staff):'';
  $notice=$_SESSION['notice']??null;unset($_SESSION['notice']);
- $js=h(asset('portal-v2.js').'?v=21');
+ $js=h(asset('portal-v2.js').'?v=22');
  $mainClass=in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-password-reset','participant-password-code','participant-unsubscribe','participant-enrol',
   'participant-operating-password','participant-operating-password-code',
   'participant-cancel','participant-email-preference','participant-sponsor-preferences','participant-sharing','participant-real-access'],true)?

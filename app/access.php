@@ -11,8 +11,8 @@ function rateAttempt(string $scope,string $value,int $limit): bool {
 }
 
 function desksFor(int $uid): array {
- return rows('SELECT e.id,e.slug,e.title,e.venue FROM events e JOIN users u ON u.id=?
-  WHERE e.desk_open AND NOT e.archived AND NOT e.test_only AND NOT u.test_only
+ return rows('SELECT e.id,e.slug,e.title,e.venue,e.archived FROM events e JOIN users u ON u.id=?
+  WHERE (e.desk_open OR e.archived) AND NOT e.test_only AND NOT u.test_only
   AND (EXISTS(SELECT 1 FROM desks d WHERE d.event_id=e.id AND d.user_id=u.id)
    OR EXISTS(SELECT 1 FROM event_organizers o WHERE o.event_id=e.id AND o.user_id=u.id)) ORDER BY e.start_at',[$uid]);
 }
@@ -33,9 +33,9 @@ function canManageEvent(array $user,int $eventId): bool {
 
 function assignedStands(int $uid,int $eventId=0): array {
  $where=$eventId?' AND e.id=?':'';
- return rows('SELECT s.id,s.name,s.event_id,s.logo IS NOT NULL AS has_logo,e.slug,e.title FROM sponsors s JOIN events e ON e.id=s.event_id
+ return rows('SELECT s.id,s.name,s.event_id,s.logo IS NOT NULL AS has_logo,e.slug,e.title,e.archived FROM sponsors s JOIN events e ON e.id=s.event_id
   JOIN sponsor_users m ON m.sponsor_id=s.id AND m.user_id=? JOIN users u ON u.id=m.user_id
-  WHERE s.active AND e.sponsors_open AND NOT e.archived AND NOT e.test_only
+  WHERE s.active AND (e.sponsors_open OR e.archived) AND NOT e.test_only
    AND NOT u.test_only'.$where.' ORDER BY e.start_at,s.name',$eventId?[$uid,$eventId]:[$uid]);
 }
 
@@ -94,7 +94,8 @@ function staffAreas(): void {
   $html.='<article class=surface><h2>Organizer</h2>'.a('admin-assigned-events','Eventi assegnati',[],'button').'</article>';
  foreach(desksFor((int)$u['id']) as $event){
   routeEvent($event);
-  $html.='<article class=surface><h2>'.h($event['title']).'</h2>'.a('desk','Apri desk',['e'=>$event['id']],'button').'</article>';
+  $html.='<article class=surface><h2>'.h($event['title']).'</h2>'.
+   a('desk',flag($event['archived'])?'Consulta desk archiviato':'Apri desk',['e'=>$event['id']],'button').'</article>';
  }
  foreach(assignedStands((int)$u['id']) as $stand){
   routeEvent(['id'=>$stand['event_id'],'slug'=>$stand['slug']]);
@@ -130,15 +131,18 @@ function sponsorArea(string $route,bool $isPost): void {
   $html=heading('Area sponsor').'<div class=cards>';
   foreach($events as $stand){
    routeEvent(['id'=>$stand['event_id'],'slug'=>$stand['slug']]);
-   $html.='<section class=surface><h2>'.h($stand['title']).'</h2>'.a('sponsor-event','Apri evento',['e'=>$stand['event_id']],'button').'</section>';
+   $html.='<section class=surface><h2>'.h($stand['title']).'</h2>'.
+    a('sponsor-event',flag($stand['archived'])?'Consulta archivio':'Apri evento',['e'=>$stand['event_id']],'button').'</section>';
   }
   if(!$events)$html.='<p>Nessun evento assegnato.</p>';
   page('Area sponsor',$html.'</div>');return;
  }
  $event=event($eventId);
- if(!flag($event['sponsors_open'])||flag($event['archived']))error(404,'Area sponsor non disponibile.');
+ $archived=flag($event['archived']);
+ if($archived?($isPost||!$user||!standard()):!flag($event['sponsors_open']))error(404,'Area sponsor non disponibile.');
  if($isPost||!$user||!standard()){staffLogin('sponsor-event',$isPost,$eventId);return;}
  $stands=assignedStands((int)$user['id'],$eventId);
+ if($archived&&!$stands)error(404,'Area sponsor non disponibile.');
  if(count($stands)===1){
   $id=(int)$stands[0]['id'];
   $_GET['s']=(string)$id;
