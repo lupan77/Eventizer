@@ -2,7 +2,7 @@
 
 Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni e accogliere i partecipanti. Comprende un catalogo pubblico, un'area personale, un pannello di amministrazione, un desk per check-in e badge e un'area riservata agli sponsor. È sviluppato in PHP e JavaScript e usa PostgreSQL.
 
-**Indice:** [Funzionalità](#funzionalità) · [Guida operativa](#guida-operativa) · [Installazione](#installazione) · [Aggiornamenti e backup](#aggiornamenti-e-backup) · [Risoluzione dei problemi](#risoluzione-dei-problemi) · [Guida tecnica di approfondimento](Installazione_Eventizer.md)
+**Indice:** [Funzionalità](#funzionalità) · [Guida operativa](#guida-operativa) · [Installazione](#installazione) · [Aggiornamenti e backup](#aggiornamenti-e-backup) · [Aprire un file `.zip.age`](#aprire-un-file-zipage) · [Risoluzione dei problemi](#risoluzione-dei-problemi) · [Guida tecnica di approfondimento](Installazione_Eventizer.md)
 
 ## Funzionalità
 
@@ -231,7 +231,7 @@ Per un'installazione in sottocartella, su Nginx aggiungi il prefisso al `locatio
 
 Prima di aprire il portale al pubblico, accedi da `/amministrazione`, verifica che **Comunicazioni → Storico** si apra e mostri l'elenco vuoto, quindi avvia i worker come indicato sotto. Se vuoi verificare lo schema via CLI, `php app/migrate.php` deve rispondere `Schema già aggiornato`.
 
-Una nuova installazione non contiene eventi, iscrizioni o dati dimostrativi. Per trasferire un'istanza esistente o creare una copia di collaudo, usa **Ripristino da backup** al primo passo del wizard e segui la [procedura di recupero](Installazione_Eventizer.md#ripristina-un-backup-completo).
+Una nuova installazione non contiene eventi, iscrizioni o dati dimostrativi. Per trasferire un'istanza esistente o creare una copia di collaudo, usa **Ripristino da backup** al primo passo del wizard e segui la [procedura di recupero](#ripristinare-un-backup-dal-wizard).
 
 ### 3. Configura l'email e fai la prima prova
 
@@ -274,7 +274,9 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
 
 ## Aggiornamenti e backup
 
-1. In **Amministrazione → Backup**, l'amministratore della piattaforma può accodare un **Backup completo**, seguirne lo stato e scaricare il file `.zip.age` quando è pronto. Contiene lo schema applicativo PostgreSQL (`amv_web`), gli asset locali e le impostazioni del portale, incluso il segreto applicativo. Richiede `pg_dump`, `age`, PHP `zip` e `proc_open`, una chiave pubblica age e il [worker CLI](Installazione_Eventizer.md#configura-il-backup-completo). Conserva l'archivio cifrato fuori dal server e la chiave privata separatamente. Se stai aggiornando da una versione senza questa funzione, salva prima un `pg_dump` in formato custom e l'intera directory `storage/`.
+### Aggiornare un'installazione esistente
+
+1. Prima di sostituire i file, salva un backup. Se stai aggiornando da una versione senza **Backup completo**, salva un `pg_dump` in formato custom e copia l'intera directory `storage/` in una destinazione riservata.
 2. Durante la finestra di manutenzione, sospendi i worker e distribuisci `index.php`, `app/` e `assets/` dalla stessa revisione, conservando `storage/` e le regole del server web. È importante aggiornare PHP e CSS insieme: il portale cambia la versione nell'URL dei fogli di stile per sostituire la copia in cache.
 3. Dalla directory del portale, esegui `php app/migrate.php` con lo stesso utente di PHP-FPM e PHP CLI con `pdo_pgsql`. Il ruolo PostgreSQL configurato deve poter modificare le tabelle. Il comando è ripetibile: riapri il servizio solo dopo un esito positivo (codice di uscita `0`). Le visite e i worker non migrano il database. Verifica `/amministrazione`, una pagina evento, un accesso, il desk e il worker, quindi riattiva i cron.
 
@@ -286,11 +288,100 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
      sudo -u www-data php app/migrate.php
    ```
 
-4. Prova il [ripristino dal wizard](Installazione_Eventizer.md#ripristina-un-backup-completo) su un'istanza separata e riservata, con gli invii bloccati. Non usare la produzione per la prima prova.
+4. Prova il [ripristino dal wizard](#ripristinare-un-backup-dal-wizard) su un'istanza separata e riservata, con gli invii bloccati. Non usare la produzione per la prima prova.
 
 La precedente modalità di prova del portale non è più disponibile. Gli eventi storici di prova restano consultabili in amministrazione ma non sono pubblicabili: duplicali come bozze se vuoi riusarli. I profili preesistenti di prova richiedono una verifica dell'indirizzo prima di essere riutilizzati; se esiste già un profilo ordinario con quella email, questo ha la precedenza. I vecchi ruoli operativi di prova non vengono promossi. Controlla gli amministratori e le assegnazioni già presenti prima dell'aggiornamento. Le configurazioni SMTP legacy non inviano più: seleziona Exchange Online per riprendere gli invii ordinari e verifica le comunicazioni già pianificate con SMTP.
 
 In **I miei eventi**, un account ordinario con email verificata può consultare in sola lettura anche le iscrizioni storiche di prova associate solo alla stessa email. Non vengono riattivati biglietti o funzioni operative. Dopo l'aggiornamento, ricrea i lotti di stampa eventualmente già preparati.
+
+### Configurare il backup completo
+
+L'archivio contiene lo schema PostgreSQL `amv_web`, gli asset locali e le impostazioni di Eventizer, incluso il segreto applicativo. Non contiene il codice, i ruoli PostgreSQL, le chiavi esterne o la configurazione del server web. Su un'installazione già attiva applica prima la migrazione descritta sopra; **Backup completo** richiede lo schema 7 o successivo, secondo la versione installata.
+
+1. **Sul server Eventizer**, installa `age`, il client PostgreSQL (`pg_dump` della stessa major del server o più recente) e PHP `zip`. Abilita `proc_open` sia in PHP-FPM sia nella CLI. Esempio per Ubuntu 24.04, PHP 8.3 e PostgreSQL 16 o precedente:
+
+   ```bash
+   sudo apt update
+   sudo apt install -y age postgresql-client-16 php8.3-zip cron
+   ```
+
+2. **Su una macchina fidata con `age` installato**, genera la chiave una sola volta. Se il file esiste già, esegui solo `age-keygen -y`:
+
+   ```bash
+   umask 077
+   age-keygen -o "$HOME/eventizer.agekey"
+   age-keygen -y "$HOME/eventizer.agekey"
+   ```
+
+   `$HOME/eventizer.agekey` è la **chiave privata**: conservala separata dagli archivi, con una copia protetta. `age-keygen -y` stampa la **chiave pubblica** `age1…`: è l'unico valore da copiare sul server che produce i backup. Per aprire un archivio serve la chiave privata corrispondente; una nuova chiave non apre i backup precedenti.
+
+3. **Sul server**, imposta la chiave pubblica e il `PATH` nel **pool PHP-FPM che serve Eventizer**. Se ci sono sia `eventizer` sia `www` e il sito usa `eventizer`, configura `[eventizer]`, non `[www]`. Su Ubuntu 24.04 con PHP 8.3 puoi usare `sudo vi /etc/php/8.3/fpm/pool.d/zz-eventizer-backup.conf` per aggiungere queste righe a un pool già esistente. Sostituisci `age1...` e, se diverso, il nome del pool. Se il pool ha già un `PATH` personalizzato, mantienilo e assicurati che includa le directory di `pg_dump` e `age`.
+
+   ```ini
+   [eventizer]
+   env[EVENTIZER_BACKUP_RECIPIENT] = "age1..."
+   env[PATH] = /usr/local/bin:/usr/bin:/bin
+   ```
+
+   ```bash
+   sudo /usr/sbin/php-fpm8.3 -t && sudo systemctl reload php8.3-fpm
+   ```
+
+4. Configura il worker ogni minuto. Il cron ha un ambiente separato da PHP-FPM e deve ricevere **la stessa chiave pubblica**. Con `sudo vi /etc/cron.d/eventizer-backup`, aggiungi queste righe, adattando chiave, utente del pool, binario PHP e percorso del portale:
+
+   ```cron
+   PATH=/usr/local/bin:/usr/bin:/bin
+   EVENTIZER_BACKUP_RECIPIENT=age1...
+   * * * * * www-data /usr/bin/php8.3 /var/www/eventizer/app/backup-worker.php
+   ```
+
+   ```bash
+   sudo chmod 0644 /etc/cron.d/eventizer-backup
+   sudo systemctl enable --now cron
+   ```
+
+   Su altre distribuzioni verifica i nomi dei pacchetti e dei servizi: per esempio su Red Hat il servizio cron è `crond`, il pool può essere in `/etc/php-fpm.d/` e l'utente può essere `apache`. Usa lo stesso utente che serve Eventizer e assicurati che possa scrivere in `storage/`, che deve rimanere inaccessibile via HTTP. Vedi anche la [guida tecnica](Installazione_Eventizer.md#configura-il-backup-completo).
+
+### Creare e scaricare un backup
+
+1. Accedi come amministratore della piattaforma e apri **Amministrazione → Backup → Crea backup completo**. È possibile avere un solo lavoro attivo per istanza.
+2. Il lavoro passa da **In coda** a **In preparazione** quando parte il worker. Se resta in coda, controlla il cron. Per vedere subito eventuali errori, esegui il worker a mano dopo aver accodato il lavoro (sostituisci la chiave pubblica, l'utente e i percorsi):
+
+   ```bash
+   sudo -u www-data env PATH=/usr/local/bin:/usr/bin:/bin EVENTIZER_BACKUP_RECIPIENT='age1...' \
+     /usr/bin/php8.3 /var/www/eventizer/app/backup-worker.php
+   ```
+
+3. Quando lo stato è **Pronto**, premi **Scarica backup**. Conserva il `.zip.age` fuori dal server e la chiave privata separatamente. I file in `storage/backups/` non scadono automaticamente. Per backup in cui database e asset devono corrispondere, evita scritture sul portale e sospendi gli altri worker durante la preparazione.
+
+Se la pagina segnala che `pg_dump` e `age` non sono nel `PATH` o che manca `EVENTIZER_BACKUP_RECIPIENT`, controlla i pacchetti e il **pool che serve il sito**. Le variabili esportate nel terminale o impostate solo nel cron non valgono per PHP-FPM.
+
+### Aprire un file `.zip.age`
+
+Decifra l'archivio solo su una macchina fidata dove hai sia il `.zip.age` sia il file privato `eventizer.agekey`. Questo blocco chiede il percorso del backup e crea lo ZIP in una nuova directory privata, senza modificare l'archivio originale:
+
+```bash
+(
+  set -e
+  umask 077
+  read -r -p 'Percorso del file .zip.age (senza virgolette): ' ARCHIVIO
+  CARTELLA=$(mktemp -d "$HOME/eventizer-aperto.XXXXXX")
+  age -d -i "$HOME/eventizer.agekey" \
+    -o "$CARTELLA/backup.zip" -- "$ARCHIVIO"
+  printf 'ZIP da aprire: %s/backup.zip\n' "$CARTELLA"
+)
+```
+
+Apri lo ZIP dal percorso stampato con il tuo gestore di archivi. Se la chiave si trova altrove, modifica il percorso passato a `-i`. Lo ZIP decifrato contiene dati personali e segreti **in chiaro**: non inviarlo e non lasciarlo in cartelle condivise. Eliminalo quando hai finito. Per un ripristino dal wizard **non serve decifrare** il file: usa il `.zip.age` originale.
+
+### Ripristinare un backup dal wizard
+
+1. Prepara una nuova installazione riservata, un database PostgreSQL vuoto e uno `storage/` senza dati di un altro portale. Installa `age`, un `pg_restore` compatibile con il dump e PHP `zip`; abilita `proc_open` e rendi i binari disponibili nel `PATH` del pool di destinazione.
+2. Sul server di destinazione, colloca la chiave privata corrispondente **fuori dalla directory pubblica**, leggibile solo dall'utente del pool. Configura la chiave d'installazione come indicato nella [procedura del wizard](#2-completa-il-wizard), aggiungi al pool `env[EVENTIZER_BACKUP_IDENTITY] = "/percorso/riservato/eventizer.agekey"` e ricarica PHP-FPM. Adegua `upload_max_filesize`, `post_max_size` (maggiore del limite del file), limiti e timeout del server web e lo spazio disponibile.
+3. In `/installazione`, inserisci il nome del portale e i dati **del PostgreSQL di destinazione**, inclusi TLS e CA. Seleziona **Ripristina da backup**, carica il `.zip.age` originale e premi **Continua**. Usa solo archivi provenienti da un'istanza fidata.
+4. Accedi con l'account amministratore del backup. Verifica eventi, asset, QR, URL pubblico e integrazioni prima di riaprire il portale. L'invio email resta disattivato: su un ambiente di test, lascialo spento. Terminato il ripristino, rimuovi dal server la copia della chiave privata e le variabili usate dal wizard.
+
+Per il recupero da un tentativo interrotto, la riattivazione delle integrazioni e i backup manuali di vecchie versioni, consulta la [procedura tecnica di ripristino](Installazione_Eventizer.md#ripristina-un-backup-completo).
 
 L'aggiornamento elimina dal database i vecchi campi fissi **Preferenza pranzo** e **Note e richieste particolari**. Le risposte alle domande personalizzate restano invariate.
 
