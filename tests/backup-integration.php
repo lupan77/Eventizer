@@ -40,6 +40,15 @@ function backupRequest(string $path,string $user,int $id,bool $post=false): arra
  return [(int)$status,$body];
 }
 
+function expectBackupFailure(callable $action,string $message): void {
+ try{$action();}
+ catch(DomainException $ex){
+  checkBackup(str_contains($ex->getMessage(),$message),'Unexpected failure: '.$ex->getMessage());
+  return;
+ }
+ throw new RuntimeException('Expected failure: '.$message);
+}
+
 checkBackup(!file_exists(STATE)&&!file_exists(BACKUP_STORAGE)&&!file_exists(STORAGE.'/site-logo.image')&&
  !file_exists(STORAGE.'/mail.php'),
  'Run in a disposable checkout with empty storage.');
@@ -64,13 +73,19 @@ $_SESSION=['uid'=>$admin['id'],'version'=>$admin['version']];
 $cfg['secret']=str_repeat('a',64);
 $cfg['complete']=true;
 $logo=STORAGE.'/site-logo.image';
+$banner=STORAGE.'/home-banner-1.image';
+$compact=$banner.'.compact';
 $mail=STORAGE.'/mail.php';
 $fake=STORAGE.'/fake-backup-tools';
 checkBackup(!file_exists($fake),'Unexpected test tool directory.');
 $path=getenv('PATH');
+$revision=getenv('EVENTIZER_REVISION',true);
 umask(0077);
 try{
+ putenv('EVENTIZER_REVISION=integration-test');
  file_put_contents($logo,'fixture image');
+ file_put_contents($banner,'fixture banner');
+ file_put_contents($compact,'compact banner');
  setupWrite(['mode'=>'graph','fixture'=>'mail settings'],$mail);
  $id=enqueueBackup();
  checkBackup($id!==null&&enqueueBackup()===null,'Two queue requests must create only one job.');
@@ -93,6 +108,8 @@ try{
  checkBackup(!file_exists(BACKUP_STORAGE.'/work-'.$id),'Successful backups must clean plaintext temporaries.');
  [$status,$body]=backupRequest('/amministrazione/backup','admin',$id);
  checkBackup(str_contains($body,'>Backup</a>')&&str_contains($body,'Scarica backup'),'Admin page must expose the ready download.');
+ checkBackup(str_contains($body,' MB')&&str_contains($body,'rimangono sul server dopo il download'),
+  'The admin page must show a human-readable size and retention notice.');
  [$status,$body]=backupRequest('/amministrazione/backup/stato','admin',$id);
  checkBackup(json_decode($body,true,flags:JSON_THROW_ON_ERROR)===$ready,'Status endpoint must return the published job.');
  [$status,$body]=backupRequest('/amministrazione/backup/scarica','admin',$id);
@@ -117,6 +134,18 @@ try{
    !file_exists(BACKUP_STORAGE.'/work-'.$failing)&&!file_exists(backupArchivePath($failing)),
    'Failed backups must be visible and leave neither temporaries nor downloads.');
  }
+ $timedOut=enqueueBackup();
+ file_put_contents($fake.'/pg_dump',"#!/bin/sh\ntrap '' TERM\nexec sleep 60\n");
+ chmod($fake.'/pg_dump',0700);
+ $started=hrtime(true);
+ try{expectBackupFailure(fn()=>runBackupWorker($cfg,1),'pg_dump ha superato il limite');}
+ finally{unlink($fake.'/pg_dump');}
+ checkBackup(hrtime(true)-$started<5_000_000_000&&
+  one('SELECT status FROM backup_jobs WHERE id=?',[$timedOut])['status']==='failed'&&
+  !file_exists(BACKUP_STORAGE.'/work-'.$timedOut),
+  'A tool ignoring TERM must still time out, fail its job and clean its work directory.');
+ checkBackup(flag(db($cfg)->query('SELECT pg_try_advisory_xact_lock(68170438)')->fetchColumn()),
+  'The timed-out worker must release its lock for another connection.');
  $interrupted=enqueueBackup();
  query("UPDATE backup_jobs SET status='running' WHERE id=?",[$interrupted]);
  backupMkdir(BACKUP_STORAGE.'/work-'.$interrupted);
@@ -125,16 +154,51 @@ try{
   one('SELECT status FROM backup_jobs WHERE id=?',[$interrupted])['status']==='failed',
   'A new worker must reconcile an interrupted job and clean its files.');
 
+ query('UPDATE users SET active=false WHERE admin');
+ $noAdmin=enqueueBackup();
+ checkBackup(runBackupWorker($cfg),'The fixture without an active administrator must be available for restore testing.');
+ query('UPDATE users SET active=true WHERE admin');
+ $packed=$fake.'/inspect.zip';
+ $badArchive=$fake.'/corrupted.zip.age';
+ backupProcess('age',['--decrypt','--identity',(string)getenv('EVENTIZER_BACKUP_IDENTITY',true),
+  '--output',$packed,backupArchivePath($id)]);
+ $zip=new ZipArchive();
+ checkBackup($zip->open($packed)===true,'The decrypted archive must be readable.');
+ $manifest=json_decode($zip->getFromName('manifest.json'),true,flags:JSON_THROW_ON_ERROR);
+ checkBackup($manifest['revision']==='integration-test'&&count($manifest['sha256'])===$zip->numFiles-1&&
+  $zip->getFromName('storage/home-banner-1.image.compact')==='compact banner','Manifest or compact banner missing.');
+ foreach($manifest['sha256'] as $entry=>$hash)
+  checkBackup(hash('sha256',$zip->getFromName($entry))===$hash,'Unexpected checksum for '.$entry);
+ checkBackup($zip->addFromString('storage/home-banner-1.image.compact','modified')&&$zip->close(),
+  'Unable to tamper with a test payload.');
+ backupProcess('age',['--encrypt','--recipient',(string)getenv('EVENTIZER_BACKUP_RECIPIENT',true),
+  '--output',$badArchive,$packed]);
  unlink($logo);
+ unlink($banner);
+ unlink($compact);
  unlink($mail);
  $db=$destination;
  $restoreCfg['site']='Restored fixture';
  $restoreCfg['secret']=str_repeat('b',64);
+ expectBackupFailure(fn()=>restoreFullBackup($badArchive,$restoreCfg),'Checksum SHA-256 non valido');
+ expectBackupFailure(fn()=>restoreFullBackup(backupArchivePath($noAdmin),$restoreCfg),'amministratore attivo');
+ checkBackup(restoreBackupSchema()===null&&!file_exists($logo)&&!file_exists(STATE),
+  'An invalid archive must leave no imported schema, published assets or configuration.');
+ mkdir(STATE,0700);
+ try{
+  expectBackupFailure(fn()=>@restoreFullBackup(backupArchivePath($id),$restoreCfg),'Database importato, installazione incompleta');
+  checkBackup(restoreBackupSchema()!==null&&is_file(RESTORE_INTENT)&&is_file($compact),
+   'The imported schema and published files must be recoverable after a configuration write failure.');
+ }finally{rmdir(STATE);}
+ expectBackupFailure(fn()=>restoreFullBackup(backupArchivePath($noAdmin),$restoreCfg),'Carica lo stesso archivio');
+ file_put_contents($fake.'/pg_restore',"#!/bin/sh\nexit 42\n");
+ chmod($fake.'/pg_restore',0700);
  restoreFullBackup(backupArchivePath($id),$restoreCfg);
  $restored=require STATE;
  $restoredMail=require $mail;
  checkBackup($restored['complete']&&$restored['name']===$restoreCfg['name']&&$restored['site']==='Restored fixture'&&
-  $restored['secret']===$cfg['secret']&&file_get_contents($logo)==='fixture image',
+  $restored['secret']===$cfg['secret']&&file_get_contents($logo)==='fixture image'&&
+  file_get_contents($compact)==='compact banner'&&!is_file(RESTORE_INTENT),
   'Restore must keep the original secret and assets but use the destination configuration.');
  checkBackup($restoredMail===['mode'=>'off','fixture'=>'mail settings'],'Restore must retain mail settings with delivery disabled.');
  checkBackup(one('SELECT email FROM users WHERE id=?',[$admin['id']])['email']==='admin@example.test'&&
@@ -144,5 +208,5 @@ try{
  echo "Backup integration OK\n";
 }finally{
  putenv('PATH='.$path);
- foreach([$logo,$mail,$fake,STATE,BACKUP_STORAGE] as $file)backupRemove($file);
+ foreach([$logo,$banner,$compact,$mail,$fake,STATE,RESTORE_INTENT,BACKUP_STORAGE] as $file)backupRemove($file);
 }

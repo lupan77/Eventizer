@@ -376,12 +376,12 @@ Apri lo ZIP dal percorso stampato con il tuo gestore di archivi. Se la chiave si
 
 ### Ripristinare un backup dal wizard
 
-1. Prepara una nuova installazione riservata, un database PostgreSQL vuoto e uno `storage/` senza dati di un altro portale. Installa `age`, un `pg_restore` compatibile con il dump e PHP `zip`; abilita `proc_open` e rendi i binari disponibili nel `PATH` del pool di destinazione.
+1. Prepara una nuova installazione riservata, un database PostgreSQL vuoto e uno `storage/` senza dati di un altro portale. Installa `age`, `pg_restore` e `psql` compatibili con il dump e PHP `zip`; abilita `proc_open` e rendi i binari disponibili nel `PATH` del pool di destinazione.
 2. Sul server di destinazione, colloca la chiave privata corrispondente **fuori dalla directory pubblica**, leggibile solo dall'utente del pool. Configura la chiave d'installazione come indicato nella [procedura del wizard](#2-completa-il-wizard), aggiungi al pool `env[EVENTIZER_BACKUP_IDENTITY] = "/percorso/riservato/eventizer.agekey"` e ricarica PHP-FPM. Adegua `upload_max_filesize`, `post_max_size` (maggiore del limite del file), limiti e timeout del server web e lo spazio disponibile.
 3. In `/installazione`, inserisci il nome del portale e i dati **del PostgreSQL di destinazione**, inclusi TLS e CA. Seleziona **Ripristina da backup**, carica il `.zip.age` originale e premi **Continua**. Usa solo archivi provenienti da un'istanza fidata.
 4. Accedi con l'account amministratore del backup. Verifica eventi, asset, QR, URL pubblico e integrazioni prima di riaprire il portale. L'invio email resta disattivato: su un ambiente di test, lascialo spento. Terminato il ripristino, rimuovi dal server la copia della chiave privata e le variabili usate dal wizard.
 
-Per il recupero da un tentativo interrotto, la riattivazione delle integrazioni e i backup manuali di vecchie versioni, consulta la [procedura tecnica di ripristino](Installazione_Eventizer.md#ripristina-un-backup-completo).
+Se il database è stato importato ma l'installazione è incompleta, ripeti con lo stesso database e lo stesso archivio: il wizard riprende senza reimportarlo. Per i timeout, il recupero da un'interruzione, la riattivazione delle integrazioni e i backup manuali di vecchie versioni, consulta la [procedura tecnica di ripristino](Installazione_Eventizer.md#ripristina-un-backup-completo).
 
 L'aggiornamento elimina dal database i vecchi campi fissi **Preferenza pranzo** e **Note e richieste particolari**. Le risposte alle domande personalizzate restano invariate.
 
