@@ -3,7 +3,7 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 foreach(['base','routes','navigation','appearance','public','pwa','seo','migrations','event-services','event-registration',
- 'admin-roster','admin-reports','manage','access','participants'] as $file)
+ 'admin-roster','admin-reports','event-operations','manage','access','participants'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
 function checkCancelledRoster(bool $condition,string $message): void {
@@ -19,7 +19,8 @@ if(isset($argv[1])){
  $portalSchemaReady=true;
  $staff=one('SELECT id,version FROM users WHERE email=?',[$argv[3]??'admin@example.test']);
  $_SESSION=['uid'=>$staff['id'],'version'=>$staff['version']];
- $_GET=['e'=>$argv[2]??''];
+ parse_str((string)parse_url($argv[1],PHP_URL_QUERY),$_GET);
+ $_GET['e']=$argv[2]??'';
  $_SERVER['REQUEST_URI']=$argv[1];
  [$route]=requestRoute();
  management($route,false);
@@ -118,6 +119,9 @@ checkCancelledRoster(count($final)===3&&$final['rebooked@example.test']['Stato']
  $final['cancelled@example.test']['Stato']==='Cancellato'&&$final['cancelled@example.test']['Data e ora annullamento']!==''&&
  $final['cancelled@example.test']['Domanda 1 - Menu']==='',
  'The event export must include only its registrants, statuses, dates and retained answers.');
+$full=reportCsv(runReport('/amministrazione/evento/report?csv=3',$event));
+checkCancelledRoster(count($full)===4&&$full['desk@example.test']['Origine']==='Desk'&&$full['desk@example.test']['Stato']==='Presente',
+ 'The full event report must also include historical arrivals without a registration.');
 foreach(['/amministrazione/report/portale',$path] as $export)
  checkCancelledRoster(str_contains(runReport($export,$event,'organizer@example.test'),'riservata agli amministratori'),
   'An organizer must not be able to download the administrative exports.');
