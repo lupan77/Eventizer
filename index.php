@@ -64,6 +64,8 @@ header("Content-Security-Policy: default-src 'self'; base-uri 'none'; frame-ance
 $isPost=$_SERVER['REQUEST_METHOD']==='POST';
 try{
  if(!in_array($_SERVER['REQUEST_METHOD'],['GET','POST'],true))error(405,'Metodo non supportato.');
+ if($isPost&&$route==='setup'&&!$cfg&&!$_POST&&!$_FILES&&setupPostTooLarge())
+  error(413,'Il caricamento supera il limite PHP post_max_size. Correggi il limite sul server, poi torna all’installazione e seleziona di nuovo l’archivio.');
  $csrf=$_SESSION[csrfSessionKey()]??null;
  if($isPost && (!is_string($_POST['csrf']??null) || !is_string($csrf) || !hash_equals($csrf,$_POST['csrf']))){
   http_response_code(400);
