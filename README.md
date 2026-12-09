@@ -287,6 +287,35 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
 
 1. Prima di sostituire i file, salva un backup. Se stai aggiornando da una versione senza **Backup completo**, salva un `pg_dump` in formato custom e copia l'intera directory `storage/` in una destinazione riservata.
 2. Durante la finestra di manutenzione, sospendi i worker e distribuisci `index.php`, `app/` e `assets/` dalla stessa revisione, conservando `storage/` e le regole del server web. È importante aggiornare PHP e CSS insieme: il portale cambia la versione nell'URL dei fogli di stile per sostituire la copia in cache.
+
+   **Deploy con `rsync` da un clone separato.** `rsync -a` conserva i permessi del clone: dopo `--chown=root:root`, un file PHP con modo `0600` non è più leggibile dal pool. Imposta i permessi a destinazione con `--chmod`. Questo esempio usa codice di proprietà `root:root` e pool `www-data`; adatta i percorsi e l'utente al tuo server. Le directory ricevono `0755`, i file ordinari `0644` e quelli già eseguibili `0755`.
+
+   ```bash
+   (
+     set -eu
+     cd "$HOME/Eventizer"
+     sudo rsync -a --chown=root:root --chmod=F644 \
+       index.php /var/www/eventizer/index.php
+     sudo rsync -a --delete --chown=root:root --chmod=D755,Fugo=rX,Fu+w \
+       app/ /var/www/eventizer/app/
+     sudo rsync -a --delete --chown=root:root --chmod=D755,Fugo=rX,Fu+w \
+       assets/ /var/www/eventizer/assets/
+
+     cd /var/www/eventizer
+     if ! sudo -u www-data test -r index.php; then
+       echo 'Deploy interrotto: PHP-FPM non può leggere index.php.' >&2
+       exit 1
+     fi
+     unreadable=$(sudo -u www-data find app -type f -name '*.php' ! -readable -print)
+     if [ -n "$unreadable" ]; then
+       printf 'Deploy interrotto: PHP-FPM non può leggere:\n%s\n' "$unreadable" >&2
+       exit 1
+     fi
+   )
+   ```
+
+   Esegui il blocco dopo `git pull --ff-only` e gli eventuali controlli sul clone. `--delete` rimuove i file assenti dal clone solo sotto `app/` e `assets/`: non usarlo se lì mantieni file locali da conservare. Il blocco non tocca `storage/` né le regole del server web nella directory principale. Se termina con un errore, mantieni la manutenzione attiva e non procedere alla migrazione o al reload.
+
 3. Dalla directory del portale, esegui `php app/migrate.php` con lo stesso utente di PHP-FPM e PHP CLI con `pdo_pgsql`. Il ruolo PostgreSQL configurato deve poter modificare le tabelle. Il comando è ripetibile: riapri il servizio solo dopo un esito positivo (codice di uscita `0`). Le visite e i worker non migrano il database. Verifica `/amministrazione`, una pagina evento, un accesso, il desk e il worker, quindi riattiva i cron.
 
    Esempio per Nginx con pool PHP-FPM eseguito da `www-data` (adatta percorso e utente al server):
