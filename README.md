@@ -195,6 +195,15 @@ cd Eventizer
 
 Nella directory servita dal sito copia **solo** `index.php`, `app/`, `assets/` e `storage/`, includendo i file nascosti dentro `app/` e `storage/`. Non esporre la copia Git, il file con la chiave d'installazione o altri file non necessari. Tra i file dell'applicazione, solo `storage/` deve essere scrivibile dall'utente che esegue PHP.
 
+**Permessi del codice.** A ogni deploy, verifica che l'utente del pool PHP-FPM possa leggere `index.php` e i file di `app/` e possa attraversare le directory superiori. Adatta il percorso e l'utente (`www-data` nell'esempio):
+
+```bash
+sudo -u www-data test -r /var/www/eventizer/index.php || echo 'index.php non leggibile'
+sudo -u www-data find /var/www/eventizer/app -type f -name '*.php' ! -readable -print
+```
+
+I comandi non devono stampare nulla. Un file di codice con proprietario `root:root` e modo `0600` non è leggibile dal pool `www-data`: se il log indica quel file, controlla il percorso con `sudo namei -l /var/www/eventizer/app/install.php` (sostituisci il nome con quello nel log). In un deploy con codice `root:root`, usa `sudo chmod 0644 /var/www/eventizer/app/install.php` per correggere **solo il file di codice interessato**. Per un deploy che usa un gruppo dedicato, mantieni il suo schema di proprietà e permessi. Non applicare `chmod` ricorsivi e non cambiare i permessi di `storage/` o delle chiavi per risolvere questo errore. Il cambio dei permessi non richiede un reload di PHP-FPM.
+
 **Apache.** Abilita `mod_rewrite` e consenti `AllowOverride FileInfo AuthConfig` nella directory del portale, in modo che Apache applichi anche i divieti di accesso dei file `app/.htaccess` e `storage/.htaccess`. Il repository non contiene un `.htaccess` nella root: crealo accanto a `index.php` o integra queste regole nel file già presente:
 
 ```apache
@@ -390,6 +399,8 @@ Il wizard elabora il ripristino in **un'unica richiesta PHP-FPM**. `age` (decifr
 
 2. **Modifica il pool effettivamente usato dal sito.** Confronta il socket o l'indirizzo nel `fastcgi_pass` di Nginx o nel gestore `proxy:…|fcgi://…` di Apache con `listen` nel pool. Usa preferibilmente un pool e un virtual host di collaudo dedicati. Nell'esempio il pool è `[eventizer]`, l'utente è `www-data` e il file è `/etc/php/8.3/fpm/pool.d/eventizer.conf`: apri il file effettivo con `sudo vi /etc/php/8.3/fpm/pool.d/eventizer.conf` e integra le direttive **nel blocco esistente**, senza duplicarlo. Mantieni eventuali directory già necessarie al sito. Se hai più versioni dei client, anteponi la directory dei binari scelti (su Ubuntu, per esempio `/usr/lib/postgresql/16/bin`).
 
+   Le righe nel blocco seguente vanno nel file di configurazione del pool: **non incollarle nel terminale**.
+
    ```ini
    env[PATH] = /usr/local/bin:/usr/bin:/bin
    env[EVENTIZER_BACKUP_IDENTITY] = "/percorso/riservato/eventizer.agekey"
@@ -459,6 +470,7 @@ La disattivazione di un account operativo o la modifica delle sue credenziali re
 | Sintomo | Cosa controllare |
 | --- | --- |
 | Il wizard non si apre | HTTPS riconosciuto da PHP, `EVENTIZER_INSTALLER_KEY` disponibile agli effettivi processi PHP, `storage/` scrivibile, riscrittura degli URL. Per Apache controlla `mod_rewrite`; per Nginx controlla `try_files` e FastCGI. |
+| Il sito restituisce `500` subito dopo un deploy | Cerca `Failed to open stream: Permission denied` nell'error log del virtual host. Un test di configurazione di PHP-FPM riuscito non verifica i permessi del codice: controlla il file indicato nel log con l'utente del pool, come in [Pubblica i file e configura il server web](#1-pubblica-i-file-e-configura-il-server-web). |
 | Il wizard non si collega a PostgreSQL | Host, porta, rete e firewall, `pg_hba.conf`, nome e password del ruolo, TLS e CA. Il wizard mostra la fase e il codice `SQLSTATE`; consulta i log di PHP-FPM. |
 | Il wizard segnala `psql`, `pg_restore` o `age` non disponibile | Controlla pacchetti, permessi e `env[PATH]` del pool collegato al socket effettivo, poi ricarica PHP-FPM. Non basta che il comando funzioni nella tua shell. |
 | Il caricamento restituisce `413` o il wizard non riceve l'archivio | Verifica il limite del corpo della richiesta a ogni livello (`client_max_body_size`, `LimitRequestBody`, proxy esterni) e i limiti PHP `upload_max_filesize` e `post_max_size`. |
