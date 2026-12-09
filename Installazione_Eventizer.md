@@ -8,6 +8,8 @@ Per installare da zero, pubblica i file della stessa revisione e completa [entra
 
 Esegui il [backup](README.md#aggiornamenti-e-backup) e sospendi i worker. Aggiorna `index.php`, `app/` e `assets/` dalla stessa revisione, conservando `storage/` e le regole del server web. Prima di riaprire il portale e riattivare i cron, esegui `php app/migrate.php` con lo stesso utente di PHP-FPM. Il ruolo PostgreSQL deve poter modificare le tabelle. Se il comando termina con codice diverso da `0`, mantieni la manutenzione attiva e controlla l’errore in standard error. Per provare la procedura, ripristina un dump della versione precedente in un database separato con gli invii disattivati.
 
+Se pubblichi da un clone separato, usa l'[esempio di deploy con `rsync`](README.md#aggiornare-uninstallazione-esistente) per impostare i permessi a destinazione e verificare che PHP-FPM legga il codice prima della migrazione.
+
 Sulla copia, verifica che `php app/migrate.php` segnali lo schema aggiornato alla prima esecuzione e già aggiornato alla seconda. Prima di riaprire al pubblico, controlla che il portale non restituisca più 503 e che `php app/mail-worker.php` e `php app/agenda-worker.php` terminino con codice `0`. Per il worker email, verifica inoltre che **Amministrazione → Comunicazioni → Servizio email** riporti un passaggio recente.
 
 Nel passaggio allo schema 6, i messaggi storici illeggibili vengono segnalati nel log e lasciati invariati, senza collegamento all’evento. Gli altri messaggi continuano a essere elaborati dalla migrazione.
