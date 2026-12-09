@@ -9,6 +9,11 @@ require __DIR__.'/../app/campaign-content.php';
 require __DIR__.'/../app/campaign-admin.php';
 require __DIR__.'/../app/events.php';
 require __DIR__.'/../app/event-registration.php';
+require __DIR__.'/../app/event-operations.php';
+require __DIR__.'/../app/event-services.php';
+require __DIR__.'/../app/mail-transport.php';
+require __DIR__.'/../app/mail-queue.php';
+require __DIR__.'/../app/covers.php';
 
 function checkEditor(bool $condition,string $message): void {
  if(!$condition)throw new RuntimeException($message);
@@ -104,6 +109,67 @@ foreach([$description,$reminder] as $editor){
 
 $area='admin';
 $_SESSION=['csrf'=>'existing-token','uid'=>7,'version'=>1];
+$event=['id'=>42,'title'=>'Evento di prova','start_at'=>'2030-03-02T12:00:00+01:00',
+ 'venue'=>'Sala <Est>','address'=>'Via Roma','contact_email'=>'info@example.org','reminder_body'=>'',
+ 'reminder_days'=>null,'archived'=>false,'test_only'=>false,'cover_present'=>false];
+$html=eventEditorForm(42,$event,true,'iscrizioni',['contact_email'=>'bozza@example.org'],null,null);
+$document=new DOMDocument();
+$document->loadHTML($html,LIBXML_NONET|LIBXML_NOERROR|LIBXML_NOWARNING);
+$xpath=new DOMXPath($document);
+checkEditor($xpath->evaluate('count(//section[@data-event-panel="iscrizioni"][h2="Promemoria e feedback"]//button[@form="event-reminder-test"])')===1.0&&
+ $xpath->evaluate('count(//form[@id="event-reminder-test" and @method="post" and not(ancestor::form)]/input[@name="csrf" and @value="existing-token"])')===1.0&&
+ $xpath->evaluate('string(//form[@id="event-reminder-test"]/@action)')===url('admin-reminder-test',['e'=>42]),
+ 'The reminder test must have its own CSRF-protected POST form in the registration workflow.');
+checkEditor(str_contains($html,'La prova usa il testo salvato e va solo a info@example.org.'),
+ 'The reminder test must show the saved contact, not a draft address.');
+checkEditor(!str_contains(eventEditorForm(42,['contact_email'=>'']+$event,true,'iscrizioni',null,null,null),'id=event-reminder-test')&&
+ !str_contains(eventEditorForm(0,[],true,'iscrizioni',['contact_email'=>'bozza@example.org'],null,null),'id=event-reminder-test'),
+ 'The test must not be available without a saved contact address.');
+
+[$body,$links,$formatted]=eventReminderMessage($event,true);
+checkEditor(str_contains($body,'Ti aspettiamo a Evento di prova.')&&str_contains($body,'02/03/2030 · 12:00')&&
+ str_contains($body,'Via Roma, Sala <Est>')&&str_contains($body,'Questa è una prova')&&$formatted===''&&
+ array_keys($links)===['Apri la mappa'],'The standard test must keep event details and the map but omit cancellation.');
+[,,$formatted]=eventReminderMessage(['reminder_body'=>'<p><strong>A presto</strong></p>']+$event,true);
+checkEditor(str_contains($formatted,'<strong>A presto</strong>')&&str_contains($formatted,'Sala &lt;Est&gt;')&&
+ str_contains($formatted,'Questa è una prova'),'The test must keep the saved custom HTML and safely render event details.');
+foreach([
+ [['contact_email'=>'indirizzo-non-valido'],'Salva prima'],
+ [['archived'=>true],'non è modificabile'],
+ [[], 'Exchange Online'],
+] as [$overrides,$message]){
+ try{
+  queueReminderTest($overrides+$event,['mode'=>'off']);
+  throw new RuntimeException('An unavailable reminder test was queued.');
+ }catch(DomainException $error){
+  checkEditor(str_contains($error->getMessage(),$message),'The test must explain why it cannot send.');
+ }
+}
+
+$cfg=['secret'=>bin2hex(random_bytes(32))];
+$db=new class extends PDO {
+ public array $queued=[];
+ public function __construct(){}
+ public function prepare(string $query,array $options=[]): PDOStatement|false {
+  checkEditor(str_starts_with($query,'INSERT INTO mail_outbox'),'A test must not query or modify bookings.');
+  return new class($this) extends PDOStatement {
+   public function __construct(private PDO $database){}
+   public function execute(?array $params=null): bool {$this->database->queued[]=$params;return true;}
+   public function fetch(int $mode=PDO::FETCH_DEFAULT,int $cursorOrientation=PDO::FETCH_ORI_NEXT,int $cursorOffset=0): mixed {
+    return ['id'=>1];
+   }
+  };
+ }
+};
+$_POST=['contact_email'=>'bozza@example.org'];
+queueReminderTest($event,['mode'=>'graph']);
+checkEditor(count($db->queued)===1,'The test must queue exactly one email.');
+[$transport,$kind,$recipient,$payload,$state]=$db->queued[0];
+$message=json_decode(openMailData($payload,'message'),true,8,JSON_THROW_ON_ERROR);
+checkEditor($transport==='graph'&&$kind==='probe'&&$state==='queued'&&$recipient==='info@example.org'&&
+ $message['subject']==='[TEST] Promemoria | Evento di prova'&&!isset($message['ticket']),
+ 'Only the saved contact must receive the labeled test, never with a participant ticket.');
+
 $_POST=$draft+['title'=>'Bozza <da recuperare>','editor_tab'=>'iscrizioni','reminder_body'=>$submitted,
  'published'=>'1','remove_cover'=>'1','registration_label_1'=>'Di cosa ti occupi?','registration_kind_1_sponsor'=>'1',
  'contact_email'=>'info@example.org'];
@@ -126,6 +192,7 @@ checkEditor(str_contains($html,'name="registration_kind_1_sponsor" value=1 check
  !str_contains($html,'name="registration_kind_1_participant" value=1 checked'),'Recovery must retain the chosen question categories.');
 checkEditor(str_contains($html,'type="email" name="contact_email" value="info@example.org"'),
  'Recovery must retain the submitted contact address.');
+checkEditor(!str_contains($html,'id=event-reminder-test'),'A recovered draft must not be able to send a test.');
 checkEditor(str_contains($html,'name="published" value=1 checked')&&str_contains($html,'name="remove_cover" value=1 checked'),
  'Recovery must retain checked settings and explicit image removal.');
 checkEditor(substr_count($html,'<strong>Modifica</strong>')===2&&!str_contains($html,'<script>alert(2)</script>')&&

@@ -177,6 +177,8 @@ function eventEditorForm(int $id,array $event,bool $globalAdmin,string $tab,?arr
    return $error===''?$control:'<div>'.$control.$error.'</div>';
   };
   $toggle=fn(string $label,string $name,bool $on=false)=>check($label,$name,$draft===null?$on:isset($draft[$name]));
+  $contact=$event['contact_email']??'';
+  $reminderTest=$id&&!$offline&&filter_var($contact,FILTER_VALIDATE_EMAIL);
   $body='<form class="event-editor" method=post enctype="multipart/form-data"'.($failure?' data-event-recovered':'').
    ' action="'.h(url('admin-event',$id?['e'=>$id]:[])).'">'.csrf();
   if($failure){
@@ -248,6 +250,8 @@ function eventEditorForm(int $id,array $event,bool $globalAdmin,string $tab,?arr
    '<p class=muted>Se non scrivi un messaggio, viene usato il testo standard. Data, sede, link utili e biglietto QR restano automatici.</p>'.
    emailEditor('reminder_body','Testo del promemoria automatico (facoltativo)',$value('reminder_body',$event['reminder_body']??''),
     preview:true,errorAttrs:eventEditorErrorAttrs($failure,'reminder_body'),error:eventEditorError($failure,'reminder_body')).
+   ($reminderTest?'<p class=muted>La prova usa il testo salvato e va solo a '.h($contact).'.</p>'.
+    '<button type=submit form=event-reminder-test class=secondary>Invia promemoria di prova</button>':'').
    $toggle('Chiedi un feedback ai presenti dopo l’evento','feedback_enabled',flag($event['feedback_enabled']??false)).
    '</section><section class=surface data-event-panel=desk><h2>Impostazioni Desk</h2>'.
    $toggle('Abilita Desk','desk_open',flag($event['desk_open']??false)).
@@ -259,6 +263,7 @@ function eventEditorForm(int $id,array $event,bool $globalAdmin,string $tab,?arr
    ($globalAdmin?$toggle('Metti in evidenza nella home','featured',flag($event['featured']??false)):'').
    '</section><input type=hidden name=event_operations value=1><div class="event-save row">'.button('Salva evento').
    '<strong class=muted role=status data-event-dirty>'.($failure?'Modifiche non salvate':'').'</strong></div></form>';
+  if($reminderTest)$body.='<form id=event-reminder-test method=post action="'.h(url('admin-reminder-test',['e'=>$id])).'">'.csrf().'</form>';
   return $body;
 }
 
