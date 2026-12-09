@@ -12,6 +12,8 @@ require __DIR__.'/../app/seo.php';
 require __DIR__.'/../app/migrations.php';
 require __DIR__.'/../app/campaign-content.php';
 require __DIR__.'/../app/campaign-admin.php';
+require __DIR__.'/../app/mail-transport.php';
+require __DIR__.'/../app/mail-queue.php';
 
 function checkCampaign(bool $condition,string $message): void {
  if(!$condition)throw new RuntimeException($message);
@@ -45,6 +47,46 @@ query('DROP TABLE mail_campaign_image_cleanup');
 query('UPDATE portal_schema_version SET version=2');
 checkCampaign(migratePortalSchema()&&portalSchemaVersion()===PORTAL_SCHEMA_VERSION&&!migratePortalSchema(),
  'An existing schema must be upgraded once.');
+
+$cfg=['secret'=>bin2hex(random_bytes(32))];
+$admin=['id'=>1,'email'=>'admin@example.test'];
+$settings=['mode'=>'graph'];
+$token=bin2hex(random_bytes(16));
+$image=base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==',true);
+$message='<p><strong>Current message</strong></p><img data-mail-image="'.$token.'" alt="Preview">';
+query('INSERT INTO mail_campaign_images(token,admin_id) VALUES(?,?)',[$token,$admin['id']]);
+try{
+ checkCampaign(file_put_contents(campaignImagePath($token),$image)!==false,'Could not create the preview image fixture.');
+ foreach([
+  [['mode'=>'off'],$admin,'Subject',$message,'Attiva prima Exchange Online.'],
+  [$settings,$admin,'Subject','<p><br></p>','Inserisci il contenuto della comunicazione.'],
+  [$settings,['id'=>2,'email'=>$admin['email']],'Subject',$message,'Un’immagine caricata non è disponibile.'],
+ ] as [$mode,$sender,$subject,$body,$expected]){
+  try{
+   queueCampaignTest($mode,0,$sender,$subject,$body);
+   throw new RuntimeException('An invalid preview was queued.');
+  }catch(DomainException $error){
+   checkCampaign($error->getMessage()===$expected,'The preview must report the validation failure.');
+  }
+ }
+ checkCampaign(!one('SELECT 1 FROM mail_outbox'),'Invalid previews must not queue any mail.');
+ $outbox=queueCampaignTest($settings,0,$admin,'Subject',$message);
+ $deliveries=[];
+ $result=processOneMail($settings,$outbox,static function(...$delivery)use(&$deliveries){$deliveries[]=$delivery;});
+ checkCampaign($result['state']==='accepted'&&count($deliveries)===1,'The preview must deliver exactly one message.');
+ [$to,$subject,$body,$html,$attachments]=$deliveries[0];
+ checkCampaign($to===$admin['email']&&$subject==='[TEST] Subject'&&$html&&
+  str_contains($body,'<strong>Current message</strong>')&&str_contains($body,'src="cid:'.$token.'"')&&
+  $attachments[$token]['data']===$image&&!str_contains($body,'annulla-avvisi'),
+  'The administrator must receive the current formatted content and image, without an unsubscribe link.');
+ checkCampaign(!one('SELECT 1 FROM mail_campaigns')&&!one('SELECT 1 FROM mail_campaign_recipients')&&
+  one('SELECT campaign FROM mail_campaign_images WHERE token=?',[$token])['campaign']===null,
+  'Testing in the new composer must not create a campaign, select recipients or attach images to a draft.');
+}finally{
+ $path=campaignImagePath($token);
+ if(is_file($path))unlink($path);
+ query('DELETE FROM mail_campaign_images WHERE token=?',[$token]);
+}
 
 $ids=[];
 foreach(['draft','scheduled','running','cancelled','completed','completed','completed'] as $state){

@@ -51,6 +51,27 @@ function campaignAdmin(string $route,bool $isPost): void {
  if($route==='admin-campaign'&&$isPost){
   $action=field('action');
   if($action==='save')saveCampaign($id,(int)$admin['id']);
+  if($action==='send-test'){
+   $campaign=$id?one('SELECT * FROM mail_campaigns WHERE id=?',[$id]):null;
+   if($id&&!$campaign)error(404,'Comunicazione non trovata.');
+   if($campaign&&$campaign['state']!=='draft')throw new DomainException('Puoi inviare una prova solo dall’editor.');
+   $input=['audience'=>field('audience'),'event_id'=>field('event_id'),'subject'=>field('subject',1020),'body'=>field('body',80000)];
+   $settings=participantMailSettings();
+   try{
+    $outbox=queueCampaignTest($settings,$id,$admin,$input['subject'],$input['body']);
+    $result=processOneMail($settings,$outbox);
+    flash('Prova email: '.($result['detail']??'messaggio in coda.'));
+   }catch(DomainException $error){
+    http_response_code(422);
+    flash($error->getMessage());
+   }
+   if(mb_check_encoding($input['body'],'UTF-8')&&class_exists(DOMDocument::class)){
+    $images=[];
+    $input['body']=cleanRichText($input['body'],$images,true,true);
+   }else $input['body']='';
+   editCampaign($campaign,$input);
+   return;
+  }
   if(!$id)error(404,'Comunicazione non trovata.');
   if($action==='schedule')scheduleCampaign($id);
   if($action==='cancel'){
@@ -206,11 +227,38 @@ function campaignStatus(array $campaign): array {
  ];
 }
 
+function campaignMessage(string $subject,string $raw): array {
+ if(!mb_check_encoding($subject,'UTF-8')||mb_strlen($subject)<1||mb_strlen($subject)>255||preg_match('/[\r\n]/',$subject))
+  throw new DomainException('Inserisci un oggetto valido fino a 255 caratteri.');
+ if(!mb_check_encoding($raw,'UTF-8')||!class_exists(DOMDocument::class))throw new DomainException('Verifica che PHP DOM sia disponibile e il testo sia UTF-8.');
+ $images=[];
+ $html=cleanRichText($raw,$images,true,true);
+ if(!trim(html_entity_decode(strip_tags($html),ENT_QUOTES|ENT_HTML5,'UTF-8'))&&!str_contains($html,'<img '))
+  throw new DomainException('Inserisci il contenuto della comunicazione.');
+ if(count($images)>3)throw new DomainException('Inserisci fino a tre immagini caricate per messaggio.');
+ return [$html,array_keys($images)];
+}
+
+function queueCampaignTest(array $settings,int $id,array $admin,string $subject,string $raw): int {
+ if(mailMode($settings)!=='graph')throw new DomainException('Attiva prima Exchange Online.');
+ $recipient=$admin['email'];
+ if(!filter_var($recipient,FILTER_VALIDATE_EMAIL))throw new DomainException('Il tuo account non ha un indirizzo email valido.');
+ [$html,$images]=campaignMessage($subject,$raw);
+ return atomic(function()use($id,$admin,$recipient,$subject,$html,$images){
+  foreach($images as $token){
+   if(!one('SELECT 1 FROM mail_campaign_images WHERE token=? AND (campaign=? OR (campaign IS NULL AND admin_id=?))',
+    [$token,$id,$admin['id']])||!is_file(campaignImagePath($token)))throw new DomainException('Un’immagine caricata non è disponibile.');
+  }
+  $outbox=enqueuePortalMail('graph','probe',$recipient,'[TEST] '.$subject,'',time()+600,formatted:$html,campaignImages:(bool)$images);
+  audit('prova comunicazione accodata');
+  return $outbox;
+ });
+}
+
 function saveCampaign(int $id,int $adminId): never {
  $audience=field('audience');
  $subject=field('subject',1020);
- if(!mb_check_encoding($subject,'UTF-8')||mb_strlen($subject)<1||mb_strlen($subject)>255||preg_match('/[\r\n]/',$subject))
-  throw new DomainException('Inserisci un oggetto valido fino a 255 caratteri.');
+ [$html,$images]=campaignMessage($subject,field('body',80000));
  $eventId=filter_var(field('event_id'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
  $eventTitle='';
  if($audience==='event'){
@@ -219,13 +267,6 @@ function saveCampaign(int $id,int $adminId): never {
   $eventTitle=$event['title'];
  }elseif($audience==='portal')$eventId=null;
  else throw new DomainException('Scegli i destinatari.');
- $raw=field('body',80000);
- if(!mb_check_encoding($raw,'UTF-8')||!class_exists(DOMDocument::class))throw new DomainException('Verifica che PHP DOM sia disponibile e il testo sia UTF-8.');
- $images=[];
- $html=cleanRichText($raw,$images,true,true);
- if(!trim(html_entity_decode(strip_tags($html),ENT_QUOTES|ENT_HTML5,'UTF-8'))&&!str_contains($html,'<img '))
-  throw new DomainException('Inserisci il contenuto della comunicazione.');
- if(count($images)>3)throw new DomainException('Inserisci fino a tre immagini caricate per messaggio.');
  $id=atomic(function()use($id,$adminId,$audience,$eventId,$eventTitle,$subject,$html,$images){
   $values=[$audience,$eventId,$eventTitle,$subject,$html];
   if($id){
@@ -235,7 +276,7 @@ function saveCampaign(int $id,int $adminId): never {
    $id=(int)one('INSERT INTO mail_campaigns(owner,audience,event_id,event_title,subject,body) VALUES(?,?,?,?,?,?) RETURNING id',
     [$adminId,...$values])['id'];
   }
-  foreach(array_keys($images) as $token){
+  foreach($images as $token){
    if(!query('UPDATE mail_campaign_images SET campaign=? WHERE token=? AND (campaign=? OR (campaign IS NULL AND admin_id=?))',
     [$id,$token,$id,$adminId])->rowCount()||!is_file(campaignImagePath($token)))throw new DomainException('Un’immagine caricata non è disponibile.');
   }
@@ -275,25 +316,29 @@ function scheduleCampaign(int $id): never {
  amvRedirect('admin-campaign',['c'=>$id]);
 }
 
-function editCampaign(?array $campaign): void {
+function editCampaign(?array $campaign,?array $input=null): void {
  $params=$campaign?['c'=>$campaign['id']]:[];
- $audience=$campaign['audience']??'event';
- $selectedEvent=$campaign?(int)$campaign['event_id']:id('e');
+ $audience=$input['audience']??$campaign['audience']??'event';
+ $selectedEvent=(int)($input['event_id']??($campaign?$campaign['event_id']:id('e')));
+ $mode=mailMode(participantMailSettings());
  $options='<option value="">Scegli un evento</option>';
  foreach(rows('SELECT id,title,start_at FROM events WHERE NOT archived AND NOT test_only ORDER BY start_at DESC') as $event)
   $options.='<option value="'.h($event['id']).'"'.($selectedEvent===(int)$event['id']?' selected':'').'>'.
    h($event['title'].' · '.formatEventTime($event['start_at'])).'</option>';
  $body=heading($campaign?'Bozza comunicazione':'Nuova comunicazione','Comunicazioni').
   campaignNavigation($campaign?'admin-campaigns':'admin-campaign').'<section class="surface campaign-compose">'.
-  post('admin-campaign',$params).'<input type=hidden name=action value=save>'.
+  post('admin-campaign',$params).
   '<label>Destinatari<select name=audience data-campaign-audience><option value=event>Iscritti a un evento</option>'.
   '<option value=portal'.($audience==='portal'?' selected':'').'>Iscritti al portale con avvisi attivi</option></select></label>'.
   '<label data-campaign-event>Evento<select name=event_id>'.$options.'</select></label>'.
-  in('Oggetto','subject',$campaign['subject']??'','text',true,'maxlength=255').
-  emailEditor('body','Messaggio',$campaign['body']??'',true).button('Salva bozza').'</form></section>';
+  in('Oggetto','subject',$input['subject']??$campaign['subject']??'','text',true,'maxlength=255').
+  emailEditor('body','Messaggio',$input['body']??$campaign['body']??'',true).
+  '<div class=toolbar><button name=action value=save>Salva bozza</button>'.
+  ($mode==='graph'?'<button name=action value=send-test class=secondary>Invia una prova alla mia email</button>':'').'</div>'.
+  ($mode==='graph'?'<p class=muted>La prova usa il testo corrente e non viene inviata agli iscritti.</p>':'').
+  '</form></section>';
  if($campaign){
   $size=count(campaignAddresses($campaign));
-  $mode=mailMode(participantMailSettings());
   $body.='<section class=surface><h2>Invio</h2><p>'.h($size===1?'1 indirizzo valido al momento.':$size.' indirizzi validi al momento.').' Il pubblico viene ricalcolato all’avvio.</p>'.
    '<p>'.h(campaignAudienceLabel($campaign)).'</p>'.
    ($mode!=='graph'?'<p>Attiva Exchange Online per programmare l’invio.</p>':post('admin-campaign',$params).'<input type=hidden name=action value=schedule>'.
