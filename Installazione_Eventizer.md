@@ -12,6 +12,31 @@ Sulla copia, verifica che `php app/migrate.php` segnali lo schema aggiornato all
 
 Nel passaggio allo schema 6, i messaggi storici illeggibili vengono segnalati nel log e lasciati invariati, senza collegamento all’evento. Gli altri messaggi continuano a essere elaborati dalla migrazione.
 
+## Configura il backup completo
+
+1. Installa i client PostgreSQL (`pg_dump` della stessa major del server sorgente, o più recente), `age` e l'estensione PHP `zip`. Abilita `proc_open`. `pg_dump` e `age` devono essere nel `PATH` sia di PHP-FPM sia del worker CLI. Usa lo stesso utente di servizio e non esporre `storage/` via HTTP.
+2. Su una macchina fidata genera una coppia di chiavi con `age-keygen -o /percorso/riservato/eventizer.agekey`. Conserva il file privato separato dai backup. Imposta solo la chiave **pubblica** `age1…` come `EVENTIZER_BACKUP_RECIPIENT` nell'ambiente del pool PHP-FPM e del worker (per FPM, `env[EVENTIZER_BACKUP_RECIPIENT] = "age1…"`). Ricarica PHP-FPM.
+3. Esegui `php /var/www/eventizer/app/backup-worker.php` con l'utente di PHP-FPM, poi pianificalo ogni minuto. Esempio per `/etc/cron.d/eventizer` (sostituisci chiave, utente e percorsi):
+
+   ```cron
+   PATH=/usr/bin:/bin
+   EVENTIZER_BACKUP_RECIPIENT=age1…
+   * * * * * www-data /usr/bin/php /var/www/eventizer/app/backup-worker.php
+   ```
+
+4. Vai in **Amministrazione → Backup → Crea backup completo**. Il worker prepara un solo lavoro alla volta. Se il lavoro resta **In coda**, verifica il cron, l'ambiente del worker e il suo standard error. Scarica l'archivio quando è **Pronto** e copialo in una destinazione riservata. I file in `storage/backups/` non scadono automaticamente: pianifica spazio e rimuovi solo gli archivi cifrati già trasferiti e ormai fuori dal periodo di conservazione.
+
+Il pacchetto contiene un dump custom dello schema `amv_web`, metadati, impostazioni locali (compresi segreto, configurazione email e Wallet) e le immagini in `storage/`. Non include ruoli PostgreSQL, codice, file di chiavi esterni, configurazione del server web, vecchi backup o dati della coda di backup. Conservali separatamente se necessari. Il dump è coerente a livello PostgreSQL; per allinearlo anche ai file, evita modifiche al portale e sospendi gli altri worker durante la finestra di backup. Riserva spazio anche per il dump e lo ZIP temporanei, accessibili solo all'utente di servizio.
+
+## Ripristina un backup completo
+
+1. Prepara un'installazione nuova e riservata, con lo schema applicativo assente e senza asset o configurazioni del portale nello `storage/`. Usa una versione di Eventizer che supporti lo schema dell'archivio. Come per l'installazione normale, abilita HTTPS e imposta `EVENTIZER_INSTALLER_KEY`. Il ruolo PostgreSQL di destinazione deve poter creare lo schema, senza essere superutente. Usa `pg_restore` compatibile con il dump e una versione PostgreSQL di destinazione compatibile con la sorgente.
+2. In PHP-FPM abilita `zip` e `proc_open`, rendi disponibili `pg_restore` e `age` nel `PATH` e imposta `env[EVENTIZER_BACKUP_IDENTITY] = "/percorso/riservato/eventizer.agekey"` per la chiave privata corrispondente. Non metterla nella directory pubblica. Adegua `upload_max_filesize`, `post_max_size` (maggiore del limite del file), limiti del proxy/server web, timeout di PHP-FPM e spazio per upload, ZIP, dump e database. Usa solo archivi prodotti da un'istanza fidata: un dump PostgreSQL può contenere istruzioni eseguibili dal ruolo di destinazione.
+3. Al primo passo del wizard, inserisci **nome del portale e connessione PostgreSQL di destinazione**, inclusi TLS e CA. Apri **Ripristino da backup**, seleziona **Ripristina da backup**, carica il `.zip.age` e premi **Continua**. Il wizard mantiene il segreto necessario ai dati esistenti, ma non riusa le credenziali PostgreSQL sorgenti. Accedi con l'account amministratore dell'archivio. Se il processo viene terminato o il database è stato importato senza completare la configurazione, controlla il log, rimuovi eventuali temporanei `storage/restore-*` rimasti sull'istanza di destinazione e ripeti con database e storage vuoti. Rimuovi chiave d'installazione, variabile d'identità e copia della chiave privata dal server al termine.
+4. Prima di aprire l'istanza, verifica login, eventi, immagini, QR e link pubblici. Aggiorna URL pubblico e integrazioni per la nuova sede. La posta viene ripristinata **disattivata**; in produzione verifica URL, credenziali, destinatari e invii rimasti in coda prima di riattivarla. Wallet non è attivo: se serve, verifica origini e percorsi delle chiavi esterne in `storage/wallet-restore.php` prima di rinominarlo in `wallet.php`. Su una copia di test con dati reali, limita l'accesso, lascia gli invii spenti e non avviare i worker di integrazione finché non sono isolati dai servizi di produzione.
+
+Per un backup manuale di una release precedente, ripristina insieme il dump e lo `storage/` originale, adatta `storage/config.php` al database di destinazione mantenendo il segreto applicativo, disattiva gli invii e applica le migrazioni prima di aprire il portale.
+
 ## Cosa caricare
 
 1. Clona il repository privato con un account autorizzato. Segui la [procedura del README](README.md#1-pubblica-i-file-e-configura-il-server-web) per copiare `index.php`, `app/`, `assets/` e `storage/`, inclusi i file di protezione nascosti. Usa la radice del sito o una sottocartella dedicata, per esempio `/eventi-test/`.
@@ -354,7 +379,7 @@ I CSV si trovano nella scheda **Rubrica**. Il **CSV dei contatti dello stand** n
 3. Aggiungi un endpoint Sessionize **All data**. Usa **Agenda Sessionize → Aggiorna da Sessionize** e prova il filtro tra due o più sale.
 4. Registra un arrivo al desk, prepara la sua etichetta e salvala in PDF o stampala dal browser su formato orizzontale 100 × 62 mm. Controlla la coda da un secondo account. La conferma della stampa fisica è esplicita nella coda.
 5. Da telefono, scansiona un QR, conferma l’acquisizione e scansiona di nuovo lo stesso badge: deve aprirsi la stessa scheda. Aggiungi tag, nota e assegnatario, e cambia lo stato da un secondo account dello stand. Controlla riepilogo, CSV e isolamento tra stand. Per il CSV di tutti i presenti occorrono abilitazione dello stand, pubblicazione dell’export da parte dell’admin, termine dell’evento e autorizzazione alla condivisione per ciascun record.
-6. Il backup dell’installazione deve coprire il database e la cartella `storage/`, incluse le copertine legacy, il logo, l’icona dell’app, le impostazioni del titolo, `config.php` e, se presenti, `mail.php` e `mail-certificate.php`. Le nuove copertine sono incluse nel backup del database. La cartella contiene credenziali e segreti applicativi. Conservala in una destinazione riservata.
+6. Accoda un [backup completo](#configura-il-backup-completo), scaricalo e [ripristinalo](#ripristina-un-backup-completo) su un'istanza isolata prima di contare sulla procedura per il recupero della produzione.
 
 ## Stato del rilascio
 

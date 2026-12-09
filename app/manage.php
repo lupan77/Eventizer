@@ -432,6 +432,9 @@ function management(string $r,bool $p): void {
  case 'admin-mail-inbox':if($p)break;amvRedirect('admin-mail');
  case 'admin-mail-certificate':if($p)break;downloadMailCertificate();
  case 'admin-appearance':manageAppearance($p);return;
+ case 'admin-backup':adminBackup($p);return;
+ case 'admin-backup-status':if($p)break;adminBackupStatus();
+ case 'admin-backup-download':if($p)break;downloadBackup();
  case 'admin-reports':if($p)break;adminReports();return;
  case 'admin-reports-portal-csv':if($p)break;exportAdminPortalProfiles();
  case 'admin-reports-event-csv':
