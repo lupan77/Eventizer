@@ -32,7 +32,7 @@ function queueCancellationNotices(array $event,array $account,array $cancelled,b
   AND NOT test_only AND identity_email<>?',[$address]);
  foreach($admins as $admin){
   enqueuePortalMail('live','admin-alert',$admin['email'],ADMIN_CANCELLATION_SUBJECT,
-   $body.participantMailReference($account),time()+86400);
+   $body.participantMailReference($account),time()+86400,eventId:(int)$event['id']);
  }
 }
 

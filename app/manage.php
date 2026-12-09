@@ -2,7 +2,35 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const ROLE_ASSIGNABLE_EVENT='NOT e.archived AND NOT e.test_only AND e.end_at>=CURRENT_TIMESTAMP';
+const ROLE_ASSIGNABLE_EVENT='NOT e.archived AND NOT e.test_only AND NOT e.manually_completed AND e.end_at>CURRENT_TIMESTAMP';
+
+function eventDeletionChallenge(int $eventId,int $adminId): string {
+ $code=(string)random_int(10000000,99999999);
+ $_SESSION['event_deletion']=[$eventId,$adminId,$code,time()+600];
+ return $code;
+}
+
+function confirmEventDeletion(int $eventId,int $adminId,mixed $code): bool {
+ $challenge=$_SESSION['event_deletion']??null;
+ unset($_SESSION['event_deletion']);
+ return $challenge&&$challenge[0]===$eventId&&$challenge[1]===$adminId&&$challenge[3]>time()&&
+  is_string($code)&&preg_match('/\A[0-9]{8}\z/',$code)&&hash_equals($challenge[2],$code);
+}
+
+function deleteEventData(int $eventId): void {
+ atomic(function()use($eventId){
+  if(!one('SELECT id FROM events WHERE id=? FOR UPDATE',[$eventId]))
+   throw new DomainException('Evento non disponibile.');
+  query('SELECT id FROM mail_campaigns WHERE event_id=? FOR UPDATE',[$eventId]);
+  query('INSERT INTO mail_campaign_image_cleanup(token)
+   SELECT i.token FROM mail_campaign_images i JOIN mail_campaigns c ON c.id=i.campaign WHERE c.event_id=?
+   ON CONFLICT DO NOTHING',[$eventId]);
+  query('DELETE FROM events WHERE id=?',[$eventId]);
+  $path=coverPath($eventId);
+  if(is_file($path)&&!unlink($path))throw new DomainException('Impossibile eliminare la copertina dal server.');
+ });
+ unset($_SESSION['badges'][$eventId]);
+}
 
 function roleAssignmentIds(string $field,array $options): array {
  $values=$_POST[$field]??[];
@@ -373,7 +401,7 @@ function management(string $r,bool $p): void {
   'admin-event','admin-cover','admin-registration-links','admin-sponsors','admin-sponsor-edit',
   'admin-sponsor-logo','admin-sponsor-log','admin-event-preview','admin-event-waitlist','admin-ticket-resend','admin-reminder-test',
   'admin-registrations','admin-participants','admin-cancelled','admin-registrations-csv','admin-attendance','admin-social-preview',
-  'admin-event-report','admin-desk-stations','admin-cover-preview','admin-agenda',
+  'admin-event-report','admin-desk-stations','admin-cover-preview','admin-agenda','admin-complete',
  ];
  if(!$globalAdmin){
   if($r==='admin-assigned-events'||($e&&in_array($r,$eventRoutes,true))){
@@ -426,18 +454,34 @@ function management(string $r,bool $p): void {
   flash('Bozza creata. Aggiorna date e collegamenti del nuovo evento.');amvRedirect('admin-event',['e'=>$copy]);
  case 'admin-archive':
   if(!$p)break;
-  query('UPDATE events SET archived=?,desk_open=false,pin_epoch=pin_epoch+1 WHERE id=?',[(int)(field('archived')==='1'),$e]);
-  flash('Stato dell’evento aggiornato.');amvRedirect('admin-event',['e'=>$e]);
- case 'admin-delete':
+  adminScopedEvent($e);
+  $archived=field('archived',1);
+  if(!in_array($archived,['0','1'],true))throw new DomainException('Stato archivio non valido.');
+  query('UPDATE events SET archived=?,desk_open=false,pin_epoch=pin_epoch+1 WHERE id=? AND archived<>CAST(? AS boolean)',
+   [$archived,$e,$archived]);
+  flash($archived==='1'?'Evento archiviato.':'Evento rimosso dall’archivio.');
+  amvRedirect('admin-event',['e'=>$e,'scheda'=>'pubblicazione']);
+ case 'admin-complete':
   if(!$p)break;
-  $slug=field('confirm_slug',90);
-  atomic(function()use($e,$slug){
-   if(query('DELETE FROM events WHERE id=? AND archived AND slug=?',[$e,$slug])->rowCount()!==1)
-    throw new DomainException('Archivia l’evento e digita il suo nome univoco esatto per eliminarlo.');
-   audit('evento eliminato',$e);
-  });
-  if(is_file(coverPath($e)))unlink(coverPath($e));
-  flash('Evento eliminato.');amvRedirect('admin');
+  adminScopedEvent($e);
+  $completed=field('completed',1);
+  if(!in_array($completed,['0','1'],true))throw new DomainException('Stato di conclusione non valido.');
+  if(!query('UPDATE events SET manually_completed=? WHERE id=? AND NOT archived',[$completed,$e])->rowCount())
+   throw new DomainException('Rimuovi l’evento dall’archivio prima di modificarne lo stato.');
+  flash($completed==='1'?'Evento segnato come concluso.':'Conclusione manuale rimossa.');
+  amvRedirect('admin-event',['e'=>$e,'scheda'=>'pubblicazione']);
+ case 'admin-delete':
+  $event=adminScopedEvent($e);
+  $adminId=(int)$staff['id'];
+  if(!$p){eventDeletionPage($event,$adminId);return;}
+  if(!confirmEventDeletion($e,$adminId,$_POST['confirm_code']??null)){
+   http_response_code(422);
+   eventDeletionPage($event,$adminId,'Codice errato o scaduto. Digita il nuovo codice.');
+   return;
+  }
+  deleteEventData($e);
+  flash('Evento eliminato.'.(cleanupCampaignImages()?'':' Alcune immagini restano da rimuovere: riprova da Comunicazioni → Storico.'));
+  amvRedirect('admin');
  case 'admin-sponsors':manageSponsors($e,$p);return;
  case 'admin-sponsor-edit':editSponsor($e,$p);return;
  case 'admin-sponsor-logo':if($p)break;adminScopedEvent($e);outputSponsorLogo($e,id('s'));

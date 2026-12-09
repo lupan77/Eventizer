@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=5;
+const PORTAL_SCHEMA_VERSION=6;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -40,6 +40,16 @@ function migratePortalSchema(): bool {
    )');
    if($version<5)query('UPDATE portal_accounts SET announcements=true
     WHERE NOT test_only AND NOT announcements AND preference_at IS NULL');
+   query('ALTER TABLE events ADD COLUMN IF NOT EXISTS manually_completed boolean NOT NULL DEFAULT false');
+   foreach(['mail_campaigns','audit'] as $table){
+    $constraint=$table.'_event_fk';
+    if(!one('SELECT 1 FROM pg_constraint WHERE conrelid=CAST(? AS regclass) AND conname=?',[$table,$constraint]))
+     query("ALTER TABLE $table ADD CONSTRAINT $constraint FOREIGN KEY(event_id) REFERENCES events(id) ON DELETE CASCADE NOT VALID");
+    query("CREATE INDEX IF NOT EXISTS {$table}_event ON $table(event_id) WHERE event_id IS NOT NULL");
+   }
+   query('ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS event_id bigint REFERENCES events(id) ON DELETE CASCADE');
+   query('CREATE INDEX IF NOT EXISTS mail_outbox_event ON mail_outbox(event_id) WHERE event_id IS NOT NULL');
+   backfillEventOutbox();
    query('INSERT INTO portal_schema_version(singleton,version) VALUES(true,?)
     ON CONFLICT(singleton) DO UPDATE SET version=excluded.version',[PORTAL_SCHEMA_VERSION]);
   });

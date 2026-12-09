@@ -123,9 +123,9 @@ function participantEvents(string $address,int $eventId=0,bool $history=false): 
   bool_or(p.sharing AND p.sharing_registrants) AS sharing_registrants_enabled,
   (array_agg(p.registration_kind ORDER BY (p.portal_account_id IS NOT NULL) DESC,p.id))[1] AS registration_kind
   FROM events e JOIN people p ON p.event_id=e.id
-  WHERE p.eligible AND p.registered AND ".$scope.$where."
-  GROUP BY e.id ORDER BY (e.end_at>=clock_timestamp()) DESC,
-   CASE WHEN e.end_at>=clock_timestamp() THEN e.start_at END, e.start_at DESC",$parameters);
+  WHERE p.eligible AND p.registered AND NOT e.archived AND ".$scope.$where."
+  GROUP BY e.id ORDER BY (NOT e.manually_completed AND e.end_at>CURRENT_TIMESTAMP) DESC,
+   CASE WHEN NOT e.manually_completed AND e.end_at>CURRENT_TIMESTAMP THEN e.start_at END, e.start_at DESC",$parameters);
 }
 
 function participantMayAccessEvent(bool $testEvent): bool {

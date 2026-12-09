@@ -64,7 +64,7 @@ function eventSeo(array $event,?array $social=null): array {
   $event['online_url']!==''=>'OnlineEventAttendanceMode',
   default=>'OfflineEventAttendanceMode',
  };
- if(strtotime($event['end_at'])>time()){
+ if(!eventCompleted($event)){
   $filled=one('SELECT count(*) AS total FROM people WHERE event_id=? AND ((registered AND eligible) OR checked_in IS NOT NULL)',[$id]);
   $status=eventRegistrationStatus($event);
   $structured['offers']=['@type'=>'Offer','url'=>productionUrl('participant-enrol',['e'=>$id]),'price'=>0,

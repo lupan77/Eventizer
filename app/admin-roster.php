@@ -102,7 +102,7 @@ function exportAdminRoster(array $event,bool $present=false,bool $report=false,b
  $data=query('SELECT '.$fields.' FROM ('.adminRosterSql($present,$report).') exported'.
   ($registrantsOnly?" WHERE origin='Iscrizione'":'').' ORDER BY lower(last_name),lower(first_name),id',[$id]);
  audit($report?'export report completo evento':($present?'export presenze':'export iscritti'),$id);
- $awaitingCheckIn=$registrantsOnly&&strtotime($event['end_at'])>time();
+ $awaitingCheckIn=$registrantsOnly&&!eventCompleted($event);
  $exportRows=(function()use($data,$custom,$present,$report,$awaitingCheckIn){
   foreach($data as $row){
    $row['registration_kind']=EVENT_REGISTRATION_KINDS[$row['registration_kind']];
@@ -127,6 +127,7 @@ function adminCancellationToken(int $id,int $person,string $badge): string {
 
 function adminRosterAction(int $id,string $list): void {
  $event=adminScopedEvent($id);
+ if(flag($event['archived']))error(409,'L’evento è archiviato.');
  $person=id('person');
  $action=field('action');
  if($action==='print'){
@@ -141,6 +142,7 @@ function adminRosterAction(int $id,string $list): void {
  if($action==='cancel'&&($_POST['confirm']??null)!=='1')throw new DomainException('Conferma l’annullamento dell’iscrizione.');
  atomic(function()use($id,$person,$action){
   $current=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$id])??throw new DomainException('Evento non disponibile.');
+  if(flag($current['archived']))throw new DomainException('L’evento è archiviato.');
   if($action==='category'){
    updateEventPersonCategory($id,$person);
    return;
@@ -167,6 +169,7 @@ function adminRosterAction(int $id,string $list): void {
 
 function adminEventRoster(int $id,bool $present,bool $export): void {
  $event=adminScopedEvent($id);
+ $archived=flag($event['archived']);
  if($export)exportAdminRoster($event,$present);
  $overview=adminEventOverview($id)[0]??error(404,'Evento non disponibile.');
  $custom=array_filter(registrationFields($event),'is_array');
@@ -202,7 +205,7 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
   ($present?'<th scope=col>Nome e cognome</th><th scope=col>Email</th>':
    '<th scope=col>Nome</th><th scope=col>Cognome</th><th scope=col>Mail</th>').
   '<th scope=col>Azienda</th><th scope=col>Ruolo</th><th scope=col>LinkedIn</th><th scope=col>Categoria</th>'.
-  ($present?'':'<th scope=col>Ticket (reinvia)</th>').'</tr></thead><tbody role=rowgroup>';
+  ($present||$archived?'':'<th scope=col>Ticket (reinvia)</th>').'</tr></thead><tbody role=rowgroup>';
  $linkIcon='<svg viewBox="0 0 24 24" aria-hidden=true><path d="m10 14 4-4m-5 2-3 3a3 3 0 0 0 4 4l3-3m-2-8 3-3a3 3 0 0 1 4 4l-3 3"/></svg>';
  $mailIcon='<svg viewBox="0 0 24 24" aria-hidden=true><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>';
  foreach($people as $person){
@@ -227,14 +230,14 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
    $body.='</details>';
   }
   $personParams=$params+['person'=>$person['id'],'pagina'=>$page];
-  $body.=eventPersonCategoryForm($list,$personParams,$person).
+  if(!$archived)$body.=eventPersonCategoryForm($list,$personParams,$person).
    post($list,$personParams).'<input type=hidden name=action value=print>'.button('Stampa / ristampa badge','secondary').'</form>';
-  if(!$present)$body.='<details><summary>Annulla iscrizione</summary>'.post($list,$personParams).
+  if(!$present&&!$archived)$body.='<details><summary>Annulla iscrizione</summary>'.post($list,$personParams).
    '<input type=hidden name=action value=cancel><input type=hidden name=booking_token value="'.
    h(adminCancellationToken($id,(int)$person['id'],$person['badge'])).'"><label class=toggle><input type=checkbox name=confirm value=1 required>'.
    'Confermo: annulla solo l’iscrizione. Il check-in resta registrato.</label>'.button('Annulla iscrizione','danger').'</form></details>';
   $body.='</td>';
-  if(!$present){
+  if(!$present&&!$archived){
    $body.='<td role=cell data-column="Ticket (reinvia)">';
    if(filter_var($person['email'],FILTER_VALIDATE_EMAIL)){
     $state=$delivery[$person['id']]??null;

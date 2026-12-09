@@ -132,26 +132,45 @@ function eventEditor(int $id,bool $saving): void {
    a('admin-agenda','Anteprima e sincronizzazione',$params,'button secondary').'</section>'.
    '<section class="surface event-maintenance" data-event-panel=panoramica><h2>Postazioni Desk</h2>'.
    a('admin-desk-stations','Stato postazioni',$params,'button secondary').'</section>'.
-   (flag($event['desk_open'])&&!$archived&&!flag($event['test_only'])?
+   (($archived||flag($event['desk_open']))&&!flag($event['test_only'])?
     '<section class="surface event-maintenance" data-event-panel=desk><h2>Postazioni</h2>'.
-    a('desk','Apri Desk',$params,'button').'</section>':'').
+    a('desk',$archived?'Consulta Desk':'Apri Desk',$params,'button').'</section>':'').
    '<section class="surface event-maintenance" data-event-panel=sponsor><h2>Stand sponsor</h2><div class=row>'.
-   ($archived?'<p>Ripristina l’evento per gestire gli stand.</p>':a('admin-sponsors','Gestisci sponsor',$params,'button secondary')).
+   a('admin-sponsors',$archived?'Consulta sponsor':'Gestisci sponsor',$params,'button secondary').
    (flag($event['sponsors_open'])&&!$archived&&!flag($event['test_only'])?a('sponsor-event','Link sponsor',$params):'').
    '</div></section>';
   if(!$editable)$body.='<p class=muted>Le impostazioni di questo evento non sono modificabili.</p>';
  }
  if($editable)$body.=eventEditorForm($id,$event,$globalAdmin,$tab,$draft,$failure,$id?eventSocialImage($id):null);
  if($id&&$editable)$body.='<div data-event-panel=iscrizioni>'.adminRegistrationLinks($event).'</div>';
- if($id&&$globalAdmin){
-  $body.='<section class="surface event-maintenance" data-event-panel=pubblicazione><h2>Gestione evento</h2>'.post('admin-archive',['e'=>$id]).
-   '<input type=hidden name=archived value="'.($archived?'0':'1').'">'.button($archived?'Ripristina evento':'Archivia evento','secondary').'</form>'.
-   post('admin-duplicate',['e'=>$id]).button('Duplica come bozza','secondary').'</form>';
-  if($archived)$body.=post('admin-delete',['e'=>$id]).
-   '<p>L’eliminazione di iscritti, presenze, badge e contatti è definitiva.</p>'.
-   in('Digita il nome univoco dell’evento: '.$event['slug'],'confirm_slug','','text',true,'maxlength=90 autocomplete=off').
-   button('Elimina definitivamente','danger').'</form>';
+ if($id){
+  $body.='<section class="surface event-maintenance" data-event-panel=pubblicazione><h2>Gestione evento</h2>';
+  if(eventCompleted($event))$body.='<p class=pill>Evento concluso</p>';
+  $manual=flag($event['manually_completed']);
+  if(!$archived&&($manual||!eventCompleted($event)))$body.=post('admin-complete',$params).
+   '<input type=hidden name=completed value="'.($manual?'0':'1').'">'.
+   button($manual?'Rimuovi conclusione manuale':'Segna come concluso','secondary').'</form>';
+  if($globalAdmin)$body.=($archived?
+   '<p>Evento archiviato: non è visibile sul sito. Rimuovilo dall’archivio per riabilitarlo.</p>':
+   '<p>L’archivio nasconde l’evento dal sito e conserva i dati per i ruoli autorizzati.</p>').
+   post('admin-archive',$params).'<input type=hidden name=archived value="'.($archived?'0':'1').'">'.
+   button($archived?'Rimuovi dall’archivio':'Archivia evento','secondary').'</form>'.
+   post('admin-duplicate',$params).button('Duplica come bozza','secondary').'</form>'.
+   a('admin-delete','Elimina evento',$params,'button danger');
   $body.='</section>';
+ }
+
+ function eventDeletionPage(array $event,int $adminId,string $error=''): void {
+  $params=['e'=>$event['id']];
+  $code=eventDeletionChallenge((int)$event['id'],$adminId);
+  page('Elimina evento',heading('Elimina evento',$event['title']).'<section class="surface setup">'.
+   '<p class=alert>L’eliminazione è definitiva: iscrizioni, presenze, badge, contatti e gli altri dati dell’evento saranno rimossi. '.
+   'Gli account globali restano disponibili. Le email già inviate non possono essere ritirate.</p>'.
+   ($error!==''?'<p class=alert role=alert>'.h($error).'</p>':'').
+   post('admin-delete',$params).
+   in('Digita il codice di 8 cifre: '.$code,'confirm_code','','text',true,'inputmode=numeric pattern="[0-9]{8}" maxlength=8 autocomplete=off').
+   '<div class=row>'.a('admin-event','Annulla',$params+['scheda'=>'pubblicazione'],'button secondary').
+   button('Elimina definitivamente','danger').'</div></form></section>');
  }
  if($id)$body.='</div>';
  page('Evento',$body);
@@ -463,14 +482,17 @@ function publicEventPage(array $event,bool $preview=false,?string $invite=null):
  }
  $where=eventLocation($event);
  $description=eventDescription($event);
- $cta=$preview?'<span class=pill>'.h(eventRegistrationMessage($event)?:'Iscrizioni aperte').'</span>':eventBookingAction($event,$invite);
+ $completed=eventCompleted($event);
+ $cta=$preview?($completed?'':'<span class=pill>'.h(eventRegistrationMessage($event)?:'Iscrizioni aperte').'</span>'):
+  eventBookingAction($event,$invite);
  $meta=$preview?['noindex'=>true]:eventSeo($event,$social);
  $body=($preview?'<div class="surface event-maintenance"><strong>Anteprima riservata</strong><p>'.
   a('admin-event','Torna alla modifica',['e'=>$id]).'</p></div>':'').'<article class=event-public>'.$cover.'<header class=event-intro>'.
   (flag($event['test_only'])?'<p class=kicker>Evento di prova</p>':'').
   '<h1>'.h($event['title']).'</h1><p class=event-intro-location>'.h($where).'</p>'.
-  '<p class=event-dates><time datetime="'.h(date(DATE_ATOM,strtotime($event['start_at']))).'">'.h(formatEventTime($event['start_at'])).'</time>'.
-  ' <span aria-hidden=true>–</span> <time datetime="'.h(date(DATE_ATOM,strtotime($event['end_at']))).'">'.h(formatEventTime($event['end_at'])).'</time></p>'.
+  '<p class=event-dates>'.($completed?'Evento concluso':
+   '<time datetime="'.h(date(DATE_ATOM,strtotime($event['start_at']))).'">'.h(formatEventTime($event['start_at'])).'</time>'.
+   ' <span aria-hidden=true>–</span> <time datetime="'.h(date(DATE_ATOM,strtotime($event['end_at']))).'">'.h(formatEventTime($event['end_at'])).'</time>').'</p>'.
   '<div class="toolbar event-main-actions"><div class=event-main-cta>'.$cta.'</div>'.
   '<nav class=event-secondary-actions aria-label="Strumenti dell’evento"><a class="button secondary" href=#agenda>Agenda</a>'.
   ($preview?'':a('calendar','Calendario',['e'=>$id],'button secondary').
@@ -501,7 +523,7 @@ function eventBookingAction(array $event,?string $invite=null): string {
  $identity=activeParticipant();
  if($identity&&participantHasEventBooking($event,$identity))
   return a('participant-event','Vedi la tua iscrizione',['e'=>$id],'button');
- if(strtotime($event['end_at'])<=time())return '<span class=pill>Evento concluso</span>';
+ if(eventCompleted($event))return '';
  if(eventRegistrationStatus($event)!=='open')return '<span class=pill>'.h(eventRegistrationMessage($event)).'</span>';
  if($invite!==null)return a('participant-enrol','Iscriviti',['e'=>$id,'invito'=>$invite],'button');
  $account=$identity?participantEventAccount($identity,false):null;

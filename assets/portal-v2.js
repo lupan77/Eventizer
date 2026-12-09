@@ -235,7 +235,7 @@ if(siteSearch){
                 const name=document.createElement("strong");
                 name.textContent=event.title;
                 const details=document.createElement("small");
-                details.textContent=[event.date,event.venue,event.closed?"Concluso":""].filter(Boolean).join(" · ");
+                details.textContent=[event.date,event.venue].filter(Boolean).join(" · ");
                 link.append(name,details);
                 item.append(link);
                 list.append(item);

@@ -42,7 +42,7 @@ function walletProviders(): array {
 }
 
 function walletEventOpen(array $event): bool {
- return !flag($event['archived'])&&!flag($event['test_only'])&&strtotime($event['end_at'])>time();
+ return !flag($event['archived'])&&!flag($event['test_only'])&&!eventCompleted($event);
 }
 
 function walletButtons(array $event): string {

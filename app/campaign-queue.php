@@ -57,6 +57,7 @@ function processCampaignMail(array $settings,?callable $transport=null): ?string
   FROM next WHERE r.campaign=next.campaign AND r.recipient=next.recipient RETURNING r.*",[$mode,$lease]);
  if(!$row){finishCampaigns();return null;}
  $campaign=one('SELECT * FROM mail_campaigns WHERE id=?',[$row['campaign']]);
+ if(!$campaign)return 'skipped';
  [$sql,$args]=campaignAudience($campaign);
  if($campaign['state']!=='running'||!one('SELECT 1 FROM ('.$sql.') AS audience WHERE recipient=?',[...$args,$row['recipient']])){
   completeCampaignRecipient($row,'skipped','Destinatario non più idoneo.');

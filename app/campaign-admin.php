@@ -58,7 +58,11 @@ function campaignAdmin(string $route,bool $isPost): void {
    $input=['audience'=>field('audience'),'event_id'=>field('event_id'),'subject'=>field('subject',1020),'body'=>field('body',80000)];
    $settings=participantMailSettings();
    try{
-    $outbox=queueCampaignTest($settings,$id,$admin,$input['subject'],$input['body']);
+    $eventId=$input['audience']==='event'&&$input['event_id']!==''?
+     (int)(one('SELECT id FROM events WHERE id=? AND NOT archived AND NOT test_only',
+      [filter_var($input['event_id'],FILTER_VALIDATE_INT)?:0])['id']??0):null;
+    if($eventId===0)throw new DomainException('Scegli un evento non archiviato.');
+    $outbox=queueCampaignTest($settings,$id,$admin,$input['subject'],$input['body'],$eventId);
     $result=processOneMail($settings,$outbox);
     flash('Prova email: '.($result['detail']??'messaggio in coda.'));
    }catch(DomainException $error){
@@ -239,18 +243,19 @@ function campaignMessage(string $subject,string $raw): array {
  return [$html,array_keys($images)];
 }
 
-function queueCampaignTest(array $settings,int $id,array $admin,string $subject,string $raw): int {
+function queueCampaignTest(array $settings,int $id,array $admin,string $subject,string $raw,?int $eventId=null): int {
  if(mailMode($settings)!=='graph')throw new DomainException('Attiva prima Exchange Online.');
  $recipient=$admin['email'];
  if(!filter_var($recipient,FILTER_VALIDATE_EMAIL))throw new DomainException('Il tuo account non ha un indirizzo email valido.');
  [$html,$images]=campaignMessage($subject,$raw);
- return atomic(function()use($id,$admin,$recipient,$subject,$html,$images){
+ return atomic(function()use($id,$admin,$recipient,$subject,$html,$images,$eventId){
   foreach($images as $token){
    if(!one('SELECT 1 FROM mail_campaign_images WHERE token=? AND (campaign=? OR (campaign IS NULL AND admin_id=?))',
     [$token,$id,$admin['id']])||!is_file(campaignImagePath($token)))throw new DomainException('Un’immagine caricata non è disponibile.');
   }
-  $outbox=enqueuePortalMail('graph','probe',$recipient,'[TEST] '.$subject,'',time()+600,formatted:$html,campaignImages:(bool)$images);
-  audit('prova comunicazione accodata');
+  $outbox=enqueuePortalMail('graph','probe',$recipient,'[TEST] '.$subject,'',time()+600,formatted:$html,
+   campaignImages:(bool)$images,eventId:$eventId);
+  audit('prova comunicazione accodata',$eventId);
   return $outbox;
  });
 }
