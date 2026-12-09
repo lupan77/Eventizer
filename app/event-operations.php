@@ -177,6 +177,20 @@ function eventWaitlistSummary(string $address): string {
  return $html.'</ul></section>';
 }
 
+function eventReminderMessage(array $event,bool $test=false): array {
+ $address=eventAddress($event);
+ $details=formatEventTime($event['start_at'])."\n".$address;
+ $ticketText=$test?'Questa è una prova: non contiene un biglietto né consente di annullare un’iscrizione.':
+  'Mostra il QR di questa email al desk.';
+ $body="Ti aspettiamo a ".$event['title'].".\n\n".$details."\n\n".$ticketText;
+ $links=[];
+ if($address!==''&&$address!=='Online')$links['Apri la mappa']='https://www.google.com/maps/search/?api=1&query='.rawurlencode($address);
+ if(!$test)$links['Annulla l’iscrizione']=eventMailUrl($event,'/i-miei-eventi/','/annulla');
+ $custom=$event['reminder_body'];
+ $formatted=$custom===''?'':$custom.'<p>'.nl2br(h($details),false).'</p><p>'.h($ticketText).'</p>';
+ return [$body,$links,$formatted];
+}
+
 function queueEventOperations(): void {
  $list=rows('SELECT id FROM events WHERE waitlist_enabled AND published AND NOT archived AND start_at>clock_timestamp()
   AND NOT test_only
@@ -202,16 +216,8 @@ function queueEventOperations(): void {
    SELECT id,badge,CAST(? AS timestamptz) FROM people WHERE id=? AND badge=? AND eligible AND registered AND checked_in IS NULL
    ON CONFLICT DO NOTHING',[$event['start_at'],$event['person_id'],$event['badge']])->rowCount();
   if(!$inserted)return;
-  $address=eventAddress($event);
-  $body="Ti aspettiamo a ".$event['title'].".\n\n".formatEventTime($event['start_at'])."\n".$address.
-   "\n\nMostra il QR di questa email al desk.";
-  $links=[];
-  if($address!==''&&$address!=='Online')$links['Apri la mappa']='https://www.google.com/maps/search/?api=1&query='.rawurlencode($address);
-  $links['Annulla l’iscrizione']=eventMailUrl($event,'/i-miei-eventi/','/annulla');
+  [$body,$links,$formatted]=eventReminderMessage($event);
   $expires=strtotime($event['start_at']);
-  $custom=$event['reminder_body'];
-  $formatted=$custom===''?'':$custom.'<p>'.nl2br(h(formatEventTime($event['start_at'])."\n".$address),false).
-   '</p><p>Mostra il QR di questa email al desk.</p>';
   enqueuePortalMail('live','reminder',$event['email'],'Promemoria | '.$event['title'],$body,$expires,
    ['badge'=>$event['badge'],'event_id'=>(int)$event['id'],'reminder_start'=>$event['start_at']],[],$links,$formatted);
  });

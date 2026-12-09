@@ -144,6 +144,8 @@ La gestione dell'evento è divisa in **Panoramica**, **Iscrizioni**, **Agenda**,
 
 In **Panoramica → Informazioni**, imposta l'**Email pubblica di contatto** per mostrare **Contattaci** subito dopo **Condividi** nella scheda pubblica. Il pulsante apre il programma di posta del visitatore con l'indirizzo già compilato. Lascia il campo vuoto per non mostrare il pulsante.
 
+Con un indirizzo di contatto salvato e Exchange Online attivo, in **Iscrizioni → Promemoria e feedback** puoi usare **Invia promemoria di prova** anche se il promemoria automatico non è programmato. La prova usa il testo salvato (o quello standard), arriva solo al contatto dell'evento e non contiene un biglietto QR né un link di annullamento.
+
 In **Amministrazione → Aspetto del portale**, **Identità visiva** raggruppa titolo, logo, icona e favicon con anteprime desktop e mobile. **Home** gestisce la testata; **SEO e footer** contiene i metadati, i tag pubblici e l’**Immagine social della home**. Quest’ultima si può caricare o ripristinare indipendentemente dalla testata e non cambia le anteprime del catalogo o dei singoli eventi. Il logo accetta JPG, PNG, WebP e SVG statico fino a 2 MB. Ogni tag del footer apre la ricerca dei post su LinkedIn per il corrispondente hashtag.
 
 Con più varianti attive, la testata della home scorre automaticamente ogni 8 secondi. In **Aspetto del portale → Home** puoi impostare un intervallo da 5 a 60 secondi. Le frecce ai lati consentono di scorrere manualmente; il pulsante di pausa ferma la rotazione. La rotazione è disattivata se il visitatore ha impostato la preferenza per il movimento ridotto.

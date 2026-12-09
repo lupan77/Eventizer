@@ -370,7 +370,7 @@ function management(string $r,bool $p): void {
  // Only these routes are delegable; an event parameter never grants access to a global route.
  $eventRoutes=[
   'admin-event','admin-cover','admin-registration-links','admin-sponsors','admin-sponsor-edit',
-  'admin-sponsor-logo','admin-sponsor-log','admin-event-preview','admin-event-waitlist','admin-ticket-resend',
+  'admin-sponsor-logo','admin-sponsor-log','admin-event-preview','admin-event-waitlist','admin-ticket-resend','admin-reminder-test',
   'admin-registrations','admin-participants','admin-cancelled','admin-registrations-csv','admin-attendance','admin-social-preview',
   'admin-event-report','admin-desk-stations','admin-cover-preview','admin-agenda',
  ];
@@ -405,6 +405,7 @@ function management(string $r,bool $p): void {
  case 'admin-appearance':manageAppearance($p);return;
  case 'admin-cover':manageCover($e,$p);return;
  case 'admin-event':eventEditor($e,$p);return;
+ case 'admin-reminder-test':if(!$p||!$e)break;adminReminderTest($e);
  case 'admin-registration-links':if(!$p)break;generateEventRegistrationLink($e);
  case 'admin-duplicate':
   if(!$p)break;
