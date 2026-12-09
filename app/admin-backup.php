@@ -20,6 +20,12 @@ function backupJobView(array $job): array {
   'download'=>$download===null?null:url('admin-backup-download',['b'=>$job['id']])];
 }
 
+function backupDisplaySize(int $bytes): string {
+ if($bytes>=1_000_000_000)return number_format($bytes/1_000_000_000,2,',','.').' GB';
+ if($bytes<10_000)return '< 0,01 MB';
+ return number_format($bytes/1_000_000,2,',','.').' MB';
+}
+
 function adminBackup(bool $post): void {
  $missing=backupDependencies();
  if($post){
@@ -31,19 +37,20 @@ function adminBackup(bool $post): void {
  $jobs=rows('SELECT * FROM backup_jobs ORDER BY id DESC LIMIT 50');
  $active=in_array($jobs[0]['status']??null,['queued','running'],true);
  $body=heading('Backup').'<section class=surface><h2>Backup completo</h2>'.
-  '<p>L’archivio cifrato contiene il database e i dati locali del portale. Per ripristinarlo serve la chiave privata age.</p>';
+  '<p>L’archivio cifrato contiene il database e i dati locali del portale. Per ripristinarlo serve la chiave privata age.</p>'.
+  '<p>Gli archivi rimangono sul server dopo il download e non scadono automaticamente. La rimozione è manuale.</p>';
  if($missing){
   $body.='<ul class=alert role=alert>';
   foreach($missing as $reason)$body.='<li>'.h($reason).'</li>';
   $body.='</ul>';
  }elseif(!$active)$body.=post('admin-backup').button('Crea backup completo').'</form>';
- $body.='</section><section class=surface><h2>Ultimi backup</h2>';
+ $body.='</section><section class=surface><h2>Ultimi backup</h2><p class=muted>La pagina mostra al massimo gli ultimi 50 lavori.</p>';
  if(!$jobs)$body.='<p class=muted>Nessun backup.</p>';
  foreach($jobs as $job){
   $view=backupJobView($job);
   $body.='<article><h3>Backup #'.$view['id'].' · '.h($view['label']).'</h3><p>'.
    h($view['date']).' · Schema '.$view['schema_version'].' · '.
-   ($view['size_bytes']===null?'Dimensione non disponibile':number_format($view['size_bytes'],0,',','.').' byte').'</p>';
+   ($view['size_bytes']===null?'Dimensione non disponibile':h(backupDisplaySize($view['size_bytes']))).'</p>';
   if($view['detail'])$body.='<p class=alert>'.h($view['detail']).'</p>';
   if($view['download'])$body.=a('admin-backup-download','Scarica backup',['b'=>$view['id']],'button');
   if(in_array($view['status'],['queued','running'],true))

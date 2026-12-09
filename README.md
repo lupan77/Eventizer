@@ -296,7 +296,7 @@ In **I miei eventi**, un account ordinario con email verificata può consultare 
 
 ### Configurare il backup completo
 
-L'archivio contiene lo schema PostgreSQL `amv_web`, gli asset locali e le impostazioni di Eventizer, incluso il segreto applicativo. Non contiene il codice, i ruoli PostgreSQL, le chiavi esterne o la configurazione del server web. Su un'installazione già attiva applica prima la migrazione descritta sopra; **Backup completo** richiede lo schema 7 o successivo, secondo la versione installata.
+L'archivio contiene lo schema PostgreSQL `amv_web`, gli asset locali (incluse le testate compatte per mobile) e le impostazioni di Eventizer, incluso il segreto applicativo. Il manifest registra formato, versione dello schema, data e checksum SHA-256 del dump, delle impostazioni e di ogni asset. Include la revisione applicativa se l'ambiente del worker espone `EVENTIZER_REVISION` (per esempio il commit del deploy) o se i sorgenti sono stati prodotti con `git archive`. Non contiene il codice, i ruoli PostgreSQL, le chiavi esterne o la configurazione del server web. Su un'installazione già attiva applica prima la migrazione descritta sopra; **Backup completo** richiede lo schema 7 o successivo, secondo la versione installata.
 
 1. **Sul server Eventizer**, installa `age`, il client PostgreSQL (`pg_dump` della stessa major del server o più recente) e PHP `zip`. Abilita `proc_open` sia in PHP-FPM sia nella CLI. Esempio per Ubuntu 24.04, PHP 8.3 e PostgreSQL 16 o precedente:
 
@@ -352,7 +352,8 @@ L'archivio contiene lo schema PostgreSQL `amv_web`, gli asset locali e le impost
      /usr/bin/php8.3 /var/www/eventizer/app/backup-worker.php
    ```
 
-3. Quando lo stato è **Pronto**, premi **Scarica backup**. Conserva il `.zip.age` fuori dal server e la chiave privata separatamente. I file in `storage/backups/` non scadono automaticamente. Per backup in cui database e asset devono corrispondere, evita scritture sul portale e sospendi gli altri worker durante la preparazione.
+3. `pg_dump` e `age` hanno ciascuno un limite di 15 minuti. Se un comando lo supera, il worker lo termina, porta il lavoro a **Errore** con il nome del comando e rilascia il lock. Controlla il carico del server e lo spazio disponibile prima di accodare un nuovo backup.
+4. Quando lo stato è **Pronto**, premi **Scarica backup**. Conserva il `.zip.age` fuori dal server e la chiave privata separatamente. La pagina mostra la dimensione in MB o GB e gli ultimi 50 lavori; il download non elimina il file e gli archivi in `storage/backups/` non scadono automaticamente. Pianifica la conservazione e rimuovi manualmente solo gli archivi scaduti già copiati altrove. Per backup in cui database e asset devono corrispondere, evita scritture sul portale e sospendi gli altri worker durante la preparazione.
 
 Se la pagina segnala che `pg_dump` e `age` non sono nel `PATH` o che manca `EVENTIZER_BACKUP_RECIPIENT`, controlla i pacchetti e il **pool che serve il sito**. Le variabili esportate nel terminale o impostate solo nel cron non valgono per PHP-FPM.
 
@@ -374,14 +375,80 @@ Decifra l'archivio solo su una macchina fidata dove hai sia il `.zip.age` sia il
 
 Apri lo ZIP dal percorso stampato con il tuo gestore di archivi. Se la chiave si trova altrove, modifica il percorso passato a `-i`. Lo ZIP decifrato contiene dati personali e segreti **in chiaro**: non inviarlo e non lasciarlo in cartelle condivise. Eliminalo quando hai finito. Per un ripristino dal wizard **non serve decifrare** il file: usa il `.zip.age` originale.
 
+### Preparare PHP-FPM e il server web per il ripristino
+
+Il wizard elabora il ripristino in **un'unica richiesta PHP-FPM**. `age` (decifratura), `pg_restore` (generazione dello script SQL) e `psql` (importazione e verifica) hanno **300 secondi ciascuno**, quindi fino a 900 secondi complessivi per i soli comandi. Aggiungi margine per upload, estrazione dello ZIP, checksum e scritture. I valori sotto sono un punto di partenza da provare con un archivio rappresentativo, non una garanzia per ogni dimensione. Aumentare i timeout web non modifica i limiti dei singoli comandi.
+
+1. **Installa i client sul server di destinazione.** Per Ubuntu 24.04, PHP 8.3 e dump compatibili con il client PostgreSQL 16:
+
+   ```bash
+   sudo apt update
+   sudo apt install -y age postgresql-client-16 php8.3-zip
+   ```
+
+   `postgresql-client-16` installa `pg_restore` e `psql`, non il server PostgreSQL. Per un dump generato con un client più recente, installa client compatibili e verifica anche la compatibilità del server di destinazione. Nel pool devono essere disponibili `zip`, `pdo_pgsql` e `proc_open`.
+
+2. **Modifica il pool effettivamente usato dal sito.** Confronta il socket o l'indirizzo nel `fastcgi_pass` di Nginx o nel gestore `proxy:…|fcgi://…` di Apache con `listen` nel pool. Usa preferibilmente un pool e un virtual host di collaudo dedicati. Nell'esempio il pool è `[eventizer]`, l'utente è `www-data` e il file è `/etc/php/8.3/fpm/pool.d/eventizer.conf`: apri il file effettivo con `sudo vi /etc/php/8.3/fpm/pool.d/eventizer.conf` e integra le direttive **nel blocco esistente**, senza duplicarlo. Mantieni eventuali directory già necessarie al sito. Se hai più versioni dei client, anteponi la directory dei binari scelti (su Ubuntu, per esempio `/usr/lib/postgresql/16/bin`).
+
+   ```ini
+   env[PATH] = /usr/local/bin:/usr/bin:/bin
+   env[EVENTIZER_BACKUP_IDENTITY] = "/percorso/riservato/eventizer.agekey"
+   request_terminate_timeout = 1200s
+   php_admin_value[max_execution_time] = 1200
+   php_admin_value[max_input_time] = 300
+   php_admin_value[upload_max_filesize] = 512M
+   php_admin_value[post_max_size] = 540M
+   ```
+
+   Imposta anche `EVENTIZER_INSTALLER_KEY` come nella [procedura del wizard](#2-completa-il-wizard). Il file privato `age` va **fuori dalla directory pubblica**, leggibile solo dall'utente del pool; anche le directory superiori devono consentirgli di raggiungerlo. `request_terminate_timeout` limita la durata reale della richiesta presa in carico da FPM; `max_execution_time` da solo non copre le attese dei processi esterni su Linux. `max_input_time` riguarda la lettura dell'input da parte di PHP: adattalo se il caricamento è lento. `post_max_size` deve superare `upload_max_filesize` per contenere anche il resto del modulo multipart. Verifica lo spazio per il file caricato nella directory temporanea di PHP, eventuali buffer del proxy, ZIP decifrato, dump e script SQL temporanei in `storage/`, nonché per il database.
+
+   ```bash
+   sudo /usr/sbin/php-fpm8.3 -t && sudo systemctl reload php8.3-fpm
+   sudo -u www-data env PATH=/usr/local/bin:/usr/bin:/bin sh -c \
+     'command -v psql pg_restore age && psql --version && pg_restore --version && age --version'
+   sudo -u www-data test -r /percorso/riservato/eventizer.agekey
+   ```
+
+   Adatta utente, percorsi e `PATH` all'esempio effettivamente configurato. Questi comandi verificano binari e permessi con l'utente di servizio; la verifica del **pool effettivo** si fa dal wizard, aprendo **Ripristino da backup** e controllando che non elenchi dipendenze mancanti. Non pubblicare una pagina `phpinfo()` per diagnosticare il problema: può esporre variabili riservate.
+
+3. **Configura solo il server web che usi.** Modifica con `vi` il virtual host HTTPS esistente, senza cambiare il socket, le regole di riscrittura o i divieti di accesso ad `app/` e `storage/`.
+
+   **Nginx → PHP-FPM:** inserisci `client_max_body_size` nel `server` di Eventizer e `fastcgi_read_timeout` nel blocco che contiene `fastcgi_pass` per `index.php`. Non metterlo soltanto in un `location /installazione` se `try_files` inoltra internamente a `index.php`.
+
+   ```nginx
+   # Nel server HTTPS di Eventizer:
+   client_max_body_size 540m;
+   # Nel location FastCGI effettivo:
+   fastcgi_read_timeout 1320s;
+   ```
+
+   ```bash
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+
+   **Apache → PHP-FPM (`mod_proxy_fcgi`):** nel `<VirtualHost>` HTTPS di Eventizer, non in `.htaccess`, imposta:
+
+   ```apache
+   ProxyTimeout 1320
+   LimitRequestBody 566231040
+   ```
+
+   `LimitRequestBody` è in byte (qui 540 MiB). Se il backend FastCGI ha un proprio `timeout=` su `ProxyPass` o `ProxySet`, adegua anche quello. Su Ubuntu:
+
+   ```bash
+   sudo apache2ctl configtest && sudo systemctl reload apache2
+   ```
+
+   Controlla anche eventuali reverse proxy, bilanciatori o CDN davanti al sito: i loro limiti di dimensione e di attesa della risposta non devono interrompere la richiesta prima di PHP-FPM. Per un ulteriore Nginx che inoltra via HTTP usa `proxy_read_timeout`, non `fastcgi_read_timeout`; per un limite assoluto conta anche la durata dell'upload. Se l'intermediario ha un limite fisso troppo breve, esegui il collaudo da un endpoint HTTPS riservato che non attraversa quell'intermediario, non da un wizard pubblico.
+
 ### Ripristinare un backup dal wizard
 
-1. Prepara una nuova installazione riservata, un database PostgreSQL vuoto e uno `storage/` senza dati di un altro portale. Installa `age`, un `pg_restore` compatibile con il dump e PHP `zip`; abilita `proc_open` e rendi i binari disponibili nel `PATH` del pool di destinazione.
-2. Sul server di destinazione, colloca la chiave privata corrispondente **fuori dalla directory pubblica**, leggibile solo dall'utente del pool. Configura la chiave d'installazione come indicato nella [procedura del wizard](#2-completa-il-wizard), aggiungi al pool `env[EVENTIZER_BACKUP_IDENTITY] = "/percorso/riservato/eventizer.agekey"` e ricarica PHP-FPM. Adegua `upload_max_filesize`, `post_max_size` (maggiore del limite del file), limiti e timeout del server web e lo spazio disponibile.
-3. In `/installazione`, inserisci il nome del portale e i dati **del PostgreSQL di destinazione**, inclusi TLS e CA. Seleziona **Ripristina da backup**, carica il `.zip.age` originale e premi **Continua**. Usa solo archivi provenienti da un'istanza fidata.
-4. Accedi con l'account amministratore del backup. Verifica eventi, asset, QR, URL pubblico e integrazioni prima di riaprire il portale. L'invio email resta disattivato: su un ambiente di test, lascialo spento. Terminato il ripristino, rimuovi dal server la copia della chiave privata e le variabili usate dal wizard.
+1. Prepara una nuova installazione riservata, un database PostgreSQL senza lo schema `amv_web` e uno `storage/` senza dati di un altro portale. Applica la [configurazione di PHP-FPM e del server web](#preparare-php-fpm-e-il-server-web-per-il-ripristino).
+2. In `/installazione`, inserisci il nome del portale e i dati **del PostgreSQL di destinazione**, inclusi TLS e CA. Seleziona **Ripristina da backup**, carica il `.zip.age` originale e premi **Continua**. Usa solo archivi di un'istanza fidata. Il wizard verifica i checksum prima di importare; i vecchi archivi in formato 1 restano leggibili, ma non hanno checksum individuali. La versione dello schema e la presenza di un amministratore attivo vengono controllate prima del commit: se la verifica fallisce, i dati non vengono importati.
+3. Se il wizard indica **Database importato, installazione incompleta**, correggi la causa e ripeti con **lo stesso archivio, host, porta e database**. Il wizard riprende senza reimportare i dati; non eliminare `storage/restore-intent.php` o i file già pubblicati. Se il browser riceve un timeout, controlla i log e aspetta che la richiesta precedente termini prima di riprovare: un errore del proxy non dimostra che l'importazione sia fallita.
+4. Accedi con l'amministratore del backup e verifica eventi, immagini (incluse le testate su mobile), QR, URL pubblico e integrazioni. L'invio email resta disattivato: su un ambiente di test, lascialo spento. Al termine, rimuovi la copia della chiave privata, `EVENTIZER_BACKUP_IDENTITY` e `EVENTIZER_INSTALLER_KEY`. Se avevi alzato i limiti solo per il ripristino, ripristina quelli precedenti, controlla le configurazioni e ricarica i servizi.
 
-Per il recupero da un tentativo interrotto, la riattivazione delle integrazioni e i backup manuali di vecchie versioni, consulta la [procedura tecnica di ripristino](Installazione_Eventizer.md#ripristina-un-backup-completo).
+Per abbandonare un tentativo, gestire i temporanei, riattivare le integrazioni o recuperare da un backup manuale, consulta la [procedura tecnica di ripristino](Installazione_Eventizer.md#ripristina-un-backup-completo).
 
 L'aggiornamento elimina dal database i vecchi campi fissi **Preferenza pranzo** e **Note e richieste particolari**. Le risposte alle domande personalizzate restano invariate.
 
@@ -393,6 +460,9 @@ La disattivazione di un account operativo o la modifica delle sue credenziali re
 | --- | --- |
 | Il wizard non si apre | HTTPS riconosciuto da PHP, `EVENTIZER_INSTALLER_KEY` disponibile agli effettivi processi PHP, `storage/` scrivibile, riscrittura degli URL. Per Apache controlla `mod_rewrite`; per Nginx controlla `try_files` e FastCGI. |
 | Il wizard non si collega a PostgreSQL | Host, porta, rete e firewall, `pg_hba.conf`, nome e password del ruolo, TLS e CA. Il wizard mostra la fase e il codice `SQLSTATE`; consulta i log di PHP-FPM. |
+| Il wizard segnala `psql`, `pg_restore` o `age` non disponibile | Controlla pacchetti, permessi e `env[PATH]` del pool collegato al socket effettivo, poi ricarica PHP-FPM. Non basta che il comando funzioni nella tua shell. |
+| Il caricamento restituisce `413` o il wizard non riceve l'archivio | Verifica il limite del corpo della richiesta a ogni livello (`client_max_body_size`, `LimitRequestBody`, proxy esterni) e i limiti PHP `upload_max_filesize` e `post_max_size`. |
+| Il ripristino restituisce `502` o `504` | Controlla i log del web server, del proxy e di PHP-FPM (per esempio `sudo journalctl -u php8.3-fpm --since "30 min ago"`). Verifica i timeout effettivi e lo stato del tentativo prima di riprovare. |
 | Un utente con accesso solo tramite codice non riesce ad accedere | Deve essere attivo **Exchange Online**. Disattivare l'invio non assegna una password agli account esistenti. I profili creati con l'invio disattivato, invece, usano la password scelta e, al passaggio a Exchange, confermano la propria email. |
 | Le email rimangono in coda | Controlla **Servizio email → Stato del worker**. Se l'ultimo passaggio è assente o risale a più di 3 minuti prima, controlla cron e i suoi log. Se il worker è attivo, verifica modalità, certificato, casella, autorizzazione Exchange e quote. Prima di ripetere un invio dall'esito incerto, controlla il report e la traccia Exchange. |
 | L'agenda è vuota o non aggiornata | Usa l'ID o l'URL della vista **All data** corretta, verifica l'accesso HTTPS in uscita e ripeti l'importazione dall'amministrazione. |

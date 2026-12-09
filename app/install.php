@@ -38,6 +38,8 @@ function initialize(): never {
    if(!$cfg){
     $restore=($_POST['restore']??null)==='1';
     $upload=$_FILES['backup_archive']??null;
+    if(!$restore&&is_file(RESTORE_INTENT))
+     throw new DomainException('C’è un tentativo di ripristino da verificare. Usa Ripristina da backup per continuare.');
     if($restore&&(($upload['error']??null)!==UPLOAD_ERR_OK||!is_string($upload['tmp_name']??null)||!is_uploaded_file($upload['tmp_name'])))
      throw new DomainException('Carica l’archivio .zip.age. Controlla i limiti di caricamento di PHP e del server web.');
     if(!$restore&&($upload['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE)
@@ -126,6 +128,8 @@ function initialize(): never {
   ($step===1?'<form method=post enctype="multipart/form-data" action="'.h(url('setup')).'">'.csrf():post('setup')).
   in('Chiave di installazione','key','','password');
  if($step===1){
+  $pendingRestore=is_file(RESTORE_INTENT);
+  if($pendingRestore)$body.='<p role=alert class=alert>Ripristino precedente da verificare. Se il database è già stato importato, ripeti con lo stesso database e archivio per completare l’installazione.</p>';
   $body.=in('Nome portale','site',PRODUCT_NAME).'<div class=split>'.in('Host PostgreSQL','host').in('Porta','port','5432','number').'</div>'.
    '<div class=split>'.in('Nome del database','name','amv_portale').in('Utente PostgreSQL','user','amv_app').'</div>'.
    in('Password PostgreSQL','dbpass','','password').'<label>Connessione PostgreSQL<select name=tls><option value=verify-full>Verifica certificato e nome</option><option value=require>TLS richiesto, ambiente di prova</option><option value=disable>Senza TLS, solo test locale</option></select></label>'.
@@ -133,9 +137,9 @@ function initialize(): never {
    '<details><summary>Credenziali temporanee per creare il database</summary>'.
     in('Utente di installazione','boot_user','','text',false).in('Password temporanea','boot_password','','password',false).
    '<p>Se il database esiste già, lascia vuoti questi campi. Le credenziali temporanee non vengono salvate.</p></details>'.
-   '<details'.(!empty($_POST['restore'])?' open':'').'><summary>Ripristino da backup</summary>'.
+   '<details'.($pendingRestore||!empty($_POST['restore'])?' open':'').'><summary>Ripristino da backup</summary>'.
    '<p>Usa un archivio Eventizer attendibile e un database vuoto. Le credenziali PostgreSQL sono quelle inserite sopra. Accederai con l’amministratore del backup.</p>'.
-   check('Ripristina da backup','restore',($_POST['restore']??null)==='1').
+   check('Ripristina da backup','restore',$pendingRestore||($_POST['restore']??null)==='1').
    '<label>Archivio Eventizer (.zip.age)<input type=file name=backup_archive accept=".age"></label>';
   $missing=backupDependencies(true);
   if($missing)$body.='<p class=muted>'.h(implode(' ',$missing)).'</p>';
