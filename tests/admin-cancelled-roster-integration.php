@@ -2,7 +2,8 @@
 declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
-foreach(['base','routes','navigation','appearance','public','pwa','seo','migrations','event-services','admin-roster'] as $file)
+foreach(['base','routes','navigation','appearance','public','pwa','seo','migrations','event-services','event-registration',
+ 'admin-roster','admin-reports','manage','access','participants'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
 function checkCancelledRoster(bool $condition,string $message): void {
@@ -12,13 +13,24 @@ function checkCancelledRoster(bool $condition,string $message): void {
 $dsn=getenv('EVENTIZER_TEST_PG_DSN');
 checkCancelledRoster(is_string($dsn)&&str_starts_with($dsn,'pgsql:'),'Set EVENTIZER_TEST_PG_DSN to a disposable PostgreSQL database.');
 $db=new PDO($dsn,null,null,[PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);
+$area='admin';
+if(isset($argv[1])){
+ $db->exec('SET search_path TO amv_web, pg_catalog');
+ $portalSchemaReady=true;
+ $staff=one('SELECT id,version FROM users WHERE email=?',[$argv[3]??'admin@example.test']);
+ $_SESSION=['uid'=>$staff['id'],'version'=>$staff['version']];
+ $_GET=['e'=>$argv[2]??''];
+ $_SERVER['REQUEST_URI']=$argv[1];
+ [$route]=requestRoute();
+ management($route,false);
+ exit;
+}
 checkCancelledRoster(!one("SELECT to_regnamespace('amv_web') AS name")['name'],'The test requires a database without the amv_web schema.');
 atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
 $db->exec('SET search_path TO amv_web, pg_catalog');
 migratePortalSchema();
 $staff=one("INSERT INTO users(name,email,admin) VALUES('Admin','admin@example.test',true) RETURNING id,version");
 $_SESSION=['uid'=>$staff['id'],'version'=>$staff['version']];
-$area='admin';
 $route='admin-cancelled';
 $events=rows("INSERT INTO events(title,slug,venue,description,start_at,end_at)
  VALUES('Conference','conference','Venue','Description',now(),now()+interval '1 day'),
@@ -49,5 +61,65 @@ try{
 }finally{ob_end_clean();}
 checkCancelledRoster(substr_count($html,'cancelled@example.test')===1&&!str_contains($html,'rebooked@example.test')&&
  !str_contains($html,'elsewhere@example.test'),'The roster must show distinct cancellations only for this event.');
+
+function runReport(string $path,int $event=0,string $staff='admin@example.test'): string {
+ $process=proc_open([PHP_BINARY,__FILE__,$path,(string)$event,$staff],[1=>['pipe','w'],2=>['pipe','w']],$pipes);
+ checkCancelledRoster(is_resource($process),'Starting the report request failed.');
+ $output=stream_get_contents($pipes[1]);fclose($pipes[1]);
+ $errors=stream_get_contents($pipes[2]);fclose($pipes[2]);
+ checkCancelledRoster(proc_close($process)===0&&$errors==='', 'Report request failed: '.$errors);
+ return $output;
+}
+
+function reportCsv(string $output): array {
+ checkCancelledRoster(str_starts_with($output,"\xEF\xBB\xBF"),'The report must return CSV.');
+ $stream=fopen('php://memory','w+');
+ fwrite($stream,substr($output,3));rewind($stream);
+ $columns=fgetcsv($stream,escape:'');
+ $items=[];
+ while($row=fgetcsv($stream,escape:'')){
+  $item=array_combine($columns,$row);
+  $items[$item['Email']]=$item;
+ }
+ fclose($stream);
+ return $items;
+}
+
+query("INSERT INTO portal_accounts(email,first_name,last_name,company,job,linkedin,password_hash)
+ VALUES('portal@example.test','Portal','Profile','=Example','Engineer','https://www.linkedin.com/in/example/','test-hash')");
+query("INSERT INTO portal_accounts(email,test_only,email_unverified,announcements)
+ VALUES('legacy@example.test',true,true,false)");
+query("INSERT INTO users(name,email) VALUES('Organizer','organizer@example.test')");
+query("INSERT INTO event_organizers(event_id,user_id) SELECT ?,id FROM users WHERE email='organizer@example.test'",[$event]);
+query("UPDATE events SET archived=true,registration_fields='{\"field_1\":{\"label\":\"Menu\",\"enabled\":false}}' WHERE id=?",[$event]);
+query("UPDATE people SET registration_answers='{\"field_1\":\"Vegetariano\"}' WHERE event_id=? AND email='rebooked@example.test' AND eligible",[$event]);
+foreach(['present@example.test'=>1,'desk@example.test'=>0] as $email=>$registered)
+ query("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,checked_in)
+  VALUES(?,'Another','Participant',?,?,?,now())",[$event,$email,bin2hex(random_bytes(16)),$registered]);
+
+$page=runReport('/amministrazione/report');
+checkCancelledRoster(str_contains($page,'/amministrazione/report/portale')&&str_contains($page,'/amministrazione/report/evento')&&
+ preg_match('~>Comunicazioni</a><a [^>]+>Report</a>~',$page)===1&&str_contains($page,'Archiviato'),
+ 'The Report tab must follow Comunicazioni and offer both exports, including archived events.');
+$output=runReport('/amministrazione/report/portale');
+$profiles=reportCsv($output);
+checkCancelledRoster(count($profiles)===2&&$profiles['portal@example.test']['Azienda']==="'=Example"&&
+ $profiles['portal@example.test']['Ruolo']==='Engineer'&&$profiles['legacy@example.test']['Tipo profilo']==='Test'&&
+ $profiles['legacy@example.test']['Data e ora verifica email']===''&&!str_contains($output,'test-hash'),
+ 'The portal export must include all profiles and safe profile data, but no credential secrets.');
+$path='/amministrazione/report/evento';
+$current=reportCsv(runReport($path,$event));
+checkCancelledRoster($current['rebooked@example.test']['Stato']==='In attesa di check-in',
+ 'Unchecked registrations must not be counted as no-shows before the event ends.');
+query("UPDATE events SET start_at=now()-interval '2 days',end_at=now()-interval '1 day' WHERE id=?",[$event]);
+$final=reportCsv(runReport($path,$event));
+checkCancelledRoster(count($final)===3&&$final['rebooked@example.test']['Stato']==='Assente'&&
+ $final['rebooked@example.test']['Domanda 1 - Menu']==='Vegetariano'&&$final['present@example.test']['Stato']==='Presente'&&
+ $final['cancelled@example.test']['Stato']==='Cancellato'&&$final['cancelled@example.test']['Data e ora annullamento']!==''&&
+ $final['cancelled@example.test']['Domanda 1 - Menu']==='',
+ 'The event export must include only its registrants, statuses, dates and retained answers.');
+foreach(['/amministrazione/report/portale',$path] as $export)
+ checkCancelledRoster(str_contains(runReport($export,$event,'organizer@example.test'),'riservata agli amministratori'),
+  'An organizer must not be able to download the administrative exports.');
 
 echo "Cancelled roster integration checks passed.\n";

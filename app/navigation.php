@@ -37,7 +37,7 @@ function portalAreaNavigation(?array $staff): string {
  $items=match($area){
   'admin'=>standard()&&flag($staff['admin'])&&$route!=='admin-login'?[
    ['admin','Gestione eventi'],['admin-users','Utenti e ruoli'],['admin-appearance','Aspetto del portale'],
-   ['admin-campaigns','Comunicazioni'],
+   ['admin-campaigns','Comunicazioni'],['admin-reports','Report'],
   ]:[],
   'desk'=>in_array($route,['desk-login','desk-account'],true)?[]:($event?[
    ['desk-fast','Scansiona QR',$event],
