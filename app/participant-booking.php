@@ -14,21 +14,25 @@ function participantCancellationToken(int $eventId,array $account,array $booking
   $_SESSION[csrfSessionKey()]);
 }
 
-function queueCancellationNotices(array $event,array $account,array $cancelled,bool $notifyAdmins=true): void {
+function queueCancellationNotices(array $event,array $account,array $cancelled,bool $selfCancellation=true): void {
  $address=$account['email'];
  $eventDetails=$event['title']."\n".formatEventTime($event['start_at']);
  enqueuePortalMail('live','cancellation',$address,'Iscrizione annullata | Eventizer',
   "La tua iscrizione è stata annullata.\n\n".$eventDetails,time()+86400,
   cancellation:['event_id'=>$event['id'],'account_id'=>$account['id'],'person_id'=>$cancelled['id'],
    'cancelled_at'=>$cancelled['cancelled_at']]);
- if(!$notifyAdmins||mailMode(participantMailSettings())!=='graph')return;
- $name=trim($account['first_name'].' '.$account['last_name']);
- $participant=$name===''?$address:$name.' <'.$address.'>';
+ if(!$selfCancellation)return;
+ $body="Un partecipante ha annullato la propria iscrizione.\n\n".$eventDetails;
+ if($event['contact_email']!==''){
+  queueEventContactNotice($event,$account,'cancellation',ADMIN_CANCELLATION_SUBJECT,$body,time()+86400);
+  return;
+ }
+ if(mailMode(participantMailSettings())!=='graph')return;
  $admins=rows('SELECT DISTINCT identity_email AS email FROM users WHERE admin AND active
   AND NOT test_only AND identity_email<>?',[$address]);
  foreach($admins as $admin){
   enqueuePortalMail('live','admin-alert',$admin['email'],ADMIN_CANCELLATION_SUBJECT,
-   "Un partecipante ha annullato la propria iscrizione.\n\n".$eventDetails."\n\nPartecipante\n".$participant,time()+86400);
+   $body.participantMailReference($account),time()+86400);
  }
 }
 

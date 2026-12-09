@@ -32,12 +32,16 @@ function ticketPng(string $badge): string {
 }
 
 function queueRegistrationNotice(array $event,array $account,string $badge,bool $resend=false): int {
- $body="La tua iscrizione è confermata.\n\n".$event['title']."\n".formatEventTime($event['start_at']).
-  "\n".eventAddress($event)."\n\nMostra il QR di questa email al desk per il check-in.";
+ $details=$event['title']."\n".formatEventTime($event['start_at'])."\n".eventAddress($event);
+ $body="La tua iscrizione è confermata.\n\n".$details."\n\nMostra il QR di questa email al desk per il check-in.";
  $expires=strtotime($event['end_at']);
  if($resend)$expires=max($expires,time()+86400);
- return enqueuePortalMail('live','registration',$account['email'],$resend?'Il tuo biglietto | Eventizer':'Iscrizione confermata | Eventizer',
+ $id=enqueuePortalMail('live','registration',$account['email'],$resend?'Il tuo biglietto | Eventizer':'Iscrizione confermata | Eventizer',
   $body,$expires,['badge'=>$badge,'event_id'=>(int)$event['id']]);
+ if(!$resend)
+  queueEventContactNotice($event,$account,'registration','Nuova iscrizione | Eventizer',
+   "Un partecipante si è iscritto all’evento.\n\n".$details,$expires);
+ return $id;
 }
 
 function ticketStillValid(array $ticket): bool {

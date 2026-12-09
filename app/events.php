@@ -199,6 +199,7 @@ function eventEditorForm(int $id,array $event,bool $globalAdmin,string $tab,?arr
    $input('Nome univoco nell’URL','slug',$event['slug']??'','text',true,'maxlength=90 pattern="[a-z0-9]+(-[a-z0-9]+)*" autocomplete=off').
    '</div><p class=muted>'.h(PRODUCT_URL).'/eventi/<span data-slug-preview>'.h($value('slug',$event['slug']??'')?:'nome-evento').'</span></p>'.
    $input('Email pubblica di contatto (facoltativa)','contact_email',$event['contact_email']??'','email',false,'maxlength=254').
+   '<p class=muted>Mostra il pulsante Contattaci e riceve le notifiche di iscrizione e di annullamento da parte dei partecipanti.</p>'.
    eventRichEditor($event,$draft,$failure).'</section><section class=surface data-event-panel=pubblicazione><h2>SEO - Immagine in evidenza</h2><div class=split>'.
    $input('Titolo SEO (facoltativo)','seo_title',$event['seo_title']??'','text',false,'maxlength=180').
    $input('Descrizione SEO (facoltativa)','seo_description',$event['seo_description']??'','text',false,'maxlength=450').
@@ -570,8 +571,9 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
     last_name=coalesce(nullif(last_name,''),?) WHERE id=?",[$first,$last,$account['id']]);
   }
   if(!$active&&!flag($account['email_unverified'])){
-   $booking=one('SELECT badge FROM people WHERE event_id=? AND portal_account_id=? AND eligible AND registered',[$id,$account['id']]);
-   queueRegistrationNotice($event,$account,$booking['badge']);
+   $booking=one('SELECT badge,first_name,last_name FROM people WHERE event_id=? AND portal_account_id=? AND eligible AND registered',
+    [$id,$account['id']]);
+   queueRegistrationNotice($event,$booking+$account,$booking['badge']);
   }
   query('DELETE FROM event_waitlist WHERE event_id=? AND account_id=?',[$id,$account['id']]);
   if($inviteOverCapacity)queueEventAdminAlert($event,'Iscrizione su invito oltre capienza',
