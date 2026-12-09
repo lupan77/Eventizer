@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=7;
+const PORTAL_SCHEMA_VERSION=8;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -41,6 +41,7 @@ function migratePortalSchema(): bool {
    if($version<5)query('UPDATE portal_accounts SET announcements=true
     WHERE NOT test_only AND NOT announcements AND preference_at IS NULL');
    query('ALTER TABLE events ADD COLUMN IF NOT EXISTS manually_completed boolean NOT NULL DEFAULT false');
+   query('ALTER TABLE mail_campaign_settings ADD COLUMN IF NOT EXISTS unsubscribe_link boolean NOT NULL DEFAULT false');
    foreach(['mail_campaigns','audit'] as $table){
     $constraint=$table.'_event_fk';
     if(!one('SELECT 1 FROM pg_constraint WHERE conrelid=CAST(? AS regclass) AND conname=?',[$table,$constraint]))

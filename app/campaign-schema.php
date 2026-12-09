@@ -54,8 +54,8 @@ SQL);
 }
 
 function campaignSettings(): array {
- return one('SELECT origin,per_minute,per_day FROM mail_campaign_settings')??
-  ['origin'=>'','per_minute'=>20,'per_day'=>4000];
+ return one('SELECT origin,per_minute,per_day,unsubscribe_link FROM mail_campaign_settings')??
+  ['origin'=>'','per_minute'=>20,'per_day'=>4000,'unsubscribe_link'=>false];
 }
 
 /** Reserves one app-wide sending attempt. Returns the wait in seconds when full. */

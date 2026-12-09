@@ -72,10 +72,13 @@ function processCampaignMail(array $settings,?callable $transport=null): ?string
  try{
   [$html,$images]=campaignContent($campaign['body'],true);
   if($campaign['audience']==='portal'){
-   $origin=campaignSettings()['origin'];
+   $campaignSettings=campaignSettings();
+   $origin=$campaignSettings['origin'];
    if($origin==='')throw new MailSendFailure('Indirizzo pubblico del portale mancante.');
-   $link=$origin.'/accedi/annulla-avvisi?t='.rawurlencode(campaignUnsubscribeToken($row['recipient']));
-   $html.='<hr><p><a href="'.h($link).'">Disattiva gli avvisi sui prossimi eventi</a></p>';
+   if(flag($campaignSettings['unsubscribe_link'])){
+    $link=$origin.'/accedi/annulla-avvisi?t='.rawurlencode(campaignUnsubscribeToken($row['recipient']));
+    $html.='<hr><p><a href="'.h($link).'">Disattiva gli avvisi sui prossimi eventi</a></p>';
+   }
   }
   if($transport)$transport($row['recipient'],$campaign['subject'],$html,$images);
   else sendGraphMail($settings['graph'],$row['recipient'],$campaign['subject'],$html,null,true,$images);

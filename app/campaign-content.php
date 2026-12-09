@@ -82,6 +82,7 @@ function campaignUnsubscribeToken(string $email): string {
 }
 
 function campaignUnsubscribe(bool $isPost): void {
+ if(!flag(campaignSettings()['unsubscribe_link']))error(404,'Gestisci gli avvisi da Profilo → Aggiornamento Eventi.');
  $value=$_GET['t']??'';
  if(!is_string($value)||strlen($value)>500)error(404,'Link non valido.');
  $encoded=explode('.',$value,2)[0];

@@ -24,7 +24,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 - **Capienza e lista d'attesa:** a capienza raggiunta, la scheda pubblica mostra **Posti esauriti** oppure **Entra in lista d'attesa**, se attiva. I link riservati per Sponsor, Speaker e Staff rispettano gli orari ma consentono l'iscrizione diretta anche oltre capienza. Quando si libera un posto, il primo in coda può confermarlo entro la durata configurata per l'evento (1–168 ore, 24 di default), e comunque prima dell'inizio dell'evento o della chiusura delle iscrizioni. Lo stato e la scadenza sono visibili in **I miei eventi** anche senza email.
 - **I miei eventi:** stato di iscrizioni e lista d'attesa, biglietto personale con QR visualizzabile a schermo intero e reinviabile via email. L'annullamento invalida il biglietto, elimina le risposte alle domande personalizzate e libera il posto se non è già stato registrato il check-in. In caso di reiscrizione le domande attive vanno compilate di nuovo.
 - **La mia agenda:** salvataggio delle sessioni preferite e segnalazione di sovrapposizioni. Dopo l'evento, chi ha fatto il check-in può lasciare voto e commento se il feedback è abilitato.
-- **Profilo:** aggiorna nome, cognome, azienda o community, ruolo professionale, URL LinkedIn e foto. **Dati Sponsor** gestisce la condivisione per ogni evento. Gli aggiornamenti sono attivi per i nuovi profili, anche quelli creati al Desk. Si possono disattivare da **Aggiornamento Eventi** o dal link di disiscrizione ricevuto via email.
+- **Profilo:** aggiorna nome, cognome, azienda o community, ruolo professionale, URL LinkedIn e foto. **Dati Sponsor** gestisce la condivisione per ogni evento. Gli aggiornamenti sono attivi per i nuovi profili, anche quelli creati al Desk, e si possono disattivare da **Profilo → Aggiornamento Eventi**.
 
 ### Amministrazione
 
@@ -124,6 +124,8 @@ Al ritorno della rete le scansioni vengono inviate automaticamente. Il contatore
 Per un promemoria, imposta **Promemoria automatico** da 1 a 30 giorni prima e personalizza il **Testo del promemoria automatico**. Puoi usare grassetto, corsivo, sottolineatura, titoli, dimensione del carattere, elenchi e link HTTPS. Se il testo è vuoto, viene usato quello standard. I dettagli dell'evento, il link per annullare e il QR vengono aggiunti automaticamente, con il link alla mappa quando disponibile.
 
 Per un messaggio manuale usa **Scrivi agli iscritti** nella scheda evento, oppure crea una bozza da **Comunicazioni**. Scegli fra iscritti a un evento e account verificati con avvisi attivi. L'editor delle campagne permette anche fino a tre immagini JPG o PNG da 500 kB ciascuna.
+
+In **Comunicazioni → Limiti e link**, l'indirizzo pubblico HTTPS è obbligatorio per le comunicazioni agli iscritti al portale. Il link di disiscrizione è un'opzione separata, disattivata per impostazione predefinita.
 
 Con Exchange Online attivo, usa **Invia una prova alla mia email** per mandare il messaggio corrente, immagini comprese, al solo indirizzo del tuo account amministratore. L'oggetto inizia con `[TEST]`; la prova non salva la bozza e non include il link di disiscrizione. Se cambi oggetto, messaggio o destinatari, devi salvare la bozza prima di metterla in coda o programmarla.
 
