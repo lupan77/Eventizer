@@ -248,12 +248,13 @@ function deleteGlobalUser(int $identityId,int $adminId): never {
   query('DELETE FROM participant_applications WHERE email=?',[$address]);
   query('DELETE FROM mail_campaign_recipients WHERE lower(btrim(recipient))=?',[$address]);
   query('DELETE FROM mail_outbox WHERE lower(btrim(recipient))=?',[$address]);
-  // Administrative cancellation notices may refer to the participant without using their address as recipient.
-  foreach(query("SELECT id,payload FROM mail_outbox WHERE payload IS NOT NULL AND kind IN ('admin-alert','cancellation')") as $mail){
+  // Organizer notices can contain the participant's address without using it as the recipient.
+  foreach(query("SELECT id,payload FROM mail_outbox WHERE payload IS NOT NULL AND kind IN ('registration','admin-alert','cancellation')") as $mail){
    $message=json_decode(openMailData($mail['payload'],'message'),true,8,JSON_THROW_ON_ERROR);
-   if($message['subject']===ADMIN_CANCELLATION_SUBJECT&&
+   if(strtolower($message['event_contact']['participant_email']??'')===$address||
+    ($message['subject']===ADMIN_CANCELLATION_SUBJECT&&
     (str_ends_with(strtolower($message['body']),"\npartecipante\n".$address)||
-     str_ends_with(strtolower($message['body']),'<'.$address.'>')))
+     str_ends_with(strtolower($message['body']),'<'.$address.'>'))))
     query('DELETE FROM mail_outbox WHERE id=?',[$mail['id']]);
   }
   query("UPDATE sponsor_downloads SET actor='Utente eliminato',user_id=NULL WHERE user_id IN ($staff) OR lower(btrim(actor))=?",[$address,$address]);

@@ -58,11 +58,12 @@ function queuePortalMail(array $settings,string $kind,string $recipient,string $
  return enqueuePortalMail($mode,$kind,$recipient,$subject,$body,$expires);
 }
 
-function enqueuePortalMail(string $mode,string $kind,string $recipient,string $subject,string $body,?int $expires,array $ticket=[],array $offer=[],array $links=[],string $formatted='',array $cancellation=[]): int {
+function enqueuePortalMail(string $mode,string $kind,string $recipient,string $subject,string $body,?int $expires,array $ticket=[],array $offer=[],array $links=[],string $formatted='',array $cancellation=[],array $eventContact=[]): int {
  $content=['subject'=>$subject,'body'=>$body];
  if($ticket)$content['ticket']=$ticket;
  if($offer)$content['offer']=$offer;
  if($cancellation)$content['cancellation']=$cancellation;
+ if($eventContact)$content['event_contact']=$eventContact;
  if($links)$content['links']=$links;
  if($formatted!=='')$content['formatted']=$formatted;
  $payload=sealMailData(json_encode($content,JSON_THROW_ON_ERROR),'message');
@@ -70,6 +71,19 @@ function enqueuePortalMail(string $mode,string $kind,string $recipient,string $s
  $row=one('INSERT INTO mail_outbox(transport,kind,recipient,payload,state,expires_at)
   VALUES(?,?,?,?,?,coalesce(to_timestamp(?),\'infinity\'::timestamptz)) RETURNING id',[$mode,$kind,$recipient,$payload,$state,$expires]);
  return (int)$row['id'];
+}
+
+function participantMailReference(array $participant): string {
+ $name=trim($participant['first_name'].' '.$participant['last_name']);
+ $address=$participant['email'];
+ return "\n\nPartecipante\n".($name===''?$address:$name.' <'.$address.'>');
+}
+
+function queueEventContactNotice(array $event,array $participant,string $kind,string $subject,string $body,int $expires): void {
+ $address=$event['contact_email'];
+ if($address===''||flag($event['test_only'])||strcasecmp($address,$participant['email'])===0)return;
+ enqueuePortalMail('live',$kind,$address,$subject,$body.participantMailReference($participant),$expires,
+  eventContact:['event_id'=>$event['id'],'participant_email'=>$participant['email']]);
 }
 
 function cancellationNoticeCurrent(array $cancellation): bool {
@@ -110,20 +124,25 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null): ?a
   $message=json_decode(openMailData($row['payload'],'message'),true,8,JSON_THROW_ON_ERROR);
   $ticket=$message['ticket']??null;
   $offer=$message['offer']??null;
-  $legacyAdminCancellation=$row['kind']==='cancellation'&&$message['subject']===ADMIN_CANCELLATION_SUBJECT;
+  $eventContact=$message['event_contact']??null;
+  $legacyAdminCancellation=!$eventContact&&$row['kind']==='cancellation'&&$message['subject']===ADMIN_CANCELLATION_SUBJECT;
   $adminAlert=$row['kind']==='admin-alert'||$legacyAdminCancellation;
-  if($legacyAdminCancellation&&strtotime($row['created_at'])<=time()-86400){
+  if($eventContact&&!one('SELECT 1 FROM events WHERE id=? AND NOT test_only AND contact_email=?',
+   [$eventContact['event_id'],$row['recipient']])){
+   $state='expired';
+   $detail='Il destinatario non è più il contatto pubblico dell’evento.';
+  }elseif($legacyAdminCancellation&&strtotime($row['created_at'])<=time()-86400){
    $state='expired';
    $detail='Avviso amministrativo scaduto.';
   }elseif($adminAlert&&
    !one('SELECT 1 FROM users WHERE identity_email=lower(btrim(?)) AND active AND admin AND NOT test_only',[$row['recipient']])){
    $state='expired';
    $detail='Il destinatario non è più un amministratore attivo.';
-  }elseif(!$adminAlert&&!in_array($row['kind'],['code','probe'],true)&&
+  }elseif(!$eventContact&&!$adminAlert&&!in_array($row['kind'],['code','probe'],true)&&
    one('SELECT 1 FROM portal_accounts WHERE identity_email=lower(btrim(?)) AND NOT test_only AND email_unverified',[$row['recipient']])){
    $state='expired';
    $detail='Indirizzo email non ancora verificato.';
-  }elseif($row['kind']==='cancellation'&&!$adminAlert&&
+  }elseif(!$eventContact&&$row['kind']==='cancellation'&&!$adminAlert&&
    (!isset($message['cancellation'])||!cancellationNoticeCurrent($message['cancellation']))){
    $state='expired';
    $detail='Annullamento non più verificabile o iscrizione ripristinata.';
