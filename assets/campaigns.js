@@ -87,8 +87,8 @@ if (emailEditor) {
     data.append('csrf', form.elements.csrf.value);
     data.append('image', image);
     status.textContent = 'Caricamento immagine…';
-    const submit = form.querySelector('button:not([type=button])');
-    submit.disabled = true;
+    const submits = form.querySelectorAll('button:not([type]), button[type=submit]');
+    for (const submit of submits) submit.disabled = true;
     try {
       const response = await fetch(emailEditor.dataset.upload, {method: 'POST', body: data});
       if (!response.ok) throw new Error();
@@ -102,7 +102,10 @@ if (emailEditor) {
       status.textContent = 'Immagine inserita.';
     } catch {
       status.textContent = 'Caricamento non riuscito. Usa JPG o PNG fino a 500 kB.';
-    } finally { file.value = ''; submit.disabled = false; }
+    } finally {
+      file.value = '';
+      for (const submit of submits) submit.disabled = false;
+    }
   });
 }
 

@@ -153,7 +153,7 @@ function portalStylesheet(): string {
 }
 function portalEditorAssets(): string {
  $extra=!empty($GLOBALS['campaign_assets'])?
-  '<link rel=stylesheet href="'.h(asset('campaigns.css').'?v=3').'"><script defer src="'.h(asset('campaigns.js').'?v=3').'"></script>':'';
+  '<link rel=stylesheet href="'.h(asset('campaigns.css').'?v=3').'"><script defer src="'.h(asset('campaigns.js').'?v=4').'"></script>':'';
  if(!empty($GLOBALS['event_assets']))$extra.='<link rel=stylesheet href="'.h(asset('events.css').'?v=13').'"><script defer src="'.h(asset('events.js').'?v=3').'"></script>';
  return $extra;
 }
