@@ -2,6 +2,7 @@
 .campaign-entry p{margin:.25rem 0 0}
 .campaign-compose,.campaign-compose+.surface{max-width:54rem;margin-inline:auto}
 .campaign-compose,.campaign-editor,.campaign-compose+.surface{margin-block:1rem}
+[data-campaign-send]:disabled button{opacity:.55;cursor:not-allowed}
 .campaign-rich{min-height:12rem;border:1px solid #53667c;border-radius:.5rem;padding:1rem;background:#fff;color:#152436;overflow-wrap:anywhere}
 .campaign-rich p{margin:.7rem 0}
 .campaign-rich img{max-width:100%;height:auto}

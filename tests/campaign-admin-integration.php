@@ -88,6 +88,35 @@ try{
  query('DELETE FROM mail_campaign_images WHERE token=?',[$token]);
 }
 
+$event=one("INSERT INTO events(title,slug,venue,description,start_at,end_at)
+ VALUES('Conference','conference','Venue','',now(),now()+interval '1 day') RETURNING id");
+[$savedHtml]=campaignMessage('Subject',$message);
+$draft=one("INSERT INTO mail_campaigns(audience,event_id,subject,body) VALUES('event',?,'Subject',?) RETURNING *",
+ [$event['id'],$savedHtml]);
+$input=['audience'=>'event','event_id'=>(string)$event['id'],'subject'=>'Subject','body'=>campaignContent($savedHtml,false)[0]];
+checkCampaign(campaignDraftMatches($draft,$input),'Browser preview HTML with image URLs must still match the saved draft.');
+foreach([
+ ['body'=>'<p>New text tested but not saved</p>'],
+ ['subject'=>'New subject'],
+ ['audience'=>'portal'],
+ ['event_id'=>(string)($event['id']+1)],
+] as $change){
+ foreach(['now','later'] as $when){
+  $_POST=$change+$input+['when'=>$when,'send_at'=>(new DateTimeImmutable('+1 day'))->format('Y-m-d\TH:i')];
+  try{
+   scheduleCampaign((int)$draft['id']);
+   throw new RuntimeException('An unsaved draft was scheduled.');
+  }catch(DomainException $error){
+   checkCampaign(str_contains($error->getMessage(),'Salva le modifiche prima di inviare.'),
+    'Both sending actions must reject editor changes not saved to the draft.');
+  }
+ }
+}
+$_POST=[];
+checkCampaign(one('SELECT state,body FROM mail_campaigns WHERE id=?',[$draft['id']])===['state'=>'draft','body'=>$savedHtml],
+ 'Rejecting unsaved changes must not send or change the draft.');
+query('DELETE FROM mail_campaigns WHERE id=?',[$draft['id']]);
+
 $ids=[];
 foreach(['draft','scheduled','running','cancelled','completed','completed','completed'] as $state){
  $ids[$state][]=(int)one("INSERT INTO mail_campaigns(audience,subject,body,state)

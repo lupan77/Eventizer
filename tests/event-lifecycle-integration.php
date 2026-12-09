@@ -74,11 +74,21 @@ $token=str_repeat('b',32);
 query('INSERT INTO mail_campaign_images(token,admin_id,campaign) VALUES(?,?,?)',[$token,$uid,$campaign['id']]);
 query('ALTER TABLE mail_outbox DROP COLUMN event_id');
 query('UPDATE portal_schema_version SET version=5');
+$unreadable=[];
+foreach(['not encrypted',sealMailData('{invalid JSON','message'),sealMailData('"not a message"','message')] as $payload){
+ $bad=one("INSERT INTO mail_outbox(transport,kind,recipient,payload,state,expires_at)
+  VALUES('live','registration',?,?,'queued',now()+interval '1 hour') RETURNING id",[$account['email'],$payload]);
+ $unreadable[$bad['id']]=$payload;
+}
 $legacy=one("INSERT INTO mail_outbox(transport,kind,recipient,payload,state,expires_at)
  VALUES('live','registration',?,?,'queued',now()+interval '1 hour') RETURNING id",[$account['email'],
  sealMailData(json_encode(['ticket'=>['event_id'=>$id]],JSON_THROW_ON_ERROR),'message')]);
-checkLifecycle(migratePortalSchema()&&(int)one('SELECT event_id FROM mail_outbox WHERE id=?',[$legacy['id']])['event_id']===$id,
- 'The upgrade must recover event references present in existing mail.');
+checkLifecycle(migratePortalSchema()&&!migratePortalSchema()&&
+ (int)one('SELECT event_id FROM mail_outbox WHERE id=?',[$legacy['id']])['event_id']===$id,
+ 'Unreadable mail must not interrupt the upgrade or prevent recovery of valid event references.');
+foreach($unreadable as $mailId=>$payload)
+ checkLifecycle(one('SELECT event_id,payload FROM mail_outbox WHERE id=?',[$mailId])===['event_id'=>null,'payload'=>$payload],
+  'Unreadable messages must remain unchanged and unlinked.');
 $mail=enqueuePortalMail('test','registration',$account['email'],'Ticket','Body',time()+600,['event_id'=>$id]);
 $globalMail=enqueuePortalMail('test','probe',$account['email'],'Probe','Body',time()+600);
 audit('event-scoped entry',$id);

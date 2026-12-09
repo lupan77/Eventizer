@@ -50,12 +50,13 @@ function campaignAdmin(string $route,bool $isPost): void {
  }
  if($route==='admin-campaign'&&$isPost){
   $action=field('action');
+  if($action===''&&isset($_POST['when']))$action='schedule';
   if($action==='save')saveCampaign($id,(int)$admin['id']);
   if($action==='send-test'){
    $campaign=$id?one('SELECT * FROM mail_campaigns WHERE id=?',[$id]):null;
    if($id&&!$campaign)error(404,'Comunicazione non trovata.');
    if($campaign&&$campaign['state']!=='draft')throw new DomainException('Puoi inviare una prova solo dall’editor.');
-   $input=['audience'=>field('audience'),'event_id'=>field('event_id'),'subject'=>field('subject',1020),'body'=>field('body',80000)];
+   $input=campaignDraftInput();
    $settings=participantMailSettings();
    try{
     $eventId=$input['audience']==='event'&&$input['event_id']!==''?
@@ -243,6 +244,18 @@ function campaignMessage(string $subject,string $raw): array {
  return [$html,array_keys($images)];
 }
 
+function campaignDraftInput(): array {
+ return ['audience'=>field('audience'),'event_id'=>field('event_id'),'subject'=>field('subject',1020),'body'=>field('body',80000)];
+}
+
+function campaignDraftMatches(array $campaign,array $input): bool {
+ if($input['audience']!==$campaign['audience']||$input['subject']!==$campaign['subject']||
+  ($input['audience']==='event'&&$input['event_id']!==(string)$campaign['event_id'])||
+  !mb_check_encoding($input['body'],'UTF-8')||!class_exists(DOMDocument::class))return false;
+ $images=[];
+ return cleanRichText($input['body'],$images,true,true)===$campaign['body'];
+}
+
 function queueCampaignTest(array $settings,int $id,array $admin,string $subject,string $raw,?int $eventId=null): int {
  if(mailMode($settings)!=='graph')throw new DomainException('Attiva prima Exchange Online.');
  $recipient=$admin['email'];
@@ -293,8 +306,6 @@ function saveCampaign(int $id,int $adminId): never {
 }
 
 function scheduleCampaign(int $id): never {
- $mode=mailMode(participantMailSettings());
- if($mode!=='graph')throw new DomainException('Attiva Exchange Online per inviare comunicazioni.');
  $when=null;
  $action=field('when');
  if($action==='later'){
@@ -305,9 +316,13 @@ function scheduleCampaign(int $id): never {
    throw new DomainException('Indica una data e ora future nel fuso Europe/Rome.');
   $when=$time->format(DATE_ATOM);
  }elseif($action!=='now')throw new DomainException('Scegli quando inviare la comunicazione.');
- atomic(function()use($id,$mode,$when){
+ atomic(function()use($id,$when){
   $campaign=one("SELECT * FROM mail_campaigns WHERE id=? AND state='draft' FOR UPDATE",[$id]);
   if(!$campaign)throw new DomainException('La comunicazione è già stata programmata.');
+  if(!campaignDraftMatches($campaign,campaignDraftInput()))
+   throw new DomainException('La bozza non corrisponde all’editor. Salva le modifiche prima di inviare.');
+  $mode=mailMode(participantMailSettings());
+  if($mode!=='graph')throw new DomainException('Attiva Exchange Online per inviare comunicazioni.');
   if($mode!=='test'){
    if($campaign['audience']==='portal'&&campaignSettings()['origin']==='')
     throw new DomainException('Indica l’indirizzo pubblico del portale nelle impostazioni Comunicazioni.');
@@ -326,13 +341,14 @@ function editCampaign(?array $campaign,?array $input=null): void {
  $audience=$input['audience']??$campaign['audience']??'event';
  $selectedEvent=(int)($input['event_id']??($campaign?$campaign['event_id']:id('e')));
  $mode=mailMode(participantMailSettings());
+ $dirty=$campaign&&$input!==null&&!campaignDraftMatches($campaign,$input);
  $options='<option value="">Scegli un evento</option>';
  foreach(rows('SELECT id,title,start_at FROM events WHERE NOT archived AND NOT test_only ORDER BY start_at DESC') as $event)
   $options.='<option value="'.h($event['id']).'"'.($selectedEvent===(int)$event['id']?' selected':'').'>'.
    h($event['title'].' · '.formatEventTime($event['start_at'])).'</option>';
  $body=heading($campaign?'Bozza comunicazione':'Nuova comunicazione','Comunicazioni').
-  campaignNavigation($campaign?'admin-campaigns':'admin-campaign').'<section class="surface campaign-compose">'.
-  post('admin-campaign',$params).
+  campaignNavigation($campaign?'admin-campaigns':'admin-campaign').post('admin-campaign',$params).
+  '<section class="surface campaign-compose">'.
   '<label>Destinatari<select name=audience data-campaign-audience><option value=event>Iscritti a un evento</option>'.
   '<option value=portal'.($audience==='portal'?' selected':'').'>Iscritti al portale con avvisi attivi</option></select></label>'.
   '<label data-campaign-event>Evento<select name=event_id>'.$options.'</select></label>'.
@@ -341,17 +357,19 @@ function editCampaign(?array $campaign,?array $input=null): void {
   '<div class=toolbar><button name=action value=save>Salva bozza</button>'.
   ($mode==='graph'?'<button name=action value=send-test class=secondary>Invia una prova alla mia email</button>':'').'</div>'.
   ($mode==='graph'?'<p class=muted>La prova usa il testo corrente e non viene inviata agli iscritti.</p>':'').
-  '</form></section>';
+  '</section>';
  if($campaign){
   $size=count(campaignAddresses($campaign));
   $body.='<section class=surface><h2>Invio</h2><p>'.h($size===1?'1 indirizzo valido al momento.':$size.' indirizzi validi al momento.').' Il pubblico viene ricalcolato all’avvio.</p>'.
    '<p>'.h(campaignAudienceLabel($campaign)).'</p>'.
-   ($mode!=='graph'?'<p>Attiva Exchange Online per programmare l’invio.</p>':post('admin-campaign',$params).'<input type=hidden name=action value=schedule>'.
+   ($mode!=='graph'?'<p>Attiva Exchange Online per programmare l’invio.</p>':
+   '<p class=muted data-campaign-unsaved role=status'.($dirty?'':' hidden').'>Salva le modifiche alla bozza prima di inviare.</p>'.
+   '<fieldset data-campaign-send'.($dirty?' disabled':'').'><legend>Invio ai destinatari</legend>'.
    '<div class=toolbar><button name=when value=now>Metti in coda ora</button></div>'.
    in('Data e ora in Italia','send_at','','datetime-local',false).
-   '<button name=when value=later class=secondary>Programma invio</button></form>').'</section>';
+   '<button name=when value=later class=secondary>Programma invio</button></fieldset>').'</section>';
  }
- campaignPage('Comunicazione',$body);
+ campaignPage('Comunicazione',$body.'</form>');
 }
 
 function emailEditor(string $name,string $label,string $html,bool $withImages=false,bool $preview=false,

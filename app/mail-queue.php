@@ -61,7 +61,7 @@ function queuePortalMail(array $settings,string $kind,string $recipient,string $
 function mailPayloadEvent(array $content): ?int {
  $id=$content['ticket']['event_id']??$content['offer']['event_id']??
   $content['cancellation']['event_id']??$content['event_contact']['event_id']??null;
- return $id===null?null:(int)$id;
+ return filter_var($id,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]])?:null;
 }
 
 function backfillEventOutbox(): void {
@@ -69,7 +69,13 @@ function backfillEventOutbox(): void {
  query('UPDATE mail_outbox m SET event_id=p.event_id FROM ticket_resends t JOIN people p ON p.id=t.person_id
   WHERE m.id=t.outbox_id AND m.event_id IS NULL');
  foreach(query("SELECT id,payload FROM mail_outbox WHERE event_id IS NULL AND kind NOT IN ('code','probe') AND payload IS NOT NULL") as $row){
-  $message=json_decode(openMailData($row['payload'],'message'),true,8,JSON_THROW_ON_ERROR);
+  try{
+   $message=json_decode(openMailData($row['payload'],'message'),true,8,JSON_THROW_ON_ERROR);
+   if(!is_array($message))throw new DomainException('Formato messaggio non valido.');
+  }catch(DomainException|JsonException){
+   error_log('Eventizer: messaggio storico #'.(int)$row['id'].' illeggibile; collegamento all’evento saltato.');
+   continue;
+  }
   $eventId=mailPayloadEvent($message);
   if($eventId!==null)query('UPDATE mail_outbox SET event_id=(SELECT id FROM events WHERE id=?) WHERE id=?',[$eventId,$row['id']]);
  }

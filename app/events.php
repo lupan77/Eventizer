@@ -153,27 +153,27 @@ function eventEditor(int $id,bool $saving): void {
   if($globalAdmin)$body.=($archived?
    '<p>Evento archiviato: non è visibile sul sito. Rimuovilo dall’archivio per riabilitarlo.</p>':
    '<p>L’archivio nasconde l’evento dal sito e conserva i dati per i ruoli autorizzati.</p>').
-   post('admin-archive',$params).'<input type=hidden name=archived value="'.($archived?'0':'1').'">'.
+   '<div class=toolbar>'.post('admin-archive',$params).'<input type=hidden name=archived value="'.($archived?'0':'1').'">'.
    button($archived?'Rimuovi dall’archivio':'Archivia evento','secondary').'</form>'.
    post('admin-duplicate',$params).button('Duplica come bozza','secondary').'</form>'.
-   a('admin-delete','Elimina evento',$params,'button danger');
+   a('admin-delete','Elimina evento',$params,'button danger').'</div>';
   $body.='</section>';
- }
-
- function eventDeletionPage(array $event,int $adminId,string $error=''): void {
-  $params=['e'=>$event['id']];
-  $code=eventDeletionChallenge((int)$event['id'],$adminId);
-  page('Elimina evento',heading('Elimina evento',$event['title']).'<section class="surface setup">'.
-   '<p class=alert>L’eliminazione è definitiva: iscrizioni, presenze, badge, contatti e gli altri dati dell’evento saranno rimossi. '.
-   'Gli account globali restano disponibili. Le email già inviate non possono essere ritirate.</p>'.
-   ($error!==''?'<p class=alert role=alert>'.h($error).'</p>':'').
-   post('admin-delete',$params).
-   in('Digita il codice di 8 cifre: '.$code,'confirm_code','','text',true,'inputmode=numeric pattern="[0-9]{8}" maxlength=8 autocomplete=off').
-   '<div class=row>'.a('admin-event','Annulla',$params+['scheda'=>'pubblicazione'],'button secondary').
-   button('Elimina definitivamente','danger').'</div></form></section>');
  }
  if($id)$body.='</div>';
  page('Evento',$body);
+}
+
+function eventDeletionPage(array $event,int $adminId,string $error=''): void {
+ $params=['e'=>$event['id']];
+ $code=eventDeletionChallenge((int)$event['id'],$adminId);
+ page('Elimina evento',heading('Elimina evento',$event['title']).'<section class="surface setup">'.
+  '<p class=alert>L’eliminazione è definitiva: iscrizioni, presenze, badge, contatti e gli altri dati dell’evento saranno rimossi. '.
+  'Gli account globali restano disponibili. Le email già inviate non possono essere ritirate.</p>'.
+  ($error!==''?'<p class=alert role=alert>'.h($error).'</p>':'').
+  post('admin-delete',$params).
+  in('Digita il codice di 8 cifre: '.$code,'confirm_code','','text',true,'inputmode=numeric pattern="[0-9]{8}" maxlength=8 autocomplete=off').
+  '<div class=row>'.a('admin-event','Annulla',$params+['scheda'=>'pubblicazione'],'button secondary').
+  button('Elimina definitivamente','danger').'</div></form></section>');
 }
 
 function eventEditorRecovery(int $id): void {
