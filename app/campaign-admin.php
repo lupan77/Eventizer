@@ -30,20 +30,22 @@ function campaignAdmin(string $route,bool $isPost): void {
   if($isPost){
    $origin=rtrim(field('origin',512),'/');
    $parts=parse_url($origin);
-   if($origin!==''&&(!campaignHttps($origin)||isset($parts['query'])||isset($parts['fragment'])))
+   if(!campaignHttps($origin)||isset($parts['query'])||isset($parts['fragment']))
     throw new DomainException('Inserisci l’indirizzo HTTPS del portale, con l’eventuale sottocartella.');
    $minute=filter_var(field('minute'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>25]]);
    $day=filter_var(field('day'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>9500]]);
    if(!$minute||!$day)throw new DomainException('Imposta valori nei limiti indicati.');
-   query('INSERT INTO mail_campaign_settings(singleton,origin,per_minute,per_day) VALUES(true,?,?,?)
-    ON CONFLICT(singleton) DO UPDATE SET origin=excluded.origin,per_minute=excluded.per_minute,per_day=excluded.per_day',[$origin,$minute,$day]);
+   query('INSERT INTO mail_campaign_settings(singleton,origin,per_minute,per_day,unsubscribe_link) VALUES(true,?,?,?,?)
+    ON CONFLICT(singleton) DO UPDATE SET origin=excluded.origin,per_minute=excluded.per_minute,per_day=excluded.per_day,
+    unsubscribe_link=excluded.unsubscribe_link',[$origin,$minute,$day,(int)(field('unsubscribe_link')==='1')]);
    audit('impostazioni comunicazioni aggiornate');
    flash('Impostazioni salvate.');amvRedirect($route);
   }
   $settings=campaignSettings();
   page('Limiti e link',heading('Limiti e link','Comunicazioni').campaignNavigation('admin-campaign-settings').'<section class="surface setup">'.
    '<p>Usa una quota compatibile con il limite tenant e con gli altri invii della casella.</p>'.post($route).
-   in('Indirizzo pubblico HTTPS per i link di disiscrizione','origin',$settings['origin'],'url',false,'placeholder="'.h(PRODUCT_URL).'"').
+   in('Indirizzo pubblico HTTPS del portale','origin',$settings['origin'],'url',true,'placeholder="'.h(PRODUCT_URL).'"').
+   check('Includi il link di disiscrizione nelle email agli iscritti al portale','unsubscribe_link',flag($settings['unsubscribe_link'])).
    in('Tentativi delle comunicazioni al minuto (1–25)','minute',(string)$settings['per_minute'],'number',true,'min=1 max=25').
    in('Tentativi delle comunicazioni in 24 ore (1–9.500)','day',(string)$settings['per_day'],'number',true,'min=1 max=9500').
    button('Salva impostazioni').'</form></section>');return;
@@ -323,11 +325,9 @@ function scheduleCampaign(int $id): never {
    throw new DomainException('La bozza non corrisponde all’editor. Salva le modifiche prima di inviare.');
   $mode=mailMode(participantMailSettings());
   if($mode!=='graph')throw new DomainException('Attiva Exchange Online per inviare comunicazioni.');
-  if($mode!=='test'){
-   if($campaign['audience']==='portal'&&campaignSettings()['origin']==='')
-    throw new DomainException('Indica l’indirizzo pubblico del portale nelle impostazioni Comunicazioni.');
-   if(!campaignAddresses($campaign))throw new DomainException('Non ci sono ancora destinatari validi per questo pubblico.');
-  }
+  if($campaign['audience']==='portal'&&campaignSettings()['origin']==='')
+   throw new DomainException('Indica l’indirizzo pubblico del portale nelle impostazioni Comunicazioni.');
+  if(!campaignAddresses($campaign))throw new DomainException('Non ci sono ancora destinatari validi per questo pubblico.');
   query("UPDATE mail_campaigns SET state='scheduled',transport=?,send_at=coalesce(CAST(? AS timestamptz),clock_timestamp()) WHERE id=?",
    [$mode,$when,$id]);
   audit('invio comunicazione programmato',$campaign['event_id']?(int)$campaign['event_id']:null);

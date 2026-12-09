@@ -12,6 +12,8 @@ require __DIR__.'/../app/seo.php';
 require __DIR__.'/../app/migrations.php';
 require __DIR__.'/../app/campaign-content.php';
 require __DIR__.'/../app/campaign-admin.php';
+require __DIR__.'/../app/campaign-queue.php';
+require __DIR__.'/../app/campaign-schema.php';
 require __DIR__.'/../app/mail-transport.php';
 require __DIR__.'/../app/mail-queue.php';
 
@@ -47,6 +49,12 @@ query('DROP TABLE mail_campaign_image_cleanup');
 query('UPDATE portal_schema_version SET version=2');
 checkCampaign(migratePortalSchema()&&portalSchemaVersion()===PORTAL_SCHEMA_VERSION&&!migratePortalSchema(),
  'An existing schema must be upgraded once.');
+query('ALTER TABLE mail_campaign_settings DROP COLUMN unsubscribe_link');
+query("INSERT INTO mail_campaign_settings(origin,per_minute,per_day) VALUES('https://portal.example.test/events',15,3000)");
+query('UPDATE portal_schema_version SET version=7');
+checkCampaign(migratePortalSchema()&&campaignSettings()===['origin'=>'https://portal.example.test/events',
+ 'per_minute'=>15,'per_day'=>3000,'unsubscribe_link'=>false],
+ 'Upgrading must preserve the public URL and quotas while disabling the unsubscribe link by default.');
 
 $cfg=['secret'=>bin2hex(random_bytes(32))];
 $admin=['id'=>1,'email'=>'admin@example.test'];
@@ -116,6 +124,25 @@ $_POST=[];
 checkCampaign(one('SELECT state,body FROM mail_campaigns WHERE id=?',[$draft['id']])===['state'=>'draft','body'=>$savedHtml],
  'Rejecting unsaved changes must not send or change the draft.');
 query('DELETE FROM mail_campaigns WHERE id=?',[$draft['id']]);
+
+query("INSERT INTO portal_accounts(email) VALUES('subscriber@example.test')");
+query("INSERT INTO portal_accounts(email,announcements,preference_at)
+ VALUES('opted-out@example.test',false,clock_timestamp())");
+foreach([false,true,false] as $enabled){
+ query('UPDATE mail_campaign_settings SET unsubscribe_link=?',[(int)$enabled]);
+ $body='<p>Community update</p>';
+ $campaign=one("INSERT INTO mail_campaigns(audience,subject,body,state,transport,send_at)
+  VALUES('portal','Update',?,'scheduled','graph',clock_timestamp()) RETURNING id",[$body]);
+ $deliveries=[];
+ $result=processCampaignMail($settings,static function(...$delivery)use(&$deliveries){$deliveries[]=$delivery;});
+ checkCampaign($result==='accepted'&&count($deliveries)===1&&$deliveries[0][0]==='subscriber@example.test',
+  'Portal campaigns must deliver to the default subscriber but not to an account that opted out.');
+ $html=$deliveries[0][2];
+ $link='https://portal.example.test/events/accedi/annulla-avvisi?t='.rawurlencode(campaignUnsubscribeToken('subscriber@example.test'));
+ checkCampaign($enabled?(str_starts_with($html,$body)&&str_contains($html,'href="'.h($link).'"')):$html===$body,
+  'A portal campaign must include the unsubscribe link only when the option is enabled.');
+ query('DELETE FROM mail_campaigns WHERE id=?',[$campaign['id']]);
+}
 
 $ids=[];
 foreach(['draft','scheduled','running','cancelled','completed','completed','completed'] as $state){
