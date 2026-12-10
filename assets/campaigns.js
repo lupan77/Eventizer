@@ -92,12 +92,22 @@ for (const emailEditor of document.querySelectorAll('[data-campaign-editor]')) {
     form.addEventListener('change', updateSend);
     window.addEventListener('pageshow', updateSend);
   }
+  const template = form.elements.reminder_template;
   form.addEventListener('submit', event => {
-    if (uploading) event.preventDefault();
-    else source.value = rich.innerHTML;
+    if (uploading) {
+      event.preventDefault();
+      return;
+    }
+    if (template?.value === 'standard' && emailEditor.closest('[data-reminder-has-custom="1"]') &&
+        !window.confirm('Salvando con il messaggio standard, il testo personalizzato del promemoria verrà eliminato. Continuare?')) {
+      event.preventDefault();
+      template.value = 'custom';
+      template.dispatchEvent(new Event('change', {bubbles: true}));
+      return;
+    }
+    source.value = rich.innerHTML;
   });
 
-  const template = form.elements.reminder_template;
   if (template) {
     const updateTemplate = () => { emailEditor.querySelector('[data-email-content]').hidden = template.value === 'standard'; };
     template.addEventListener('change', updateTemplate);
@@ -273,16 +283,32 @@ function updateReminderState(form) {
   const days = form.elements.reminder_days;
   const start = form.elements.start;
   const dateFormat = new Intl.DateTimeFormat('it-IT', {day: 'numeric', month: 'long', timeZone: 'UTC'});
+  const romeFormat = new Intl.DateTimeFormat('en-GB', {timeZone: 'Europe/Rome', timeZoneName: 'longOffset'});
+  const catchupMs = 24 * 60 * 60 * 1000;
+  const romeOffset = time => {
+    const zone = romeFormat.formatToParts(time).find(part => part.type === 'timeZoneName').value;
+    const [hours, minutes = 0, seconds = 0] = zone.slice(3).split(':').map(Number);
+    return (Math.abs(hours) * 3600 + minutes * 60 + seconds) * (zone[3] === '-' ? -1000 : 1000);
+  };
   const update = () => {
     if (!days.value) { state.textContent = 'Disattivato'; return; }
     if (!days.validity.valid) { state.textContent = 'Imposta un anticipo da 1 a 30 giorni.'; return; }
-    const date = new Date(`${start.value.slice(0, 10)}T00:00:00Z`);
+    const date = new Date(`${start.value}Z`);
     if (Number.isNaN(date.getTime())) { state.textContent = 'Attivo · Imposta la data dell’evento.'; return; }
     date.setUTCDate(date.getUTCDate() - Number(days.value));
-    state.textContent = `Attivo · Invio previsto il ${dateFormat.format(date)}`;
+    const wallTime = date.getTime();
+    const laterOffset = romeOffset(wallTime + catchupMs);
+    const candidate = wallTime - laterOffset;
+    // Match PostgreSQL: use the offset after a fall overlap, before a spring gap.
+    const due = romeOffset(candidate) === laterOffset ? candidate : wallTime - romeOffset(wallTime - catchupMs);
+    const now = Date.now();
+    if (due > now) state.textContent = `Attivo · Invio previsto il ${dateFormat.format(date)}`;
+    else if (due > now - catchupMs) state.textContent = "Attivo · Invio imminente (l'anticipo è già trascorso)";
+    else state.textContent = "Non verrà inviato · l'anticipo supera i giorni mancanti all'evento";
   };
   days.addEventListener('input', update);
   start.addEventListener('input', update);
+  start.addEventListener('change', update);
   update();
 }
 

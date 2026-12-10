@@ -121,7 +121,9 @@ Al ritorno della rete le scansioni vengono inviate automaticamente. Il contatore
 
 ### 5. Scegli la comunicazione o l'esportazione giusta
 
-In **Iscrizioni → Promemoria**, imposta un anticipo da 1 a 30 giorni per vedere la data prevista; lascia il campo vuoto per disattivare l'invio. Il promemoria è destinato agli iscritti che non hanno ancora effettuato il check-in. Scegli **Usa il messaggio standard** o **Personalizza messaggio**. Dopo il primo salvataggio dell'evento, l'anteprima usa il testo corrente e i dati salvati, con dettagli, link e un QR di esempio. **Feedback post-evento** ha impostazioni separate e riguarda chi risulta presente.
+In **Iscrizioni → Promemoria**, imposta un anticipo da 1 a 30 giorni per vedere la data prevista; lascia il campo vuoto per disattivare l'invio. L'orario previsto è calcolato nel fuso `Europe/Rome`. Se è trascorso da meno di 24 ore, il form indica **Invio imminente** e il worker può ancora recuperare l'invio; da 24 ore in poi il form indica **Non verrà inviato**. Il promemoria è destinato agli iscritti che non hanno ancora effettuato il check-in.
+
+Scegli **Usa il messaggio standard** o **Personalizza messaggio**. Se torni al messaggio standard e salvi, il form chiede conferma prima di eliminare il testo personalizzato già salvato. Se annulli, il form non salva e riapre l'editor senza perdere il testo. Dopo il primo salvataggio dell'evento, l'anteprima usa il testo corrente e i dati salvati, con dettagli, link e un QR di esempio. **Feedback post-evento** ha impostazioni separate e riguarda chi risulta presente.
 
 Per un messaggio manuale usa **Scrivi agli iscritti** nella scheda evento, oppure crea una bozza da **Comunicazioni**. Scegli fra iscritti a un evento e account verificati con avvisi attivi. L'editor delle campagne permette anche fino a tre immagini JPG o PNG da 500 kB ciascuna.
 

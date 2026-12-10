@@ -203,7 +203,8 @@ function eventEditorForm(int $id,array $event,bool $globalAdmin,string $tab,?arr
    url('admin-reminder-test',['e'=>$id]):'';
   $mailSettings=$reminderEndpoint?participantMailSettings():[];
   $reminderRecipient=mailMode($mailSettings)==='graph'&&filter_var($contact,FILTER_VALIDATE_EMAIL)?$contact:'';
-  $reminderBody=$value('reminder_body',$event['reminder_body']??'');
+  $savedReminderBody=$event['reminder_body']??'';
+  $reminderBody=$value('reminder_body',$savedReminderBody);
   $customReminder=match($value('reminder_template')){'custom'=>true,'standard'=>false,default=>$reminderBody!==''};
   $reminderDays=$value('reminder_days',(string)($event['reminder_days']??''));
   $body='<form class="event-editor" method=post enctype="multipart/form-data"'.($failure?' data-event-recovered':'').
@@ -272,7 +273,7 @@ function eventEditorForm(int $id,array $event,bool $globalAdmin,string $tab,?arr
    $input('Ore per confermare un posto riservato','waitlist_offer_hours',(string)($event['waitlist_offer_hours']??24),'number',true,'min=1 max=168').
    '<p class=muted>Per le nuove offerte, la scadenza non supera la chiusura delle iscrizioni o l’inizio dell’evento.</p>'.
    '<hr>'.adminRegistrationFields($event,$input,$toggle).'</section>'.
-   '<section class=surface data-event-panel=iscrizioni><h2>Promemoria</h2>'.
+   '<section class=surface data-event-panel=iscrizioni data-reminder-has-custom="'.($id&&$savedReminderBody!==''?'1':'0').'"><h2>Promemoria</h2>'.
    '<p>Destinatari: iscritti che non hanno ancora effettuato il check-in.</p>'.
    $input('Giorni prima dell’evento (lascia vuoto per disattivare)','reminder_days',(string)($event['reminder_days']??''),'number',false,'min=1 max=30').
    '<p data-reminder-state role=status>'.($reminderDays===''?'Disattivato':'Attivo').'</p>'.
