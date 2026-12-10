@@ -2,6 +2,8 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
+const EVENT_REMINDER_CATCHUP_HOURS=24;
+
 function eventMailUrl(array $event,string $prefix,string $suffix): string {
  $origin=campaignSettings()['origin']?:PRODUCT_URL;
  return $origin.$prefix.rawurlencode($event['slug']).$suffix;
@@ -221,13 +223,15 @@ function queueEventOperations(): void {
   if($event)promoteWaitlist($event);
  });
  $reminders=rows("SELECT e.*,p.id AS person_id,p.badge,p.email FROM events e JOIN people p ON p.event_id=e.id
+  CROSS JOIN LATERAL (SELECT ((e.start_at AT TIME ZONE 'Europe/Rome')-interval '1 day'*e.reminder_days)
+   AT TIME ZONE 'Europe/Rome' AS due) reminder
   WHERE e.reminder_days IS NOT NULL AND e.published AND NOT e.archived AND e.start_at>clock_timestamp()
-  AND ((e.start_at AT TIME ZONE 'Europe/Rome')-interval '1 day'*e.reminder_days) AT TIME ZONE 'Europe/Rome'<=clock_timestamp()
+  AND reminder.due<=statement_timestamp() AND reminder.due>statement_timestamp()-interval '1 hour'*CAST(? AS integer)
   AND NOT e.test_only AND NOT e.manually_completed AND p.eligible AND p.registered AND p.checked_in IS NULL AND p.email<>''
   AND NOT EXISTS(SELECT 1 FROM portal_accounts a WHERE a.identity_email=lower(btrim(p.email))
    AND NOT a.test_only AND a.email_unverified)
   AND NOT EXISTS(SELECT 1 FROM event_reminders r WHERE r.person_id=p.id AND r.badge=p.badge AND r.starts_at=e.start_at)
-  ORDER BY e.start_at,p.id LIMIT 100");
+  ORDER BY e.start_at,p.id LIMIT 100",[EVENT_REMINDER_CATCHUP_HOURS]);
  foreach($reminders as $event)atomic(function()use($event){
   $inserted=query('INSERT INTO event_reminders(person_id,badge,starts_at)
    SELECT id,badge,CAST(? AS timestamptz) FROM people WHERE id=? AND badge=? AND eligible AND registered AND checked_in IS NULL
