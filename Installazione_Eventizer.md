@@ -163,6 +163,8 @@ Il comando non crea account e non cambia ruoli o permessi. Dopo il messaggio di 
 
 1. Nel tenant della casella dedicata crea un’app a singolo tenant in **Microsoft Entra → Registrazioni app**. Annota l’ID tenant e l’ID applicazione (client). In **Applicazioni aziendali** apri la stessa app e annota l’ID oggetto del service principal.
 2. In Eventizer, apri **Amministrazione → Comunicazioni → Servizio email**, salva gli ID e l’UPN o l’ID oggetto della casella dedicata. Usa **Genera certificato** e poi **Scarica certificato pubblico**. Carica il file PEM in **Certificati e segreti → Certificati** della registrazione app. La chiave privata rimane cifrata sul server applicativo.
+
+   I nuovi certificati riportano il nome `Eventizer Email`. Se hai già un certificato valido, non sostituirlo per il solo cambio di nome: il nuovo nome verrà usato al rinnovo.
 3. In Exchange Online assegna `Application Mail.Send` al service principal con un ambito limitato alla casella. Usa il solo permesso con ambito circoscritto. Eventuali assegnazioni `Mail.Send` a livello di tenant in Entra si sommano ai permessi applicativi di Exchange. [Exchange Online Application RBAC](https://learn.microsoft.com/exchange/permissions-exo/application-rbac)
 4. Nel portale seleziona **Exchange Online** e salvalo, poi usa **Invia una prova alla mia email**. La pagina mostra se Microsoft Graph ha accettato il messaggio. Controlla la ricezione nella casella di destinazione.
 
