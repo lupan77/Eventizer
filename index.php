@@ -11,6 +11,7 @@ require __DIR__.'/app/backup.php';
 require __DIR__.'/app/backup-restore.php';
 require __DIR__.'/app/admin-backup.php';
 require __DIR__.'/app/access.php';
+require __DIR__.'/app/operator-session.php';
 require __DIR__.'/app/manage.php';
 require __DIR__.'/app/admin-roster.php';
 require __DIR__.'/app/admin-reports.php';
@@ -78,11 +79,15 @@ try{
  if(portalSchemaVersion()!==PORTAL_SCHEMA_VERSION)error(503,'Aggiornamento del portale in corso. Riprova più tardi.');
  $portalSchemaReady=true;
  bindRoute($routeParams);
+ if(str_starts_with($route,'stand')&&!id('e')&&id('s'))
+  $_GET['e']=(string)(one('SELECT event_id FROM sponsors WHERE id=?',[id('s')])['event_id']??0);
+ validateOperatorSession($area,id('e'),$isPost);
  if(!isPublicProduction()||!in_array($route,['home','catalog','event','cover','social-image','home-social-image','site-logo','robots','sitemap'],true))
   header('X-Robots-Tag: noindex, nofollow');
  if($route==='logout' && $isPost){
   $where=$_GET['area']??'';
   $returnToAdmin=$where==='admin'&&standard()&&flag(me()['admin']??false);
+  revokeOperatorToken();
   clearStaffSession();
   clearParticipantSession();
   session_regenerate_id(true);
@@ -90,6 +95,8 @@ try{
   if($where==='sponsor'&&id('e'))amvRedirect('sponsor-event',['e'=>id('e')]);
   amvRedirect($returnToAdmin?'admin-login':'login');
  }
+ if(!$isPost&&in_array($route,['desk-session','sponsor-session'],true))
+  operatorSessionStatus($area,id('e'),id('s'));
  if($route==='admin-login'||$route==='login'||$route==='desk-account'){
   staffLogin($route,$isPost,$route==='desk-account'?id('e'):0);
   exit;
@@ -97,7 +104,10 @@ try{
  if($route==='areas'&&!$isPost){staffAreas();exit;}
  if($area==='admin'){management($route,$isPost);exit;}
  if($area==='desk'){
-  if($route==='desk'&&(!$isPost&&!me()))$route='desk-login';
+  if($route==='desk'&&!$isPost&&!me()){
+   if(isset($_SESSION['operator_scope'])||operatorCookieHash()!==null)$_GET['scaduta']='1';
+   $route='desk-login';
+  }
   if($route==='desk-pin')$route='desk-login';
   reception($route,$isPost);exit;
  }

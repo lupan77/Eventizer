@@ -180,6 +180,7 @@ function completeParticipantSignIn(array $account,?array $registration=null): ne
  $eventId=(int)($_SESSION['participant_return_event']??0);
  $destination=$_SESSION['participant_return_route']??'participant-enrol';
  $invite=$_SESSION['participant_return_invite']??null;
+ revokeOperatorToken();
  clearStaffSession();
  session_regenerate_id(true);
  setParticipantSession($account);
@@ -299,6 +300,7 @@ function participantStaffAccess(bool $isPost): void {
    foreach(staffPasswordMatches($address,$password) as $staff){
     resetStaffAttempts($address);
     signInPortalOperator($staff);
+    revokeOperatorToken();
     continueParticipantSignIn($eventId,$destination,$invite);
    }
   }else{
@@ -389,6 +391,7 @@ function participantPortal(string $route,bool $isPost): void {
   participantActivate($isPost);return;
  }
  if($route==='participant-logout'&&$isPost){
+  revokeOperatorToken();
   clearParticipantSession();
   clearStaffSession();
   session_regenerate_id(true);

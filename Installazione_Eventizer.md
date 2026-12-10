@@ -136,6 +136,10 @@ Da **Amministrazione** crea l’evento e, nella relativa scheda, gli stand. Vai 
 
 L’accesso tramite email e password mostra le aree assegnate. L’accesso tramite PIN apre il solo desk selezionato. Limite tentativi e interruttore desk si configurano per singolo evento. Puoi aggiungere più utenti allo stesso sponsor.
 
+Accedendo dalla pagina Desk o Sponsor dell’evento, lo stesso browser può riaprire l’area per **24 ore dal login**, anche dopo la chiusura del browser. La riapertura non prolunga la durata e non dà accesso all’amministrazione. Su un dispositivo condiviso usa **Esci**. Le scansioni Desk in attesa restano nel browser e ripartono dopo il login dello stesso operatore, sulla stessa postazione.
+
+Per questa funzione, `php app/migrate.php` aggiorna lo schema PostgreSQL alla versione 9 senza modificare account, iscrizioni o scansioni. I token scaduti vengono rimossi ai successivi login Desk o Sponsor; non servono nuovi cron, servizi o modifiche a PHP.
+
 Con **Exchange Online** e il worker email attivi, lascia vuoto il campo **Nuova password operativa** per far scegliere la prima password all’utente. Quando attivi l’accesso operativo, le sue sessioni da partecipante vengono invalidate. Al prossimo accesso dal portale, oppure tramite **Imposta la prima password operativa** nell’area operativa, l’utente richiede un codice via email, sceglie la password e accede con la nuova credenziale. Se esiste già una password operativa, lasciare il campo vuoto la mantiene. Se Exchange Online è disattivato, per attivare un nuovo accesso operativo serve una password impostata dall’amministratore.
 
 Puoi partire anche da **Amministrazione → Gestisci evento → Sponsor → Utenti associati**. Seleziona un utente e premi **Associa utente**. Per un profilo registrato senza credenziali operative si apre la scheda utente con lo sponsor già selezionato: salva l’assegnazione. La stessa schermata dello sponsor permette di rimuovere un’associazione.

@@ -70,10 +70,12 @@ function me(): ?array {
  static $resolved=false,$user=null;
  if($resolved)return $user;
  $resolved=true;
- if(!isset($_SESSION['uid']))return null;
- $user=one('SELECT id,name,email,admin,test_only FROM users WHERE id=? AND active AND version=? AND NOT test_only',
-  [$_SESSION['uid'],$_SESSION['version']]);
+ if(!isset($_SESSION['uid'])||(isset($_SESSION['operator_scope'])&&empty($GLOBALS['operatorScopeValid'])))return null;
+ $user=activeStaff((int)$_SESSION['uid'],(int)$_SESSION['version']);
  return $user;
+}
+function activeStaff(int $uid,int $version): ?array {
+ return one('SELECT id,name,email,admin,test_only FROM users WHERE id=? AND active AND version=? AND NOT test_only',[$uid,$version]);
 }
 function standard(): bool {return !isset($_SESSION['pin_event']);}
 function admin(): array {
@@ -87,25 +89,35 @@ function desk(int $e,bool $readArchive=false): array {
  $event=event($e);
  if(flag($event['archived'])?(!$readArchive||!standard()):!flag($event['desk_open']))
   error(403,'Il desk di questo evento è disabilitato.');
- if(flag($u['test_only'])&&!flag($event['test_only']))error(403,'Questo desk richiede un account operativo.');
- if(canManageEvent($u,$e))return $event;
- $permit=one('SELECT version FROM desks WHERE user_id=? AND event_id=?',[$u['id'],$e]);
- if(!$permit || (!standard() && ([$_SESSION['pin_event'],$_SESSION['pin_epoch'],$_SESSION['pin_version']]!==[$e,(int)$event['pin_epoch'],(int)$permit['version']])))
+ if(!deskAssignmentAllows($u,$event,$_SESSION))
   error(403,'Accesso alla postazione revocato. Accedi di nuovo.');
  return $event;
+}
+function deskAssignmentAllows(array $u,array $event,array $session): bool {
+ $e=(int)$event['id'];
+ if(flag($u['test_only'])&&!flag($event['test_only']))return false;
+ if(!isset($session['pin_event'])&&(flag($u['admin'])||organizesEvent((int)$u['id'],$e)))return true;
+ $permit=one('SELECT version FROM desks WHERE user_id=? AND event_id=?',[$u['id'],$e]);
+ return $permit!==null&&(!isset($session['pin_event'])||
+  [$session['pin_event'],$session['pin_epoch'],$session['pin_version']]===[$e,(int)$event['pin_epoch'],(int)$permit['version']]);
 }
 function sponsor(int $id): array {
  $u=me();
  if(!$u){
   $e=id('e')?:((int)(one('SELECT event_id FROM sponsors WHERE id=?',[$id])['event_id']??0));
-  amvRedirect($e?'sponsor-event':'sponsor-index',$e?['e'=>$e]:[]);
+  amvRedirect($e?'sponsor-event':'sponsor-index',$e?['e'=>$e,'torna-stand'=>$id,'scaduta'=>1]:[]);
  }
  if(!standard())error(403,'Entra con il tuo account per usare l’area sponsor.');
- $s=one('SELECT s.id,s.event_id,s.name,s.full_export,s.registrants_export,s.export_until,s.logo IS NOT NULL AS has_logo,
+ $stand=sponsorAssignment((int)$u['id'],$id);
+ if(!$stand||(isset($_SESSION['operator_scope'])&&(int)$stand['event_id']!==$_SESSION['operator_scope'][1]))
+  error(403,'Accesso a questo stand non abilitato.');
+ return $stand;
+}
+function sponsorAssignment(int $uid,int $id): ?array {
+ return one('SELECT s.id,s.event_id,s.name,s.full_export,s.registrants_export,s.export_until,s.logo IS NOT NULL AS has_logo,
   e.title,e.end_at,e.manually_completed,e.archived FROM sponsors s JOIN events e ON e.id=s.event_id
   JOIN sponsor_users m ON m.sponsor_id=s.id AND m.user_id=?
-  WHERE s.id=? AND s.active AND (e.sponsors_open OR e.archived) AND NOT e.test_only',[$u['id'],$id]);
- return $s??error(403,'Accesso a questo stand non abilitato.');
+  WHERE s.id=? AND s.active AND (e.sponsors_open OR e.archived) AND NOT e.test_only',[$uid,$id]);
 }
 function audit(string $action,?int $e=null,?int $s=null): void {
  global $area;
@@ -113,15 +125,16 @@ function audit(string $action,?int $e=null,?int $s=null): void {
 }
 function clearStaffSession(): void {
  unset($_SESSION['uid'],$_SESSION['version'],$_SESSION['staff_test'],$_SESSION['staff_test_revision'],
-  $_SESSION['pin_event'],$_SESSION['pin_epoch'],$_SESSION['pin_version'],$_SESSION['csrf']);
+  $_SESSION['pin_event'],$_SESSION['pin_epoch'],$_SESSION['pin_version'],$_SESSION['csrf'],$_SESSION['operator_scope']);
 }
 function signIn(array $u,array $extra=[]): void {
  clearStaffSession();
- session_regenerate_id(true);
+ if(!session_regenerate_id(true))throw new RuntimeException('Cannot regenerate session ID.');
  $_SESSION=['uid'=>(int)$u['id'],'version'=>(int)$u['version']]+$extra+$_SESSION;
 }
 function csrfSessionKey(): string {return ($GLOBALS['area']??null)==='public'?'participant_csrf':'csrf';}
-function csrf(): string {return '<input type=hidden name=csrf value="'.h($_SESSION[csrfSessionKey()]??=bin2hex(random_bytes(24))).'">';}
+function csrfToken(): string {return $_SESSION[csrfSessionKey()]??=bin2hex(random_bytes(24));}
+function csrf(): string {return '<input type=hidden name=csrf value="'.h(csrfToken()).'">';}
 function post(string $r,array $p=[]): string {return '<form method=post action="'.h(url($r,$p)).'">'.csrf();}
 function a(string $r,string $label,array $params=[],string $class=''): string {return '<a class="'.h($class).'" href="'.h(url($r,$params)).'">'.h($label).'</a>';}
 function in(string $label,string $name,string $value='',string $type='text',bool $required=true,string $attrs=''): string {
@@ -192,6 +205,8 @@ function page(string $title,string $body,array $meta=[]): void {
   '<link rel=icon type="image/png" sizes="192x192" href="'.h(appIconUrl(192)).'">'.
   '<link rel=apple-touch-icon sizes=180x180 href="'.h(appIconUrl(180)).'"><meta name=theme-color content="#091522">';
  $extra.=seoHead($title,$meta);
+ $operatorSession=$staff&&http_response_code()<400&&function_exists('operatorSessionAssets')?operatorSessionAssets($staff):'';
+ if($operatorSession!=='')$extra.='<script defer src="'.h(asset('operator-session.js')).'"></script>';
  $footer=portalFooter($meta);
  $cookieText='<div><strong><span aria-hidden=true>🍪</span> Informativa cookie</strong>'.
   '<p>Eventizer usa cookie tecnici per la sessione e la sicurezza. Non usa cookie propri di profilazione. '.
@@ -213,7 +228,7 @@ function page(string $title,string $body,array $meta=[]): void {
    $search.'<nav id=portal-navigation aria-label="Navigazione principale">'.$nav.'</nav>':'').
   '</div>'.$subnav.'</header>'.
   '<main id=content class="'.$mainClass.'">'.adminEventNavigation($staff).($area==='public'&&http_response_code()<400?installAppInvitation():'').
-  ($notice?'<p role=status class=notice>'.h($notice).($noticeLink?' '.a(...$noticeLink):'').'</p>':'').$body.'</main>'.
+  ($notice?'<p role=status class=notice>'.h($notice).($noticeLink?' '.a(...$noticeLink):'').'</p>':'').$operatorSession.$body.'</main>'.
   $footer.$cookieNotice.'</body></html>';
 }
 function heading(string $title,string $context=''): string {return '<div class=page-head>'.($context?'<p>'.h($context).'</p>':'').'<h1>'.h($title).'</h1></div>';}

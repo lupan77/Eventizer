@@ -18,7 +18,7 @@ function deskFast(array $event): void {
   '<button type=button id=desk-retry class=secondary hidden>Riprova</button>'.
   '<form hidden><input id=badge-code type=hidden data-submit-scan data-no-autofocus></form>'.
   '<noscript><p>Per usare la fotocamera è necessario JavaScript.</p></noscript></section>';
- foreach(['desk-offline.js?v=6','jsqr.js','scanner.js?v=4'] as $script)$body.='<script defer src="'.h(asset($script)).'"></script>';
+ foreach(['desk-offline.js?v=7','jsqr.js','scanner.js?v=4'] as $script)$body.='<script defer src="'.h(asset($script)).'"></script>';
  page('Scansiona QR',$body,['desk_camera'=>true]);
 }
 

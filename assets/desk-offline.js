@@ -95,28 +95,41 @@
     }
 
     async function sync(forceRoster = false) {
-        if (syncing || blocked) return;
+        if (syncing || !navigator.onLine) return;
         syncing = retry.disabled = true;
         try {
+            blocked = !await window.operatorSession.check();
+            if (blocked) {
+                reprint.hidden = true;
+                scanResult.textContent = "Scansioni conservate su questo dispositivo. Accedi con lo stesso operatore per sincronizzarle.";
+                return;
+            }
             let snapshot = forceRoster || Date.now() - syncedAt >= 5 * 60 * 1000;
+            const csrf = desk.querySelector("[name=csrf]");
+            let refreshed = false;
             for (;;) {
                 const waiting = queue();
                 const scans = waiting.slice(0, 25);
+                const submittedCsrf = csrf.value;
                 const response = await fetch(desk.dataset.sync, {
                     method: "POST", credentials: "same-origin", cache: "no-store",
                     signal: AbortSignal.timeout(12000),
                     body: new URLSearchParams({
-                        csrf: desk.querySelector("[name=csrf]").value, station,
+                        csrf: submittedCsrf, station,
                         pending: Math.min(waiting.length, 500),
                         scans: JSON.stringify(scans.map(({key, hash, person}) => ({key, hash, person}))),
                         roster: snapshot ? "1" : "0"
                     })
                 });
-                if (response.redirected || [400, 401, 403, 404].includes(response.status)) {
-                    blocked = true;
-                    reprint.hidden = true;
-                    scanResult.textContent = "Sessione scaduta o postazione non disponibile. Riapri il Desk.";
-                    return;
+                if (!refreshed && (response.status === 400 || response.status === 401 || response.redirected)) {
+                    refreshed = true;
+                    blocked = !await window.operatorSession.check();
+                    if (blocked) {
+                        reprint.hidden = true;
+                        scanResult.textContent = "Scansioni conservate su questo dispositivo. Accedi con lo stesso operatore per sincronizzarle.";
+                        return;
+                    }
+                    if (submittedCsrf !== csrf.value) continue;
                 }
                 if (!response.ok || !response.headers.get("content-type")?.startsWith("application/json")) {
                     throw new Error("Sync unavailable");
@@ -213,6 +226,9 @@
     });
     retry.addEventListener("click", () => void sync(true));
     window.addEventListener("online", () => void sync(true));
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") void sync(true);
+    });
     window.addEventListener("storage", event => {
         if (event.key !== null && !event.key.startsWith(operation) && !event.key.startsWith(rejection)) return;
         try {

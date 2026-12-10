@@ -56,31 +56,42 @@ function staffLogin(string $route,bool $isPost,int $eventId=0): void {
  $event=$eventId?event($eventId):null;
  if($route==='sponsor-event'&&(!$event||!flag($event['sponsors_open'])||flag($event['archived'])))error(404,'Area sponsor non disponibile.');
  if($route==='desk-account'&&(!$event||!flag($event['desk_open'])||flag($event['archived'])))error(404,'Desk non disponibile.');
- $destination=match($route){'admin-login'=>'admin','desk-account'=>'desk','sponsor-event'=>'sponsor-event',default=>'areas'};
+ $destination=match($route){'admin-login'=>'admin','desk-account'=>deskLoginDestination(),'sponsor-event'=>'sponsor-event',default=>'areas'};
  $params=$eventId?['e'=>$eventId]:[];
- $message='';
+ $standId=$route==='sponsor-event'?id('torna-stand'):0;
+ $formParams=$params+match($route){
+  'desk-account'=>deskLoginParams($eventId,$destination),
+  'sponsor-event'=>$standId?['torna-stand'=>$standId]:[],
+  default=>[],
+ };
+ $message=operatorExpiredNotice();
  if($isPost){
   $mail=email();
   foreach(staffPasswordMatches($mail,inputPassword('password')) as $user){
    $permitted=match($route){
     'admin-login'=>flag($user['admin']),
-    'desk-account'=>(!flag($user['test_only'])||flag($event['test_only']))&&
-     (flag($user['admin'])||organizesEvent((int)$user['id'],$eventId)||
-      one('SELECT 1 FROM desks WHERE event_id=? AND user_id=?',[$eventId,$user['id']])!==null),
+    'desk-account'=>deskAssignmentAllows($user,$event,[]),
     'sponsor-event'=>assignedStands((int)$user['id'],$eventId)!==[],
     default=>true,
    };
    if(!$permitted)continue;
    resetStaffAttempts($mail);
-   signInPortalOperator($user);
+   if(in_array($route,['desk-account','sponsor-event'],true)){
+    startOperatorSession($user,$route==='desk-account'?'desk':'sponsor',$eventId);
+    if($standId&&(int)(sponsorAssignment((int)$user['id'],$standId)['event_id']??0)===$eventId)
+     amvRedirect('stand',$params+['s'=>$standId]);
+   }else{
+    signInPortalOperator($user);
+    revokeOperatorToken();
+   }
    amvRedirect($destination,$params);
   }
   http_response_code(403);
   $message='<p class=alert role=alert>Credenziali non valide o accesso non abilitato.</p>';
  }
  $title=match($route){'admin-login'=>'Accesso amministrazione','desk-account'=>'Accesso desk','sponsor-event'=>'Accesso sponsor',default=>'Accesso operatori'};
- $alternate=$route==='desk-account'?'<p>'.a('desk-login','Usa il PIN della postazione',$params).'</p>':'';
- page($title,heading($title).'<section class="surface setup">'.$message.post($route,$params).
+ $alternate=$route==='desk-account'?'<p>'.a('desk-login','Usa il PIN della postazione',$formParams).'</p>':'';
+ page($title,heading($title).'<section class="surface setup">'.$message.post($route,$formParams).
   in('Email','email','','email',true,'autocomplete=username').in('Password','password','','password',true,'autocomplete=current-password').
   button('Accedi').'</form><p>'.a('participant-operating-password','Imposta la prima password operativa').'</p>'.
   passwordResetLink().$alternate.'</section>');
@@ -140,7 +151,10 @@ function sponsorArea(string $route,bool $isPost): void {
  $event=event($eventId);
  $archived=flag($event['archived']);
  if($archived?($isPost||!$user||!standard()):!flag($event['sponsors_open']))error(404,'Area sponsor non disponibile.');
- if($isPost||!$user||!standard()){staffLogin('sponsor-event',$isPost,$eventId);return;}
+ if($isPost||!$user||!standard()||(!$archived&&($_GET['scaduta']??null)==='1')){
+  if(!$isPost&&!$user&&(isset($_SESSION['operator_scope'])||operatorCookieHash()!==null))$_GET['scaduta']='1';
+  staffLogin('sponsor-event',$isPost,$eventId);return;
+ }
  $stands=assignedStands((int)$user['id'],$eventId);
  if($archived&&!$stands)error(404,'Area sponsor non disponibile.');
  if(count($stands)===1){

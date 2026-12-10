@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=8;
+const PORTAL_SCHEMA_VERSION=9;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -61,6 +61,19 @@ function migratePortalSchema(): bool {
    )");
    query("CREATE UNIQUE INDEX IF NOT EXISTS backup_jobs_active ON backup_jobs ((true))
     WHERE status IN ('queued','running')");
+   query("CREATE TABLE IF NOT EXISTS operator_tokens (
+    token_hash text PRIMARY KEY CHECK(token_hash ~ '^[a-f0-9]{64}$'),
+    user_id bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    account_version integer NOT NULL,
+    event_id bigint NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    area text NOT NULL CHECK(area IN ('desk','sponsor')),
+    pin_epoch integer,
+    pin_version integer,
+    expires_at timestamptz NOT NULL,
+    CHECK((pin_epoch IS NULL AND pin_version IS NULL) OR
+     (area='desk' AND pin_epoch IS NOT NULL AND pin_version IS NOT NULL))
+   )");
+   query('CREATE INDEX IF NOT EXISTS operator_tokens_expiry ON operator_tokens(expires_at)');
    query('INSERT INTO portal_schema_version(singleton,version) VALUES(true,?)
     ON CONFLICT(singleton) DO UPDATE SET version=excluded.version',[PORTAL_SCHEMA_VERSION]);
   });
