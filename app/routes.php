@@ -133,7 +133,7 @@ function bindRoute(array $params): void {
     WHERE old.slug=? AND e.published AND NOT e.archived AND NOT e.test_only',[$params['event']]);
    if($target){
     routeEvent($target);
-    header('Location: '.url('event',['e'=>$target['id']]),true,301);
+    header('Location: '.url('event',['e'=>$target['id']]),true,302);
     exit;
    }
   }
