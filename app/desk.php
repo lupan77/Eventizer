@@ -95,17 +95,18 @@ function reception(string $r,bool $p): void {
     return ['user'=>$user,'pin_epoch'=>(int)$event['pin_epoch']];
    });
    if(isset($result['error']))error($result['status'],$result['error']);
-   clearParticipantSession();
-   signIn($result['user'],['pin_event'=>$id,'pin_epoch'=>$result['pin_epoch'],'pin_version'=>(int)$result['user']['desk_version']]);
-   amvRedirect('desk',['e'=>$id]);
+   startOperatorSession($result['user'],'desk',$id,
+    ['pin_event'=>$id,'pin_epoch'=>$result['pin_epoch'],'pin_version'=>(int)$result['user']['desk_version']]);
+   amvRedirect(deskLoginDestination(),['e'=>$id]);
   }
   $html=heading('Accoglienza','Accesso al desk');
   if($id){
    $e=event($id);
    if(!flag($e['desk_open'])||flag($e['archived']))error(403,'Desk non attivo.');
-   $html.='<section class="surface setup">'.post('desk-login',['e'=>$id]).
+   $params=deskLoginParams($id,deskLoginDestination());
+   $html.='<section class="surface setup">'.operatorExpiredNotice().post('desk-login',$params).
     in('PIN della postazione','pin','','password',true,'inputmode=numeric maxlength=4 pattern="[0-9]{4}" autofocus').
-    button('Entra al desk').'</form><p>'.a('desk-account','Usa il tuo account',['e'=>$id]).'</p></section>';
+    button('Entra al desk').'</form><p>'.a('desk-account','Usa il tuo account',$params).'</p></section>';
   }else{
    $html.='<div class=cards>';
    foreach(rows("SELECT e.id,e.slug,e.title,e.venue FROM events e WHERE e.desk_open AND e.published AND NOT e.archived
@@ -119,6 +120,8 @@ function reception(string $r,bool $p): void {
   }
   page('Desk',$html);return;
  }
+ if(!$p&&$id&&!me()&&in_array($r,['desk-fast','desk-scan'],true))
+  amvRedirect('desk-login',deskLoginParams($id,$r)+['scaduta'=>1]);
  $event=desk($id,!$p&&in_array($r,['desk','desk-live'],true));
  switch($r){
  case 'desk-live':if($p)break; deskLive($id);return;

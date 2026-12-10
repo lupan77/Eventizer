@@ -1,0 +1,217 @@
+<?php
+declare(strict_types=1);
+if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
+define('AMV',true);
+require __DIR__.'/../app/base.php';
+require __DIR__.'/../app/migrations.php';
+
+function expectOperator(bool $condition,string $message): void {
+ if(!$condition)throw new RuntimeException($message);
+}
+
+$config=getenv('EVENTIZER_TEST_OPERATOR_CONFIG');
+expectOperator(is_string($config),'Set EVENTIZER_TEST_OPERATOR_CONFIG to JSON connection settings for an empty PostgreSQL database.');
+expectOperator(!file_exists(STATE),'Run from a disposable checkout without storage/config.php.');
+$cfg=json_decode($config,true,flags:JSON_THROW_ON_ERROR);
+$cfg['complete']=true;$cfg['secret']=bin2hex(random_bytes(32));
+$db=db($cfg);
+expectOperator(!one("SELECT to_regnamespace('amv_web') AS name")['name'],'Use an empty PostgreSQL database.');
+atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
+$db->exec('SET search_path TO amv_web, pg_catalog');
+migratePortalSchema();
+$password='TestPassword1!';
+$hash=password_hash($password,PASSWORD_DEFAULT);
+query("INSERT INTO users(name,email,password_hash,admin) VALUES
+ ('Admin Desk','desk@example.test',?,true),('Other Desk','other@example.test',?,false),('Sponsor','sponsor@example.test',?,false)",[$hash,$hash,$hash]);
+query("INSERT INTO events(title,slug,venue,description,start_at,end_at,desk_open,sponsors_open,published) VALUES
+ ('Event','event','Venue','',now(),now()+interval '1 day',true,true,true),
+ ('Other','other-event','Venue','',now(),now()+interval '1 day',true,true,true)");
+query('INSERT INTO desks(user_id,event_id,pin_hash) VALUES(1,1,?),(2,1,NULL),(1,2,NULL)',
+ [hash_hmac('sha256','1:1234',$cfg['secret'])]);
+query("INSERT INTO sponsors(event_id,name) VALUES(1,'Stand one'),(1,'Stand two'),(2,'Other stand')");
+query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(3,1),(3,2),(3,3)');
+$badge=str_repeat('a',32);
+query("INSERT INTO people(event_id,first_name,last_name,email,badge,registered) VALUES(1,'Test','Participant','person@example.test',?,true)",[$badge]);
+query('DROP TABLE operator_tokens');
+query('UPDATE portal_schema_version SET version=8');
+expectOperator(migratePortalSchema()&&!migratePortalSchema(),'The v8 to v9 migration must be repeatable.');
+expectOperator((int)one('SELECT count(*) AS n FROM users')['n']===3&&
+ flag(one('SELECT registered FROM people WHERE badge=?',[$badge])['registered']),'Migration must preserve accounts and registrations.');
+
+$sessionDir=sys_get_temp_dir().'/eventizer-operator-'.bin2hex(random_bytes(8));
+expectOperator(mkdir($sessionDir,0700),'Cannot create session directory.');
+$server=null;
+try{
+ $socket=stream_socket_server('tcp://127.0.0.1:0');
+ expectOperator(is_resource($socket),'Cannot reserve a local port.');
+ $address=stream_socket_get_name($socket,false);
+ fclose($socket);
+ expectOperator(file_put_contents(STATE,'<?php return '.var_export($cfg,true).';',LOCK_EX)!==false,'Cannot write test config.');
+ chmod(STATE,0600);
+ $args=[PHP_BINARY];
+ if($ini=php_ini_loaded_file())$args=[...$args,'-c',$ini];
+ $server=proc_open([...$args,'-d','session.save_path='.$sessionDir,'-S',$address,'-t',dirname(__DIR__)],
+  [0=>['file','/dev/null','r'],1=>['file',$sessionDir.'/server.log','a'],2=>['file',$sessionDir.'/server.log','a']],$pipes);
+ expectOperator(is_resource($server),'Cannot start HTTP test server.');
+ $ready=false;
+ for($i=0;$i<100;$i++){
+  if($connection=@stream_socket_client('tcp://'.$address,$errno,$errstr,0.1)){fclose($connection);$ready=true;break;}
+  usleep(20000);
+ }
+ expectOperator($ready,'HTTP test server did not start.');
+ $cookies=[];
+ $request=static function(string $path,?array $post=null)use($address,&$cookies): array {
+  $headers=['Cookie: '.implode('; ',array_map(fn($name,$value)=>"$name=$value",array_keys($cookies),$cookies))];
+  if($post!==null)$headers[]='Content-Type: application/x-www-form-urlencoded';
+  $stream=fopen('http://'.$address.$path,'rb',false,stream_context_create(['http'=>[
+   'method'=>$post===null?'GET':'POST','header'=>$headers,'content'=>$post===null?'':http_build_query($post),
+   'ignore_errors'=>true,'follow_location'=>0,'timeout'=>5,
+  ]]));
+  expectOperator(is_resource($stream),'Cannot request '.$path);
+  $fields=stream_get_meta_data($stream)['wrapper_data'];
+  $body=stream_get_contents($stream);
+  fclose($stream);
+  foreach($fields as $field){
+   if(preg_match('/^Set-Cookie: ([^=]+)=([^;]*);/i',$field,$match)){
+    if($match[2]==='deleted')unset($cookies[$match[1]]);
+    else $cookies[$match[1]]=$match[2];
+   }
+  }
+  return [(int)explode(' ',$fields[0])[1],$body,$fields];
+ };
+ $csrf=static function(array $response): string {
+  expectOperator($response[0]===200&&preg_match('/name=csrf value="([a-f0-9]{48})"/',$response[1],$match)===1,'Expected HTML form with CSRF.');
+  return $match[1];
+ };
+ $removeSession=static function()use(&$cookies,$sessionDir): void {
+  $file=$sessionDir.'/sess_'.$cookies['amv_portale'];
+  expectOperator(unlink($file),'Cannot remove PHP session file.');
+ };
+ $deskLogin=static function(string $name)use($request,$csrf,$password): array {
+  $path='/desk/event/accedi?torna=desk-fast';
+  return $request($path,['csrf'=>$csrf($request($path)),'email'=>$name.'@example.test','password'=>$password]);
+ };
+ $deskStatus=fn()=>$request('/desk/event/sessione');
+ $statusToken=static function(array $response): array {
+  expectOperator($response[0]===200,'Session status did not restore access.');
+  return json_decode($response[1],true,flags:JSON_THROW_ON_ERROR);
+ };
+ $tokenHash=static function()use(&$cookies): string {return hash('sha256',$cookies['amv_operatore']);};
+ $login=$deskLogin('desk');
+ $headers=implode("\n",$login[2]);
+ expectOperator($login[0]===303&&str_contains($headers,'Location: /desk/event/scansione-rapida')&&
+  preg_match('/Set-Cookie: amv_operatore=[a-f0-9]{64};[^\n]*Max-Age=86[0-9]{3}; path=\/; secure; HttpOnly; SameSite=Lax/i',$headers)===1,
+  'Desk login must return to the scanner and set a secure persistent cookie.');
+ $token=$tokenHash();
+ expectOperator(one("SELECT 1 FROM operator_tokens WHERE token_hash=? AND area='desk' AND event_id=1
+  AND expires_at BETWEEN clock_timestamp()+interval '86395 seconds' AND clock_timestamp()+interval '24 hours'",[$token])!==null,
+  'Only the hash of the issued cookie must identify the token, which should last 24 hours.');
+ $oldCsrf=$csrf($request('/desk/event/scansione-rapida'));
+ $oldSession=$cookies['amv_portale'];
+ query("UPDATE operator_tokens SET expires_at=expires_at-interval '12 hours' WHERE token_hash=?",[$token]);
+ $expiry=one('SELECT expires_at FROM operator_tokens WHERE token_hash=?',[$token])['expires_at'];
+ $removeSession();
+ $scan=['key'=>str_repeat('b',32),'hash'=>hash('sha256',$badge),'person'=>'1'];
+ $sync=['csrf'=>$oldCsrf,'station'=>str_repeat('c',32),'pending'=>1,'scans'=>json_encode([$scan],JSON_THROW_ON_ERROR)];
+ expectOperator($request('/desk/event/sincronizza',$sync)[0]===400,'A stale CSRF must not be accepted for a write.');
+ $restored=$statusToken($deskStatus());
+ expectOperator($restored['csrf']!==$oldCsrf&&$oldSession!==$cookies['amv_portale']&&$restored['operator']==='1'&&
+  one('SELECT expires_at FROM operator_tokens WHERE token_hash=?',[$token])['expires_at']===$expiry,
+  'After twelve hours, restore with a new session ID and CSRF without renewing expiry.');
+ expectOperator($request('/amministrazione')[0]===303&&$request('/desk/other-event/sessione')[0]===401&&
+  $request('/sponsor/event/sessione')[0]===401,'A restored administrative account must remain scoped to its operational event and area.');
+ $sync['csrf']=$restored['csrf'];
+ foreach([1,2] as $attempt){
+  [$status,$body]=$request('/desk/event/sincronizza',$sync);
+  expectOperator($status===200&&json_decode($body,true,flags:JSON_THROW_ON_ERROR)['outcomes']===[['key'=>$scan['key'],'outcome'=>'recorded']],
+   'Both the original and replay must return the same successful receipt.');
+ }
+ expectOperator((int)one("SELECT count(*) AS n FROM audit WHERE action='desk-checkin'")['n']===1&&
+  (int)one('SELECT count(*) AS n FROM desk_scan_receipts')['n']===1,'The offline scan must be registered exactly once.');
+
+ query("UPDATE operator_tokens SET expires_at=clock_timestamp()-interval '1 second' WHERE token_hash=?",[$token]);
+ expectOperator($deskStatus()[0]===401,'At 24 hours the restored PHP session must stop authorizing access.');
+ $removeSession();
+ expectOperator($deskStatus()[0]===401,'At 24 hours a missing PHP session cannot be restored.');
+ expectOperator($deskLogin('desk')[0]===303&&!one('SELECT 1 FROM operator_tokens WHERE token_hash=?',[$token]),
+  'A new login must remove expired tokens.');
+ $token=$tokenHash();$raw=$cookies['amv_operatore'];
+ expectOperator($request('/area-operativa/esci?area=desk&e=1',['csrf'=>$statusToken($deskStatus())['csrf']])[0]===303&&
+  !isset($cookies['amv_operatore'])&&!one('SELECT 1 FROM operator_tokens WHERE token_hash=?',[$token]),'Logout must revoke and clear the token.');
+ $cookies['amv_operatore']=$raw;
+ expectOperator($deskStatus()[0]===401,'Replaying a logged-out cookie must not restore access.');
+
+ expectOperator($deskLogin('other')[0]===303,'Assigned Desk operator must be able to log in.');
+ query('DELETE FROM desks WHERE user_id=2 AND event_id=1');
+ $removeSession();
+ expectOperator($deskStatus()[0]===401,'Desk assignment revocation must prevent restoration.');
+ query('INSERT INTO desks(user_id,event_id) VALUES(2,1)');
+ expectOperator($deskLogin('other')[0]===303,'Reassigned Desk operator must be able to log in.');
+ query('UPDATE users SET active=false WHERE id=2');
+ $removeSession();
+ expectOperator($deskStatus()[0]===401,'Inactive accounts must not restore.');
+ query('UPDATE users SET active=true,version=version+1 WHERE id=2');
+ expectOperator($deskStatus()[0]===401,'An account version change must invalidate the token.');
+
+ $pinPath='/desk/event/pin?torna=desk-fast';
+ $pinLogin=fn()=>$request($pinPath,['csrf'=>$csrf($request($pinPath)),'pin'=>'1234']);
+ expectOperator($pinLogin()[0]===303,'PIN login must issue the persistent access.');
+ $removeSession();
+ expectOperator($deskStatus()[0]===200,'A valid PIN scope must restore.');
+ query('UPDATE desks SET version=version+1,pin_hash=? WHERE event_id=1 AND user_id=1',
+  [hash_hmac('sha256','1:5678',$cfg['secret'])]);
+ $removeSession();
+ expectOperator($deskStatus()[0]===401,'Replacing the PIN must invalidate its token, even for an administrator.');
+ expectOperator($request($pinPath,['csrf'=>$csrf($request($pinPath)),'pin'=>'5678'])[0]===303,
+  'The replacement PIN should still work.');
+ query('UPDATE events SET pin_epoch=pin_epoch+1 WHERE id=1');
+ $removeSession();
+ expectOperator($deskStatus()[0]===401,'A Desk enablement version change must invalidate the PIN token.');
+ expectOperator($deskLogin('desk')[0]===303,'Desk password must still work after the PIN version changes.');
+ query('UPDATE events SET archived=true,desk_open=false WHERE id=1');
+ $removeSession();
+ $archiveDesk=$request('/desk/event');
+ expectOperator($archiveDesk[0]===200&&str_contains($archiveDesk[1],'Sola lettura')&&
+  $request('/desk/event/scansione-rapida')[0]===403,'A password-authenticated Desk archive must stay read-only.');
+ query('UPDATE events SET archived=false,desk_open=true WHERE id=1');
+
+ $path='/sponsor/event?torna-stand=2&scaduta=1';
+ $sponsorLogin=$request($path,['csrf'=>$csrf($request($path)),'email'=>'sponsor@example.test','password'=>$password]);
+ expectOperator($sponsorLogin[0]===303&&in_array('Location: /sponsor/event/stand/2',$sponsorLogin[2],true),
+  'Sponsor login must return to the requested authorized stand.');
+ $removeSession();
+ expectOperator($request('/sponsor/event/stand/2')[0]===200&&$request('/sponsor/other-event/sessione?s=3')[0]===401&&
+  $request('/index.php?r=stand&e=1&s=3')[0]===403,'Sponsor restoration must not cross event boundaries.');
+ query('DELETE FROM sponsor_users WHERE user_id=3 AND sponsor_id=2');
+ expectOperator($request('/sponsor/event/sessione?s=2')[0]===401&&$request('/sponsor/event/sessione?s=1')[0]===200,
+  'Revoking a stand must block its session even if another stand remains assigned.');
+ query('UPDATE events SET archived=true,desk_open=false WHERE id=1');
+ $archive=$request('/sponsor/event/stand/1');
+ expectOperator($archive[0]===200&&str_contains($archive[1],'Sola lettura')&&
+  $request('/sponsor/event/stand/1/contatto',['csrf'=>$statusToken($request('/sponsor/event/sessione?s=1'))['csrf']])[0]===409,
+  'An archived stand must remain readable but reject writes.');
+ $adminPath='/amministrazione/accedi';
+ expectOperator($request($adminPath,['csrf'=>$csrf($request($adminPath)),'email'=>'desk@example.test','password'=>$password])[0]===303&&
+  $request('/amministrazione')[0]===200&&!isset($cookies['amv_operatore']),'Ordinary admin login must still work without an operator cookie.');
+ if(getenv('EVENTIZER_TEST_BROWSER')==='1'){
+  query('UPDATE events SET archived=false,desk_open=true WHERE id=1');
+  $browserBadges=[str_repeat('d',32),str_repeat('e',32)];
+  foreach($browserBadges as $browserBadge)
+   query("INSERT INTO people(event_id,first_name,last_name,email,badge,registered)
+    VALUES(1,'Mobile','Participant',?,?,true)",[$browserBadge.'@example.test',$browserBadge]);
+  $browser=proc_open(['node',__DIR__.'/operator-session-mobile.cjs','http://'.$address,$sessionDir,$password,...$browserBadges],
+   [0=>['file','/dev/null','r'],1=>STDOUT,2=>STDERR],$pipes);
+  expectOperator(is_resource($browser)&&proc_close($browser)===0,'Mobile browser check failed.');
+  expectOperator((int)one("SELECT count(*) AS n FROM audit WHERE action='desk-checkin'")['n']===3&&
+   (int)one('SELECT count(*) AS n FROM desk_scan_receipts')['n']===3,'Both mobile scans must be recorded once, by the original operator.');
+ }
+ echo "Operator HTTP integration checks passed.\n";
+}catch(Throwable $error){
+ if(is_file($sessionDir.'/server.log'))fwrite(STDERR,file_get_contents($sessionDir.'/server.log'));
+ throw $error;
+}finally{
+ if(is_resource($server)){proc_terminate($server);proc_close($server);}
+ if(is_file(STATE))unlink(STATE);
+ foreach(new FilesystemIterator($sessionDir) as $entry)unlink($entry->getPathname());
+ rmdir($sessionDir);
+}

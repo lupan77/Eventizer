@@ -23,9 +23,15 @@ function portalNavigation(?string $identity,?array $staff): string {
  $nav=primaryNavLink('catalog','Eventi','events');
  if(!$identity&&!$staff)return $nav.primaryNavLink('participant-login','Accedi','login',['origine'=>'menu']);
  if($identity)$nav.=primaryNavLink('participant-home','I miei eventi','my-events');
- if($staff)$nav.=standard()?staffNavigation($identity??strtolower(trim($staff['email']))):primaryNavLink('desk','Desk','desk',['e'=>$_SESSION['pin_event']]);
+ if($staff){
+  if(isset($_SESSION['operator_scope'])){
+   [$section,$eventId]=$_SESSION['operator_scope'];
+   $nav.=primaryNavLink($section==='desk'?'desk':'sponsor-event',ucfirst($section),$section,['e'=>$eventId]);
+  }else $nav.=standard()?staffNavigation($identity??strtolower(trim($staff['email']))):
+   primaryNavLink('desk','Desk','desk',['e'=>$_SESSION['pin_event']]);
+ }
  if($identity)$nav.=primaryNavLink('participant-profile','Profilo','profile');
- $logout=$area==='public'?post('participant-logout'):post('logout',['area'=>$area]);
+ $logout=$area==='public'?post('participant-logout'):post('logout',['area'=>$area,'e'=>isset($_SESSION['operator_scope'])?id('e'):null]);
  return $nav.$logout.button('Esci','secondary').'</form>';
 }
 
@@ -52,6 +58,8 @@ function portalAreaNavigation(?array $staff): string {
   ])):[],
   default=>[],
  };
+ if(isset($_SESSION['operator_scope']))
+  $items=array_values(array_filter($items,fn($item)=>!in_array($item[0],['desk-index','sponsor-index'],true)));
  if(!$items)return '';
  $labels=['admin'=>'Amministrazione','desk'=>'Desk','sponsor'=>'Sponsor'];
  $html='<div class=area-subnav><nav class=wrap aria-label="Navigazione '.h($labels[$area]).'">';

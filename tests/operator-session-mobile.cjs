@@ -1,0 +1,77 @@
+const assert = require("node:assert/strict");
+const {unlink} = require("node:fs/promises");
+const {join} = require("node:path");
+const {chromium, devices} = require("playwright");
+
+const [origin, sessionDir, password, firstBadge, secondBadge] = process.argv.slice(2);
+const scanPath = "/desk/event/scansione-rapida";
+
+async function login(page, name, returnToScanner = true) {
+    await page.goto(`${origin}/desk/event/accedi${returnToScanner ? "?torna=desk-fast" : ""}`);
+    await page.locator('[name="email"]').fill(`${name}@example.test`);
+    await page.locator('[name="password"]').fill(password);
+    await page.getByRole("button", {name: "Accedi", exact: true}).click();
+    await page.waitForURL(`${origin}${returnToScanner ? scanPath : "/desk/event"}`);
+}
+
+async function queueScan(page, badge) {
+    await page.locator("#camera-start:enabled").waitFor();
+    await page.context().setOffline(true);
+    await page.evaluate(code => {
+        const input = document.querySelector("#badge-code");
+        input.value = code;
+        input.form.requestSubmit();
+    }, badge);
+    await page.waitForFunction(() => document.querySelector("#desk-pending").textContent.includes(": 1."));
+}
+
+async function main() {
+    const browser = await chromium.launch({executablePath: process.env.CHROME_BIN || undefined});
+    try {
+        const context = await browser.newContext(devices["Pixel 7"]);
+        const page = await context.newPage();
+        await login(page, "desk");
+        const csrf = page.locator("#desk-offline [name=csrf]").first();
+        const oldCsrf = await csrf.inputValue();
+        await queueScan(page, firstBadge);
+        const session = (await context.cookies()).find(cookie => cookie.name === "amv_portale");
+        await unlink(join(sessionDir, `sess_${session.value}`));
+        const synced = page.waitForResponse(response => response.url().endsWith("/sincronizza") && response.ok());
+        await context.setOffline(false);
+        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        assert.equal((await (await synced).json()).outcomes[0].outcome, "recorded");
+        assert.notEqual(await csrf.inputValue(), oldCsrf);
+        await page.waitForFunction(() => document.querySelector("#desk-pending").textContent.includes(": 0."));
+        const restoredSession = (await context.cookies()).find(cookie => cookie.name === "amv_portale");
+        assert.notEqual(restoredSession.value, session.value);
+
+        await queueScan(page, secondBadge);
+        const otherTab = await context.newPage();
+        // Suspend the old tab's network while the other account signs in.
+        await page.route("**/desk/event/sessione", route => route.abort());
+        await context.setOffline(false);
+        await login(otherTab, "other", false);
+        await page.unroute("**/desk/event/sessione");
+        const submissions = [];
+        page.on("request", request => {
+            if (request.url().endsWith("/sincronizza")) submissions.push(request);
+        });
+        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await page.locator("#operator-session").waitFor();
+        assert.match(await page.locator("#desk-pending").textContent(), /: 1\./);
+        assert.equal(submissions.length, 0);
+
+        const returned = otherTab.waitForResponse(response => response.url().endsWith("/sincronizza") && response.ok());
+        await login(otherTab, "desk");
+        assert.equal((await (await returned).json()).outcomes[0].outcome, "recorded");
+        await otherTab.waitForFunction(() => document.querySelector("#desk-pending").textContent.includes(": 0."));
+        console.log("Mobile Chromium resume, CSRF refresh and same-operator replay passed.");
+    } finally {
+        await browser.close();
+    }
+}
+
+main().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});

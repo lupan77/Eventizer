@@ -100,7 +100,8 @@ function buildBackupArchive(string $work,string $target,array $cfg,int $version,
  $dump=$work.'/database.dump';
  $packed=$work.'/backup.zip';
  backupProcess('pg_dump',['--no-password','--format=custom','--schema=amv_web',
-  '--exclude-table-data=amv_web.backup_jobs','--lock-wait-timeout=10s','--file='.$dump],backupPgEnvironment($cfg),$timeout);
+  '--exclude-table-data=amv_web.backup_jobs','--exclude-table-data=amv_web.operator_tokens',
+  '--lock-wait-timeout=10s','--file='.$dump],backupPgEnvironment($cfg),$timeout);
  if(!is_file($dump)||filesize($dump)===0)throw new DomainException('pg_dump non ha prodotto un archivio valido.');
  $settings=['config.php'=>$cfg];
  foreach(BACKUP_SETTINGS as $name){
