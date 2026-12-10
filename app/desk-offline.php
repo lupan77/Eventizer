@@ -16,7 +16,7 @@ function deskFast(array $event): void {
   '<h2 id=desk-review-title>Scansioni da verificare</h2><p id=desk-review-status role=status></p><ul class=list></ul></section>'.
   '<form id=desk-reprint method=post hidden>'.csrf().button('Ristampa badge').'</form>'.
   '<button type=button id=desk-retry class=secondary hidden>Riprova</button>'.
-  '<form hidden><input id=badge-code type=hidden data-submit-scan data-no-autofocus></form>'.
+  '<form id=desk-local-scan hidden><input id=badge-code type=hidden data-submit-scan data-no-autofocus></form>'.
   '<noscript><p>Per usare la fotocamera è necessario JavaScript.</p></noscript></section>';
  foreach(['desk-offline.js?v=7','jsqr.js','scanner.js?v=4'] as $script)$body.='<script defer src="'.h(asset($script)).'"></script>';
  page('Scansiona QR',$body,['desk_camera'=>true]);

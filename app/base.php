@@ -206,7 +206,7 @@ function page(string $title,string $body,array $meta=[]): void {
   '<link rel=apple-touch-icon sizes=180x180 href="'.h(appIconUrl(180)).'"><meta name=theme-color content="#091522">';
  $extra.=seoHead($title,$meta);
  $operatorSession=$staff&&http_response_code()<400&&function_exists('operatorSessionAssets')?operatorSessionAssets($staff):'';
- if($operatorSession!=='')$extra.='<script defer src="'.h(asset('operator-session.js')).'"></script>';
+ if($operatorSession!=='')$extra.='<script defer src="'.h(asset('operator-session.js?v=2')).'"></script>';
  $footer=portalFooter($meta);
  $cookieText='<div><strong><span aria-hidden=true>🍪</span> Informativa cookie</strong>'.
   '<p>Eventizer usa cookie tecnici per la sessione e la sicurezza. Non usa cookie propri di profilazione. '.
