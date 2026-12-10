@@ -92,12 +92,22 @@ for (const emailEditor of document.querySelectorAll('[data-campaign-editor]')) {
     form.addEventListener('change', updateSend);
     window.addEventListener('pageshow', updateSend);
   }
+  const template = form.elements.reminder_template;
   form.addEventListener('submit', event => {
-    if (uploading) event.preventDefault();
-    else source.value = rich.innerHTML;
+    if (uploading) {
+      event.preventDefault();
+      return;
+    }
+    if (template?.value === 'standard' && emailEditor.closest('[data-reminder-has-custom="1"]') &&
+        !window.confirm('Salvando con il messaggio standard, il testo personalizzato del promemoria verrà eliminato. Continuare?')) {
+      event.preventDefault();
+      template.value = 'custom';
+      template.dispatchEvent(new Event('change', {bubbles: true}));
+      return;
+    }
+    source.value = rich.innerHTML;
   });
 
-  const template = form.elements.reminder_template;
   if (template) {
     const updateTemplate = () => { emailEditor.querySelector('[data-email-content]').hidden = template.value === 'standard'; };
     template.addEventListener('change', updateTemplate);
