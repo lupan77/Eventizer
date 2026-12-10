@@ -354,7 +354,7 @@ function standProfileFields(array $person): string {
 
 function standCapture(array $stand,array $params): void {
  $code=badgeCode(field('code',100));
- if($code===null)throw new DomainException('QR AMV non valido.');
+ if($code===null)throw new DomainException('Codice QR Eventizer non valido.');
  $person=one("SELECT p.id,p.first_name,p.last_name,c.person_id AS existing,a.id AS account_id,
   nullif(btrim(a.company),'') AS profile_company,nullif(btrim(a.job),'') AS profile_job,".
   STAND_COMPANY.' AS company,'.STAND_JOB.' AS job

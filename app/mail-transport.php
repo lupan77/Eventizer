@@ -52,7 +52,7 @@ function generateMailCertificate(): void {
  $options=['config'=>__DIR__.'/mail-openssl.cnf','private_key_type'=>OPENSSL_KEYTYPE_RSA,
   'private_key_bits'=>2048,'digest_alg'=>'sha256'];
  $key=openssl_pkey_new($options);
- $request=$key?openssl_csr_new(['commonName'=>'AMV Portale Email'],$key,$options):false;
+ $request=$key?openssl_csr_new(['commonName'=>PRODUCT_NAME.' Email'],$key,$options):false;
  $certificate=$request?openssl_csr_sign($request,null,$key,365,$options+['x509_extensions'=>'mail_certificate'],random_int(1,PHP_INT_MAX)):false;
  if(!$certificate||!openssl_x509_export($certificate,$pem)||!openssl_pkey_export($key,$private,null,$options))
   throw new DomainException('Impossibile generare il certificato applicativo.');
