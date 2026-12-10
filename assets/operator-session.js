@@ -38,7 +38,8 @@
     const pendingForms = new WeakSet();
     document.addEventListener("submit", async event => {
         const form = event.target;
-        if (form === verifiedForm || form.method !== "post" || !form.querySelector('input[name="csrf"]')) return;
+        if (form.id === "desk-local-scan" || form === verifiedForm ||
+            form.method !== "post" || !form.querySelector('input[name="csrf"]')) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         if (pendingForms.has(form)) return;
