@@ -395,8 +395,7 @@ function saveEventEditor(int $id): never {
  if($remove&&$contents!==null)throw new EventEditorFieldError('cover','Scegli se sostituire o rimuovere l’immagine.');
  $id=atomic(function()use($id,$params,$contents,$remove,$socialImage,$removeSocial,$socialAlt,$days,$window,$reminderBody,$offerHours){
   query('SELECT pg_advisory_xact_lock(68170434)');
-  if(one('SELECT 1 FROM events WHERE slug=? AND id<>? UNION ALL
-    SELECT 1 FROM event_slugs_history WHERE slug=? AND event_id<>? LIMIT 1',[$params['slug'],$id,$params['slug'],$id]))
+  if(one('SELECT 1 FROM events WHERE slug=? AND id<>?',[$params['slug'],$id]))
    throw new EventEditorFieldError('slug','Il nome univoco è già in uso.');
   $before=$id?one('SELECT * FROM events WHERE id=? FOR UPDATE',[$id]):null;
   $window+=['registrations_open'=>$before['registrations_open_at']??null,'registrations_close'=>$before['registrations_close_at']??null];
@@ -414,8 +413,8 @@ function saveEventEditor(int $id): never {
    if($before['sessionize_id']!==$params['sessionize_id'])query(
     'UPDATE events SET agenda=NULL,agenda_updated=NULL,agenda_attempted=NULL,agenda_sync_error=NULL WHERE id=?',[$id]);
    if($before['slug']!==$params['slug']){
-    query('DELETE FROM event_slugs_history WHERE slug=? AND event_id=?',[$params['slug'],$id]);
-    query('INSERT INTO event_slugs_history(slug,event_id) VALUES(?,?) ON CONFLICT(slug) DO NOTHING',[$before['slug'],$id]);
+    query('INSERT INTO event_slugs_history(slug,event_id) VALUES(?,?)
+     ON CONFLICT(slug) DO UPDATE SET event_id=excluded.event_id',[$before['slug'],$id]);
    }
    $params['bump']=(int)((int)flag($before['desk_open'])!==$params['desk_open']);
    $params['id']=$id;
@@ -430,6 +429,7 @@ function saveEventEditor(int $id): never {
     VALUES(:title,:slug,:venue,:locality,:address,:maps_embed,:description,:description_html,:start_at,:end_at,:capacity,:pin_limit,
      :sessionize_id,:published,:desk_open,:sponsors_open,:featured,:test_only,:seo_title,:seo_description,:public_tags,:online_url,:contact_email,:registrations_open,:registrations_close) RETURNING id',$params)['id'];
   }
+  query('DELETE FROM event_slugs_history WHERE slug=?',[$params['slug']]);
   if(field('registration_fields_editor',1)==='1')saveRegistrationFields($id,$before??[]);
   if(field('event_operations',1)==='1'){
    $enabled=isset($_POST['waitlist_enabled']);

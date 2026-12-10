@@ -2,7 +2,8 @@
 declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
-foreach(['base','routes','access','covers','events','event-services','mail-transport','manage','migrations','participants','public'] as $file)
+foreach(['base','routes','access','covers','events','event-services','mail-transport','manage','migrations','participants','public',
+ 'navigation','seo'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
 function checkLifecycle(bool $condition,string $message): void {
@@ -12,6 +13,26 @@ function checkLifecycle(bool $condition,string $message): void {
 $dsn=getenv('EVENTIZER_TEST_PG_DSN');
 checkLifecycle(is_string($dsn)&&str_starts_with($dsn,'pgsql:'),'Set EVENTIZER_TEST_PG_DSN to a disposable PostgreSQL database.');
 $db=new PDO($dsn,null,null,[PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);
+if(isset($argv[1])){
+ $db->exec('SET search_path TO amv_web, pg_catalog');
+ $admin=one("SELECT id,version FROM users WHERE email='slug-admin@example.test'");
+ $_SESSION=['uid'=>$admin['id'],'version'=>$admin['version']];
+ $_POST=['slug'=>$argv[2],'title'=>'Slug test','locality'=>'Treviso','start'=>'2030-03-02T12:00','end'=>'2030-03-02T18:00',
+  'capacity'=>'10','pin_limit'=>'5','published'=>'1'];
+ try{saveEventEditor((int)$argv[1]);}
+ catch(EventEditorFieldError $error){echo $error->field;}
+ exit;
+}
+
+function saveLifecycleEvent(int $id,string $slug): string {
+ $process=proc_open([PHP_BINARY,__FILE__,(string)$id,$slug],[1=>['pipe','w'],2=>['pipe','w']],$pipes);
+ checkLifecycle(is_resource($process),'Starting the editor request failed.');
+ $output=stream_get_contents($pipes[1]);fclose($pipes[1]);
+ $errors=stream_get_contents($pipes[2]);fclose($pipes[2]);
+ checkLifecycle(proc_close($process)===0&&$errors==='', 'Editor request failed: '.$errors);
+ return $output;
+}
+
 checkLifecycle(!one("SELECT to_regnamespace('amv_web') AS name")['name'],'The test requires a database without the amv_web schema.');
 atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
 $db->exec('SET search_path TO amv_web, pg_catalog');
@@ -106,4 +127,23 @@ checkLifecycle(one('SELECT 1 FROM users WHERE id=?',[$uid])!==null&&
  one('SELECT 1 FROM mail_outbox WHERE id=?',[$globalMail])!==null&&
  one('SELECT 1 FROM events WHERE id=?',[$past['id']])!==null,
  'Deleting an event must preserve users, global accounts, unrelated mail, and other events.');
+
+query("INSERT INTO users(name,email,admin) VALUES('Slug admin','slug-admin@example.test',true)");
+$pastId=(int)$past['id'];
+checkLifecycle(saveLifecycleEvent(0,'past')==='slug','An assigned slug must be rejected by the editor.');
+checkLifecycle(saveLifecycleEvent($pastId,'past-updated')===''&&
+ (int)one("SELECT event_id FROM event_slugs_history WHERE slug='past'")['event_id']===$pastId,
+ 'Renaming an event must leave its previous slug available as a redirect.');
+checkLifecycle(saveLifecycleEvent(0,'past')==='','A new event must be able to claim another event’s historical slug.');
+$reused=(int)one("SELECT id FROM events WHERE slug='past'")['id'];
+$route='event';
+$_SERVER['REQUEST_METHOD']='GET';
+bindRoute(['event'=>'past']);
+checkLifecycle((int)$_GET['e']===$reused&&$reused!==$pastId&&!one("SELECT 1 FROM event_slugs_history WHERE slug='past'"),
+ 'A reused URL must resolve to the new event and must not retain the old redirect.');
+checkLifecycle(saveLifecycleEvent($reused,'future')==='','An existing event must be able to claim the slug of a deleted event.');
+deleteEventData($reused);
+checkLifecycle(!one('SELECT 1 FROM event_slugs_history WHERE event_id=?',[$reused])&&
+ saveLifecycleEvent($pastId,'past')===''&&(int)one("SELECT id FROM events WHERE slug='past'")['id']===$pastId,
+ 'Deleting an event must free its current slug and remove its redirects so former slugs can be claimed again.');
 echo "Event lifecycle integration checks passed.\n";
