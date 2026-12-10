@@ -18,14 +18,17 @@ if(isset($argv[1])){
  $db->exec('SET search_path TO amv_web, pg_catalog');
  $staff=one("SELECT id,version FROM users WHERE email='operator@example.test'");
  $_SESSION=['uid'=>$staff['id'],'version'=>$staff['version']];
- $_GET=['s'=>$argv[2],'person'=>$argv[3],'tipo'=>$argv[4]??''];
- if($argv[1]==='stand-contact')$_POST=['action'=>'complete-profile','company'=>'New company','job'=>'Replacement'];
- stand($argv[1],$argv[1]==='stand-contact');
+ $route=$argv[1];
+ $_GET=['s'=>$argv[2],'person'=>$argv[3],'tipo'=>$argv[4]];
+ $saving=$argv[5]==='POST';
+ if($saving)$_POST=['action'=>'complete-profile','company'=>'New company','job'=>'Replacement'];
+ stand($route,$saving);
  exit;
 }
 
-function runSponsorRequest(string $route,int $stand,int $person,string $kind=''): string {
- $process=proc_open([PHP_BINARY,__FILE__,$route,(string)$stand,(string)$person,$kind],
+function runSponsorRequest(string $route,int $stand,int $person,string $kind='',bool $saving=false): string {
+ $process=proc_open([PHP_BINARY,'-d','display_errors=stderr','-d','error_reporting=-1',
+  __FILE__,$route,(string)$stand,(string)$person,$kind,$saving?'POST':'GET'],
   [1=>['pipe','w'],2=>['pipe','w']],$pipes);
  checkSponsorSharing(is_resource($process),'Starting the sponsor request failed.');
  $output=stream_get_contents($pipes[1]);fclose($pipes[1]);
@@ -126,24 +129,17 @@ $partial=$scan($secondStand,$code);
 checkSponsorSharing(str_contains($partial,'name="company"')&&!str_contains($partial,'name="job"')&&str_contains($partial,'New role'),
  'Only the remaining empty profile field must be offered to the next stand.');
 
-$_GET=['person'=>(string)$person];
-$route='stand-contact';
-$showContact=function()use($firstStand): string {
- ob_start();
- try{standContact(['name'=>'Stand'],$firstStand,false);return ob_get_contents();}
- finally{ob_end_clean();}
-};
-$detail=$showContact();
+query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?)',[$operator,$firstStand['s']]);
+$detail=runSponsorRequest('stand-contact',$firstStand['s'],$person);
 checkSponsorSharing(str_contains($detail,'Completa azienda e ruolo')&&str_contains($detail,'name="company"')&&
  !str_contains($detail,'name="job"'),'The existing contact must offer only the remaining empty profile field.');
 checkSponsorSharing(!completeStandProfile($secondStand,$person,'Other stand company',''),
  'A stand without an acquired contact must not be able to complete its profile.');
-query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?)',[$operator,$firstStand['s']]);
 query("UPDATE contacts SET notes='Saved note',revision=3 WHERE sponsor_id=? AND person_id=?",[$firstStand['s'],$person]);
-runSponsorRequest('stand-contact',$firstStand['s'],$person);
+runSponsorRequest('stand-contact',$firstStand['s'],$person,saving:true);
 checkSponsorSharing(one('SELECT company,job FROM portal_accounts WHERE id=?',[$account])===['company'=>'New company','job'=>'New role']&&
  one('SELECT notes,revision FROM contacts WHERE sponsor_id=? AND person_id=?',[$firstStand['s'],$person])===['notes'=>'Saved note','revision'=>3]&&
- !str_contains($showContact(),'Completa azienda e ruolo'),
+ !str_contains(runSponsorRequest('stand-contact',$firstStand['s'],$person),'Completa azienda e ruolo'),
  'Completion must fill the missing field, preserve the existing profile and follow-up, and hide the completed form.');
 
 query("UPDATE people SET company='Event company',job='Event role',registered=true WHERE id=?",[$person]);
@@ -158,6 +154,18 @@ query("UPDATE portal_accounts SET company=' ' WHERE id=?",[$account]);
 foreach(['contacts','registrants','present'] as $kind)
  checkSponsorSharing(str_contains(runSponsorRequest('stand-csv',$firstStand['s'],$person,$kind),
   'Blocked,Participant,"Event company","New role",blocked@example.test'),'Each CSV must fall back field by field: '.$kind);
+
+query('UPDATE events SET archived=true,sponsors_open=false WHERE id=?',[$event]);
+$archived=runSponsorRequest('stand-contact',$firstStand['s'],$person);
+checkSponsorSharing(str_contains($archived,'Blocked Participant')&&str_contains($archived,'Event company')&&
+ str_contains($archived,'<dd>Saved note</dd>')&&str_contains($archived,'>Rubrica</a>')&&
+ !str_contains($archived,'Completa azienda e ruolo')&&!str_contains($archived,'Salva scheda')&&
+ !str_contains($archived,'Scansiona'),
+ 'An archived stand contact must show its saved data and address book link without editing or scanning controls.');
+checkSponsorSharing(str_contains(runSponsorRequest('stand-contact',$firstStand['s'],$person,saving:true),'Lo stand è in sola lettura.')&&
+ one('SELECT company FROM portal_accounts WHERE id=?',[$account])['company']===' ',
+ 'Posting to an archived stand contact must be rejected without changing the profile.');
+
 query('UPDATE people SET sharing=false WHERE id=?',[$person]);
 checkSponsorSharing(!completeStandProfile($firstStand,$person,'Revoked company',''),
  'A stand must not complete a contact after sharing is revoked.');
