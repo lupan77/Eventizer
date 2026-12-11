@@ -26,8 +26,13 @@ if(isset($argv[1])){
   management($route,false);
   exit;
  }
- $_GET=['s'=>$argv[2],'person'=>$argv[3],'e'=>(string)one('SELECT event_id FROM sponsors WHERE id=?',[$argv[2]])['event_id']];
- $_GET[$route==='stand-config'?'q':'tipo']=$argv[4];
+ $_GET=['s'=>$argv[2],'e'=>(string)one('SELECT event_id FROM sponsors WHERE id=?',[$argv[2]])['event_id']];
+ if($route==='stand'){
+  parse_str($argv[4],$query);
+  $_GET+=$query;
+ }else{
+  $_GET+=['person'=>$argv[3],($route==='stand-config'?'q':'tipo')=>$argv[4]];
+ }
  if($argv[5]==='PARTIAL')$_GET['partial']='1';
  $saving=$argv[5]==='POST';
  if($saving)$_POST=$route==='stand-config'?['action'=>$argv[4]==='remove-user'?'remove-user':'add-user','member'=>$argv[3]]:
@@ -154,9 +159,19 @@ query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?)',[$operator,$fi
 $standPage=runSponsorRequest('stand',$firstStand['s'],0);
 checkSponsorSharing(str_contains($standPage,'<h1>First stand</h1>')&&!str_contains($standPage,'stand-logo-card'),
  'A stand without a logo must retain its visible name without an empty logo card.');
+$scanUrl=h(url('stand',$firstStand+['scheda'=>'scansiona']));
+checkSponsorSharing(str_contains($standPage,'<h2>Rubrica dello stand</h2>')&&
+ str_contains($standPage,'data-mobile-scan="'.$scanUrl.'"'),
+ 'A stand entry must render the address book and offer automatic mobile navigation to the scanner.');
+foreach(['scheda=rubrica','q=Capture&pagina=1','scheda=riepilogo'] as $query){
+ $tab=runSponsorRequest('stand',$firstStand['s'],0,$query);
+ checkSponsorSharing(!str_contains($tab,'data-mobile-scan')&&!str_contains($tab,'id=stand-scan-title'),
+  'An explicitly selected tab or address book search must not auto-open the scanner.');
+}
 query("UPDATE sponsors SET logo=decode('PHN2Zy8+','base64') WHERE id=?",[$firstStand['s']]);
-$standPage=runSponsorRequest('stand',$firstStand['s'],0);
-checkSponsorSharing((bool)preg_match('/<h1[^>]*stand-logo-card[^>]*><img[^>]*alt="First stand"><\/h1>.*<h2 id=stand-scan-title>Scansiona badge/s',$standPage),
+$standPage=runSponsorRequest('stand',$firstStand['s'],0,'scheda=scansiona');
+checkSponsorSharing(!str_contains($standPage,'data-mobile-scan')&&
+ (bool)preg_match('/<h1[^>]*stand-logo-card[^>]*><img[^>]*alt="First stand"><\/h1>.*<h2 id=stand-scan-title>Scansiona badge/s',$standPage),
  'The logo card must keep the stand name accessible as the heading and show above the scanner.');
 $site='https://example.test/stand?x=1&y=2';
 query('UPDATE sponsors SET website=? WHERE id=?',[$site,$firstStand['s']]);
@@ -305,6 +320,10 @@ foreach(['contacts','registrants','present'] as $kind)
   'Blocked,Participant,"Event company","New role",blocked@example.test'),'Each CSV must fall back field by field: '.$kind);
 
 query('UPDATE events SET archived=true,sponsors_open=false WHERE id=?',[$event]);
+$archivedStand=runSponsorRequest('stand',$firstStand['s'],0);
+checkSponsorSharing(str_contains($archivedStand,'<h2>Rubrica dello stand</h2>')&&
+ !str_contains($archivedStand,'data-mobile-scan')&&!str_contains($archivedStand,'?scheda=scansiona'),
+ 'An archived stand must always open the address book without offering the scanner.');
 checkSponsorSharing(!str_contains(runSponsorRequest('stand-config',$firstStand['s'],$person),'Conferma rimozione')&&
  str_contains(runSponsorRequest('stand-config',$firstStand['s'],$candidateUser,'remove-user',saving:true),'Lo stand è in sola lettura.')&&
  sponsorAssignment($candidateUser,$firstStand['s'])!==null,

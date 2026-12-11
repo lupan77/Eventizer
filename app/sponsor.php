@@ -382,13 +382,14 @@ function stand(string $r,bool $p): void {
   standBrand($s,$params).'</h1></div>';
  $tab=standTab();
  if($archived&&$tab==='scansiona')$tab='rubrica';
+ $mobileScan=!$archived&&!isset($_GET['scheda'])&&!isset($_GET['q'])&&!isset($_GET['pagina']);
  $content=match($tab){
   'rubrica'=>standAddressBook($params,$downloads),
   'riepilogo'=>standSummary($params),
   default=>standScanner($params,'Apri fotocamera'),
  };
  page('Area sponsor',$title.
-  ($archived?'<p class=muted>Evento archiviato · Sola lettura</p>':'').standTabs($params,$tab,$archived).$content);
+  ($archived?'<p class=muted>Evento archiviato · Sola lettura</p>':'').standTabs($params,$tab,$archived,$mobileScan).$content);
 }
 
 function standWebsite(string $value): string {
@@ -557,12 +558,13 @@ function standConfiguration(array $stand,array $params,bool $saving): void {
 }
 
 function standTab(): string {
- $tab=$_GET['scheda']??(isset($_GET['q'])||isset($_GET['pagina'])?'rubrica':'scansiona');
+ $tab=$_GET['scheda']??'rubrica';
  return in_array($tab,['rubrica','riepilogo'],true)?$tab:'scansiona';
 }
 
-function standTabs(array $params,string $active,bool $archived=false): string {
- $html='<nav class="section-tabs stand-tabs" aria-label="Sezioni dello stand">';
+function standTabs(array $params,string $active,bool $archived=false,bool $mobileScan=false): string {
+ $html='<nav class="section-tabs stand-tabs" aria-label="Sezioni dello stand"'.
+  ($mobileScan?' data-mobile-scan="'.h(url('stand',$params+['scheda'=>'scansiona'])).'"':'').'>';
  $tabs=($archived?[]:['scansiona'=>'Scansiona'])+['rubrica'=>'Rubrica','riepilogo'=>'Riepilogo'];
  foreach($tabs as $tab=>$label)
   $html.='<a href="'.h(url('stand',$params+['scheda'=>$tab])).'"'.($tab===$active?' aria-current=page':'').'>'.h($label).'</a>';
