@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=10;
+const PORTAL_SCHEMA_VERSION=11;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -80,6 +80,15 @@ function migratePortalSchema(): bool {
    if(!one("SELECT 1 FROM pg_constraint WHERE conrelid='contacts'::regclass AND conname='contacts_appointment_complete'"))
     query('ALTER TABLE contacts ADD CONSTRAINT contacts_appointment_complete
      CHECK ((appointment_at IS NULL)=(appointment_mode IS NULL))');
+   if($version<11){
+    query('SELECT pg_advisory_xact_lock(68170425)');
+    query("ALTER TABLE people ADD COLUMN IF NOT EXISTS admin_staff boolean NOT NULL DEFAULT false,
+     ADD COLUMN IF NOT EXISTS admin_auto_enrolled boolean NOT NULL DEFAULT false,
+     ADD COLUMN IF NOT EXISTS staff_questions_pending boolean NOT NULL DEFAULT false,
+     ADD COLUMN IF NOT EXISTS badge_kind text GENERATED ALWAYS AS (CASE WHEN admin_staff THEN 'staff' ELSE registration_kind END) STORED");
+    require_once __DIR__.'/event-registration-roles.php';
+    syncAdminEventRegistrations();
+   }
    query('INSERT INTO portal_schema_version(singleton,version) VALUES(true,?)
     ON CONFLICT(singleton) DO UPDATE SET version=excluded.version',[PORTAL_SCHEMA_VERSION]);
   });

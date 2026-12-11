@@ -43,7 +43,7 @@ function adminRosterSql(bool $present,bool $report=false): string {
   ELSE 'Assente' END AS status,p.arrival,CASE WHEN p.registered AND NOT p.eligible THEN p.cancelled_at END AS cancellation":'';
  return "SELECT * FROM (
   SELECT DISTINCT ON ($identity) p.first_name,p.last_name,coalesce(a.identity_email,lower(btrim(p.email))) AS email,
-   p.company,p.job,coalesce(a.linkedin,legacy.linkedin,'') AS linkedin,e.title AS event_name,p.id,p.registration_kind,
+   p.company,p.job,coalesce(a.linkedin,legacy.linkedin,'') AS linkedin,e.title AS event_name,p.id,p.badge_kind AS registration_kind,p.admin_staff,
    p.registration_answers,p.badge$status
   FROM $people p JOIN events e ON e.id=p.event_id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
   LEFT JOIN LATERAL (
@@ -230,9 +230,9 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
    $body.='</details>';
   }
   $personParams=$params+['person'=>$person['id'],'pagina'=>$page];
-  if(!$archived)$body.=eventPersonCategoryForm($list,$personParams,$person).
+  if(!$archived)$body.=($globalAdmin&&!flag($person['admin_staff'])?eventPersonCategoryForm($list,$personParams,$person):'').
    post($list,$personParams).'<input type=hidden name=action value=print>'.button('Stampa / ristampa badge','secondary').'</form>';
-  if(!$present&&!$archived)$body.='<details><summary>Annulla iscrizione</summary>'.post($list,$personParams).
+  if(!$present&&!$archived&&!flag($person['admin_staff']))$body.='<details><summary>Annulla iscrizione</summary>'.post($list,$personParams).
    '<input type=hidden name=action value=cancel><input type=hidden name=booking_token value="'.
    h(adminCancellationToken($id,(int)$person['id'],$person['badge'])).'"><label class=toggle><input type=checkbox name=confirm value=1 required>'.
    'Confermo: annulla solo l’iscrizione. Il check-in resta registrato.</label>'.button('Annulla iscrizione','danger').'</form></details>';

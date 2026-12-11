@@ -394,6 +394,7 @@ function saveEventEditor(int $id): never {
  }
  if($remove&&$contents!==null)throw new EventEditorFieldError('cover','Scegli se sostituire o rimuovere l’immagine.');
  $id=atomic(function()use($id,$params,$contents,$remove,$socialImage,$removeSocial,$socialAlt,$days,$window,$reminderBody,$offerHours){
+  if(!$id)query('SELECT pg_advisory_xact_lock(68170425)');
   query('SELECT pg_advisory_xact_lock(68170434)');
   if(one('SELECT 1 FROM events WHERE slug=? AND id<>?',[$params['slug'],$id]))
    throw new EventEditorFieldError('slug','Il nome univoco è già in uso.');
@@ -428,6 +429,7 @@ function saveEventEditor(int $id): never {
     capacity,pin_limit,sessionize_id,published,desk_open,sponsors_open,featured,test_only,seo_title,seo_description,public_tags,online_url,contact_email,registrations_open_at,registrations_close_at)
     VALUES(:title,:slug,:venue,:locality,:address,:maps_embed,:description,:description_html,:start_at,:end_at,:capacity,:pin_limit,
      :sessionize_id,:published,:desk_open,:sponsors_open,:featured,:test_only,:seo_title,:seo_description,:public_tags,:online_url,:contact_email,:registrations_open,:registrations_close) RETURNING id',$params)['id'];
+   syncAdminEventRegistrations($id);
   }
   query('DELETE FROM event_slugs_history WHERE slug=?',[$params['slug']]);
   if(field('registration_fields_editor',1)==='1')saveRegistrationFields($id,$before??[]);

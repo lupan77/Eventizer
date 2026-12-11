@@ -112,6 +112,7 @@ function initialize(): never {
     query('SELECT pg_advisory_xact_lock(68170425)');
     if(!one('SELECT id FROM users WHERE admin AND active LIMIT 1')){
      query('INSERT INTO users(name,email,password_hash,admin) VALUES(?,?,?,true)',[$name,$email,$hash]);
+     syncAdminEventRegistrations();
     }
    });
    $cfg['complete']=true;setupWrite($cfg);

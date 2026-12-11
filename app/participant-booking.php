@@ -39,7 +39,10 @@ function queueCancellationNotices(array $event,array $account,array $cancelled,b
 function cancelEventBookings(int $eventId,array $ids): array {
  if(!$ids)throw new DomainException('Iscrizione non più disponibile.');
  $marks=implode(',',array_fill(0,count($ids),'?'));
- return one("UPDATE people SET eligible=false,sharing=false,sharing_registrants=false,registration_answers='{}',cancelled_at=statement_timestamp()
+ if(one("SELECT 1 FROM people WHERE event_id=? AND admin_staff AND id IN ($marks)",[$eventId,...$ids]))
+  throw new DomainException('Le iscrizioni automatiche degli amministratori non si possono annullare.');
+ return one("UPDATE people SET eligible=false,sharing=false,sharing_registrants=false,staff_questions_pending=false,
+  registration_answers='{}',cancelled_at=statement_timestamp()
   WHERE event_id=? AND eligible AND registered AND id IN ($marks) RETURNING id,cancelled_at",[$eventId,...$ids])
   ??throw new DomainException('Iscrizione non più disponibile.');
 }
@@ -47,6 +50,8 @@ function cancelEventBookings(int $eventId,array $ids): array {
 function participantCancel(int $eventId,array $account,bool $isPost): void {
  $event=event($eventId);
  if(flag($event['test_only'])!==flag($account['test_only']))error(404,'Iscrizione non disponibile.');
+ if(flag((participantEvents($account['identity_email'],$eventId)[0]??[])['admin_staff']??false))
+  error(403,'Le iscrizioni automatiche degli amministratori non si possono annullare.');
  if($isPost){
   if(($_POST['confirm']??null)!=='1'){
    flash('Seleziona la casella per confermare l’annullamento.');
@@ -83,6 +88,46 @@ function participantCancel(int $eventId,array $account,bool $isPost): void {
   '<label class=toggle><input type=checkbox name=confirm value=1 required>Confermo di voler annullare la mia iscrizione</label>'.
   '<div class=booking-actions>'.a('participant-event','Mantieni iscrizione',['e'=>$eventId],'button secondary').
   button('Conferma annullamento','danger').'</div></form></section>', ['noindex'=>true]);
+}
+
+function pendingStaffEvent(string $identity): ?array {
+ [$owner,$args]=participantBookingOwner($identity);
+ $events=rows("SELECT DISTINCT e.id,e.start_at,e.registration_fields FROM events e JOIN people p ON p.event_id=e.id
+  WHERE p.eligible AND p.registered AND p.staff_questions_pending AND p.badge_kind='staff'
+   AND NOT e.archived AND NOT e.test_only AND NOT e.manually_completed AND e.end_at>CURRENT_TIMESTAMP AND $owner
+  ORDER BY e.start_at,e.id",$args);
+ foreach($events as $event)if(visibleRegistrationFields($event,'staff'))return $event;
+ return null;
+}
+
+function saveStaffRegistrationAnswers(int $eventId,string $identity): void {
+ atomic(function()use($eventId,$identity){
+  $current=one('SELECT * FROM events WHERE id=? AND NOT archived AND NOT test_only
+   AND NOT manually_completed AND end_at>CURRENT_TIMESTAMP FOR UPDATE',[$eventId]);
+  if(!$current)throw new DomainException('Le domande di iscrizione non sono più disponibili.');
+  $answers=submittedEventAnswers($current,'staff');
+  [$owner,$args]=participantBookingOwner($identity);
+  if(!query("UPDATE people p SET staff_questions_pending=false,
+   registration_answers=jsonb_strip_nulls(registration_answers || CAST(? AS jsonb))
+   WHERE p.event_id=? AND p.eligible AND p.registered AND p.staff_questions_pending AND p.badge_kind='staff' AND $owner",
+   [$answers,$eventId,...$args])->rowCount())
+   throw new DomainException('Le domande di iscrizione sono già state completate o non sono più disponibili.');
+ });
+}
+
+function participantStaffQuestions(array $event,string $identity,bool $isPost): void {
+ $eventId=(int)$event['id'];
+ if(!flag($event['staff_questions_pending'])||eventCompleted($event)||!visibleRegistrationFields($event,'staff'))
+  amvRedirect('participant-event',['e'=>$eventId]);
+ if($isPost){
+  saveStaffRegistrationAnswers($eventId,$identity);
+  if($pending=pendingStaffEvent($identity))amvRedirect('participant-staff-questions',['e'=>$pending['id']]);
+  amvRedirect('participant-event',['e'=>$eventId]);
+ }
+ page('Domande di iscrizione',heading('Domande di iscrizione',$event['title']).'<section class="surface setup">'.
+  '<p>Sei già iscritto come Staff. Le risposte sono facoltative: puoi proseguire anche senza compilare i campi.</p>'.
+  post('participant-staff-questions',['e'=>$eventId]).eventRegistrationExtraFields($event,'staff').
+  button('Continua').'</form></section>',['noindex'=>true]);
 }
 
 function participantSponsorPreferenceAvailable(array $event): bool {
@@ -146,9 +191,11 @@ function participantBookingPage(array $event,string $identity,bool $test): void 
   '<div><dt>Email</dt><dd>'.h($identity).'</dd></div></dl>'.
   '<div class=booking-actions>'.
   a('participant-ticket-view','Mostra biglietto',['e'=>$eventId],'button').
+  (flag($event['staff_questions_pending'])&&!eventCompleted($event)&&visibleRegistrationFields($event,'staff')?
+   a('participant-staff-questions','Domande di iscrizione',['e'=>$eventId],'button secondary'):'').
   ($event['agenda']?a('participant-agenda','La mia agenda',['e'=>$eventId],'button secondary'):'').
   (feedbackOpen($event)?a('participant-feedback','Lascia un feedback',['e'=>$eventId],'button secondary'):'').
-  a('participant-cancel','Annulla iscrizione',['e'=>$eventId],'button secondary booking-cancel').
+  (flag($event['admin_staff'])?'':a('participant-cancel','Annulla iscrizione',['e'=>$eventId],'button secondary booking-cancel')).
   '</div></section>'.
   '<section class="surface ticket-card"><div><h2>Biglietto per il check-in</h2><p>Mostra questo QR al desk dal telefono o dall’email di conferma.</p></div>'.
   '<img class=ticket-qr src="'.h(url('participant-ticket',['e'=>$eventId])).'" width=264 height=264 alt="QR personale per il check-in">'.

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 defined('AMV') || exit;
+require_once __DIR__.'/event-registration-roles.php';
 
 const EVENT_REGISTRATION_KINDS=['participant'=>'Partecipante','sponsor'=>'Sponsor','speaker'=>'Speaker','staff'=>'Staff'];
 const EVENT_CUSTOM_FIELD_COUNT=6;
@@ -90,11 +91,15 @@ function eventPersonPredicate(): string {
 }
 
 function updateEventPersonCategory(int $eventId,int $personId): void {
+ if(!standard()||!flag(me()['admin']??false))error(403,'Solo un amministratore può modificare la categoria.');
  $kind=field('registration_kind',32);
  if(!isset(EVENT_REGISTRATION_KINDS[$kind]))throw new DomainException('Categoria badge non valida.');
  if(!one('SELECT 1 FROM people WHERE event_id=? AND id=? AND (eligible OR checked_in IS NOT NULL)',[$eventId,$personId]))
   throw new DomainException('Partecipante non disponibile.');
- query('UPDATE people p SET registration_kind=? WHERE '.eventPersonPredicate(),[$kind,$eventId,$eventId,$eventId,$personId]);
+ if(one('SELECT 1 FROM people p WHERE p.admin_staff AND '.eventPersonPredicate(),[$eventId,$eventId,$eventId,$personId]))
+  throw new DomainException('Gli amministratori hanno sempre il badge Staff.');
+ query("UPDATE people p SET registration_kind=?,staff_questions_pending=staff_questions_pending AND ?='staff' WHERE ".
+  eventPersonPredicate(),[$kind,$kind,$eventId,$eventId,$eventId,$personId]);
  audit('categoria badge modificata',$eventId);
 }
 
