@@ -23,7 +23,7 @@ atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
 $db->exec('SET search_path TO amv_web, pg_catalog');
 migratePortalSchema();
 $cfg=['secret'=>bin2hex(random_bytes(32))];
-$settings=['mode'=>'graph'];
+$settings=['mode'=>'graph','code_minutes'=>9];
 $address='participant@example.test';
 $admin='global-admin@example.test';
 $oldPassword='OldPassword1!';
@@ -55,10 +55,12 @@ try{
  checkReset(($result['state']??null)==='accepted'&&count($deliveries)===1&&$deliveries[0]['to']===$address,
   'The queued reset email must reach the fake transport exactly once.');
  checkReset(preg_match('/\b([0-9]{6})\b/',$deliveries[0]['body'],$matches)===1,'The reset mail must contain a code.');
+ checkReset(str_contains($deliveries[0]['body'],'Scade tra 9 minuti'),'The reset email must state the issued code lifetime.');
 
  session_id($resetSession);
  session_start();
  $challenge=$_SESSION['password_reset'];
+ checkReset(abs($challenge['expires']-time()-540)<=5,'The reset code must use the configured lifetime.');
  $_POST=['code'=>'not-a-code','password'=>'NewPassword2!'];
  checkReset(!verifyEmailCode($challenge),'An incorrect code must not verify.');
  $_POST['code']=$matches[1];

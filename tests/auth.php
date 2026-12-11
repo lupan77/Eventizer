@@ -26,7 +26,15 @@ foreach(str_split('.,-_!@#?$%&*+;:=') as $special){
 $cfg=['secret'=>bin2hex(random_bytes(32))];
 $reset=emailCodeChallenge('reset','participant@example.test');
 checkAuth(preg_match('/\A[0-9]{6}\z/',$reset['code'])===1,'The code must have exactly six ASCII digits.');
-checkAuth(abs($reset['expires']-time()-300)<=1,'The email code lifetime must be five minutes.');
+checkAuth(abs($reset['expires']-time()-420)<=1,'The default email code lifetime must be seven minutes.');
+$configured=emailCodeChallenge('access','participant@example.test',['code_minutes'=>9]);
+checkAuth(abs($configured['expires']-time()-540)<=1,'New email codes must use the configured lifetime.');
+foreach(['0','11','7.5',''] as $invalid){
+ try{
+  emailCodeMinutes(['code_minutes'=>$invalid]);
+  throw new RuntimeException('An invalid code lifetime was accepted.');
+ }catch(DomainException){}
+}
 checkAuth(!emailCodeAvailable(['expires'=>time()]+$reset),'A code at its expiry must be unavailable.');
 checkAuth(!emailCodeAvailable(['attempts'=>5]+$reset),'A code must stop working after five attempts.');
 checkAuth($reset['hash']===emailCodeHash($reset,$reset['code']),'The issued code does not match its hash.');

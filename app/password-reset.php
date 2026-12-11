@@ -30,7 +30,7 @@ function resettablePassword(string $address,bool $setup=false): ?array {
 }
 
 function createPasswordResetChallenge(array $settings,string $address,bool $setup=false): array {
- $challenge=emailCodeChallenge($setup?'operator-setup':'reset',$address);
+ $challenge=emailCodeChallenge($setup?'operator-setup':'reset',$address,$settings);
  $challenge['account']=resettablePassword($address,$setup);
  if($challenge['account']!==null)
   $challenge['outbox_id']=queueEmailCode($settings,$challenge,
@@ -122,7 +122,7 @@ function finishPasswordReset(bool $isPost,bool $setup=false): void {
  }
  page($title,heading($title).'<section class="surface setup">'.
   ($message!==''?'<p class=alert role=alert>'.h($message).'</p>':'').
-  '<p>Se l’account può usare il recupero via email, riceverai un codice valido per '.EMAIL_CODE_MINUTES.' minuti.</p>'.
+  '<p>Se l’account può usare la verifica via email, riceverai un codice valido per '.(int)($challenge['minutes']??5).' minuti.</p>'.
   post($codeRoute).emailCodeInput().newPasswordInput().
   button($setup?'Imposta password':'Reimposta password').'</form><p>'.a($route,'Richiedi un nuovo codice').'</p></section>');
 }

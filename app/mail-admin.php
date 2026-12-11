@@ -45,6 +45,10 @@ function mailAdminForm(bool $isPost): void {
    $saved['graph']=['tenant'=>$tenant,'client'=>$client,'mailbox'=>$mailbox];
    setupWrite($saved,PARTICIPANT_MAIL);
    flash('Impostazioni Exchange salvate.');
+  }elseif($action==='save-code-duration'){
+   $saved['code_minutes']=emailCodeMinutes(['code_minutes'=>field('code_minutes',2)]);
+   setupWrite($saved,PARTICIPANT_MAIL);
+   flash('Durata dei codici email salvata.');
   }elseif($action==='save-mode'){
    $requested=field('mail_mode',12);
    if(!in_array($requested,['off','graph'],true))
@@ -71,7 +75,13 @@ function mailAdminForm(bool $isPost): void {
   '<p class=muted>Con l’invio disattivato non partono email. In collaudo, i nuovi partecipanti scelgono una password e si iscrivono senza verifica via email.</p>'.
   button('Salva modalità').'</form>'.
   ($mode!=='off'?'<hr>'.post('admin-mail').'<input type=hidden name=action value=send-test>'.
-   button('Invia una prova alla mia email','secondary').'</form>':'').'</section>';
+   button('Invia una prova alla mia email','secondary').'</form>':'').'</section>'.
+  '<section class=surface><h2>Codici email</h2>'.post('admin-mail').
+  '<input type=hidden name=action value=save-code-duration>'.
+  in('Validità del codice (minuti)','code_minutes',(string)emailCodeMinutes($saved),'number',true,
+   'min='.EMAIL_CODE_MIN_MINUTES.' max='.EMAIL_CODE_MAX_MINUTES.' step=1').
+  '<p class=muted>Si applica ai nuovi codici di accesso, verifica e recupero password.</p>'.
+  button('Salva durata').'</form></section>';
  expireQueuedMail();
  $body.=mailWorkerStatus();
  $messages=rows('SELECT recipient,state,last_result,created_at FROM mail_outbox WHERE transport<>\'test\' ORDER BY id DESC LIMIT 20');

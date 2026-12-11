@@ -194,7 +194,7 @@ function completeParticipantSignIn(array $account,?array $registration=null): ne
   $signupInvite=$registration['invite'];
   if($signupEvent&&one('SELECT 1 FROM events WHERE id=? AND published AND NOT archived AND NOT test_only',[$signupEvent]))
    continueParticipantSignIn($signupEvent,'participant-enrol',$signupInvite);
-  amvRedirect('participant-profile');
+  amvRedirect('participant-home');
  }
  continueParticipantSignIn($eventId,$destination,$invite);
 }
@@ -269,7 +269,7 @@ function participantEntry(string $route,bool $isPost): void {
 }
 
 function sendParticipantCode(array $settings,string $address,array $context): never {
-  $challenge=emailCodeChallenge('access',$address);
+  $challenge=emailCodeChallenge('access',$address,$settings);
   $id=queueEmailCode($settings,$challenge,'Codice di verifica '.PRODUCT_NAME,'Il tuo codice di accesso');
   unset($challenge['code']);
   $_SESSION['participant_challenge']=['outbox_id'=>$id]+$challenge+$context;
@@ -376,7 +376,7 @@ function verifyParticipantCode(bool $isPost): void {
  $_SESSION['participant_prefill'][$retryRoute]=$challenge['email'];
  $event=participantReturnEvent($challenge['registration']??null);
  page('Inserisci il codice',heading('Controlla la tua email',participantEventContext($event)).'<section class="surface setup">'.$message.
-  '<p>Il codice inviato via email è valido per '.EMAIL_CODE_MINUTES.' minuti.</p>'.
+  '<p>Il codice inviato via email è valido per '.(int)($challenge['minutes']??5).' minuti.</p>'.
   post('participant-code').emailCodeInput().
   button('Verifica codice').'</form><p>'.a($retryRoute,'Richiedi un nuovo codice').'</p></section>');
 }
