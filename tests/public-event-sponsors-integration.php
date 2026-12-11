@@ -26,7 +26,7 @@ if(isset($argv[1])){
  [$route,$params]=requestRoute();
  $area=routeArea($route);
  if($area==='admin'){
-  $actor=one("SELECT id,version FROM users WHERE email='admin@example.test'");
+  $actor=one('SELECT id,version FROM users WHERE email=?',[$argv[2]?:'admin@example.test']);
   $_SESSION=['uid'=>$actor['id'],'version'=>$actor['version']];
  }elseif(!empty($argv[2])){
   setParticipantSession(one('SELECT * FROM portal_accounts WHERE identity_email=?',[$argv[2]]));
@@ -156,4 +156,54 @@ checkPublicSponsors(str_contains(publicSponsorRequest($bookPath,200,$other),'Nes
 publicSponsorRequest($logoPath,404,$other);
 publicSponsorRequest($logoPath,303);
 publicSponsorRequest('/i-miei-eventi/conference/rubrica',404,$attendee);
+
+$emptySponsor=one("INSERT INTO sponsors(event_id,name) VALUES(?,'Stand senza storico') RETURNING id",[$events['conference']])['id'];
+$downloadSponsor=one("INSERT INTO sponsors(event_id,name) VALUES(?,'Stand con download') RETURNING id",[$private])['id'];
+query("INSERT INTO sponsor_downloads(event_id,sponsor_id,actor,kind,rows_count)
+ VALUES(?,?,'Admin','registrants',0)",[$private,$downloadSponsor]);
+$conferencePath='/amministrazione/evento/sponsor?e='.$events['conference'];
+$emptyPath=$conferencePath.'&s='.$emptySponsor;
+$confirmPath='/amministrazione/evento/sponsor/modifica?e='.$events['conference'].'&s='.$emptySponsor.'&elimina=1';
+$privateList=publicSponsorRequest($adminPath);
+checkPublicSponsors(str_contains($privateList,'Disattiva sponsor')&&
+ !str_contains($privateList,'s='.$stand['id'].'&amp;elimina=1')&&!str_contains($privateList,'s='.$downloadSponsor.'&amp;elimina=1')&&
+ str_contains($privateList,'ha contatti o download registrati'),'The list must expose deactivation but hide deletion for sponsors with history.');
+$archivedPath='/amministrazione/evento/sponsor?e='.$events['archived'];
+$archivedSponsor=one('SELECT id FROM sponsors WHERE event_id=?',[$events['archived']])['id'];
+publicSponsorRequest($archivedPath.'&s='.$archivedSponsor,409,post:['action'=>'disable']);
+checkPublicSponsors(!str_contains(publicSponsorRequest($archivedPath),'Disattiva sponsor'),
+ 'Archived sponsor lists must remain read-only.');
+$before=publicSponsorRequest($sponsorPath);
+checkPublicSponsors(str_contains($before,'Stand senza storico'),'An active sponsor must be publicly listed.');
+publicSponsorRequest($adminPath.'&s='.$stand['id'],303,post:['action'=>'disable']);
+checkPublicSponsors(str_contains(publicSponsorRequest($bookPath,200,$attendee),'Stand contattato'),
+ 'Deactivating a sponsor must preserve its existing contacts in the participant address book.');
+publicSponsorRequest($adminPath.'&s='.$stand['id'],400,post:['action'=>'delete']);
+publicSponsorRequest($adminPath.'&s='.$downloadSponsor,400,post:['action'=>'delete']);
+checkPublicSponsors((int)one('SELECT count(*) AS total FROM contacts WHERE sponsor_id=?',[$stand['id']])['total']===1&&
+ one('SELECT 1 FROM sponsor_downloads WHERE sponsor_id=?',[$downloadSponsor])!==null,
+ 'A deletion request must not remove sponsors protected by either contacts or downloads.');
+
+publicSponsorRequest($emptyPath,303,post:['action'=>'disable']);
+checkPublicSponsors(str_contains(publicSponsorRequest($conferencePath),'Riattiva sponsor')&&
+ !str_contains(publicSponsorRequest($sponsorPath),'Stand senza storico'),
+ 'Deactivation must offer reactivation and hide the sponsor from the public list.');
+$organizer='organizer@example.test';
+$organizerId=one('INSERT INTO users(name,email) VALUES(?,?) RETURNING id',['Organizer',$organizer])['id'];
+query('INSERT INTO event_organizers(event_id,user_id) VALUES(?,?)',[$events['conference'],$organizerId]);
+publicSponsorRequest($emptyPath,303,$organizer,['action'=>'enable']);
+checkPublicSponsors(str_contains(publicSponsorRequest($sponsorPath),'Stand senza storico'),
+ 'Reactivation by an assigned organizer must restore the sponsor to the public list.');
+publicSponsorRequest($emptyPath,403,$organizer,['action'=>'delete']);
+publicSponsorRequest($adminPath.'&s='.$emptySponsor,404,post:['action'=>'delete']);
+checkPublicSponsors(str_contains(publicSponsorRequest($confirmPath),'Elimina definitivamente')&&
+ one('SELECT 1 FROM sponsors WHERE id=?',[$emptySponsor])!==null,
+ 'Opening the confirmation page must not delete the sponsor.');
+query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?)',[$organizerId,$emptySponsor]);
+publicSponsorRequest($emptyPath,303,post:['action'=>'delete']);
+checkPublicSponsors(one('SELECT 1 FROM sponsors WHERE id=?',[$emptySponsor])===null&&
+ one('SELECT 1 FROM sponsor_users WHERE sponsor_id=?',[$emptySponsor])===null&&
+ one('SELECT 1 FROM users WHERE id=?',[$organizerId])!==null&&
+ one("SELECT 1 FROM audit WHERE sponsor_id=? AND action='sponsor eliminato'",[$emptySponsor])!==null,
+ 'Confirming deletion must remove the stand and its assignments, but retain the account and audit record.');
 echo "Public event sponsor integration checks passed.\n";
