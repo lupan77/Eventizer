@@ -1,0 +1,113 @@
+<?php
+declare(strict_types=1);
+if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
+define('AMV',true);
+foreach(['base','routes','access','account-schema','migrations','event-registration','events','event-operations','event-services',
+ 'mail-transport','mail-queue','tickets','participants','participant-profile','participant-booking','manage','admin-roster',
+ 'navigation','appearance','public','pwa','seo'] as $file)
+ require_once __DIR__.'/../app/'.$file.'.php';
+
+function checkRoles(bool $condition,string $message): void {
+ if(!$condition)throw new RuntimeException($message);
+}
+
+$dsn=getenv('EVENTIZER_TEST_PG_DSN');
+checkRoles(is_string($dsn)&&str_starts_with($dsn,'pgsql:'),'Set EVENTIZER_TEST_PG_DSN to a disposable PostgreSQL database.');
+$db=new PDO($dsn,null,null,[PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);
+$cfg=['secret'=>str_repeat('a',64)];
+$area='admin';$route='admin-user';
+if(isset($argv[1])){
+ $db->exec('SET search_path TO amv_web, pg_catalog');
+ $actor=one('SELECT id,version FROM users WHERE email=?',[$argv[1]==='category'?'operator@example.test':'admin@example.test']);
+ $_SESSION=['uid'=>$actor['id'],'version'=>$actor['version']];
+ if($argv[1]==='category'){
+  $_POST=['registration_kind'=>'speaker'];
+  updateEventPersonCategory((int)$argv[2],(int)$argv[3]);
+ }else{
+  $_GET=['a'=>$argv[2]];
+  $_POST=['action'=>'staff-events','staff_events'=>array_slice($argv,3)];
+  management($route,true);
+ }
+ exit;
+}
+
+function rolesRequest(string ...$args): string {
+ $process=proc_open([PHP_BINARY,'-d','display_errors=stderr',__FILE__,...$args],[1=>['pipe','w'],2=>['pipe','w']],$pipes);
+ checkRoles(is_resource($process),'Starting the role request failed.');
+ $output=stream_get_contents($pipes[1]);fclose($pipes[1]);
+ $errors=stream_get_contents($pipes[2]);fclose($pipes[2]);
+ checkRoles(proc_close($process)===0&&$errors==='', 'Role request failed: '.$errors);
+ return $output;
+}
+
+checkRoles(!one("SELECT to_regnamespace('amv_web') AS name")['name'],'The test requires a database without the amv_web schema.');
+atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
+$db->exec('SET search_path TO amv_web, pg_catalog');
+$admin=(int)one("INSERT INTO users(name,email,password_hash,admin) VALUES('Admin Event','admin@example.test','unused',true) RETURNING id")['id'];
+$existing=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at)
+ VALUES('Existing event','existing','Venue','',now()+interval '1 day',now()+interval '2 days') RETURNING id")['id'];
+migratePortalSchema();
+$adminBooking=one("SELECT id,badge_kind,registered,eligible,checked_in FROM people WHERE event_id=? AND email='admin@example.test'",[$existing]);
+checkRoles($adminBooking['badge_kind']==='staff'&&flag($adminBooking['registered'])&&flag($adminBooking['eligible'])&&
+ $adminBooking['checked_in']===null,'Migration must register existing admins with a Staff badge but not check them in.');
+$other=one("INSERT INTO events(title,slug,venue,description,start_at,end_at,published,registration_fields)
+ VALUES('Second event','second','Venue','',now()+interval '2 days',now()+interval '3 days',true,
+ '{\"field_1\":{\"enabled\":true,\"label\":\"Optional question\",\"kinds\":[\"staff\"]},
+   \"field_2\":{\"enabled\":true,\"label\":\"Speaker question\",\"kinds\":[\"speaker\"]}}') RETURNING *");
+$otherId=(int)$other['id'];
+atomic(fn()=>syncAdminEventRegistrations($otherId));
+checkRoles(one("SELECT badge_kind FROM people WHERE event_id=? AND email='admin@example.test' AND registered AND eligible",[$otherId])['badge_kind']==='staff',
+ 'Provisioning a new event must give existing administrators a Staff registration.');
+try{cancelEventBookings($existing,[(int)$adminBooking['id']]);throw new RuntimeException('An automatic admin registration was cancelled.');}
+catch(DomainException){}
+
+$profile=one("INSERT INTO portal_accounts(email,first_name,last_name) VALUES('staff@example.test','New','Member') RETURNING *");
+$sponsorPerson=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered,registration_kind)
+ VALUES(?,'New','Member',?,?,?,true,'sponsor') RETURNING id",[$existing,$profile['email'],bin2hex(random_bytes(16)),$profile['id']])['id'];
+query("INSERT INTO users(name,email) VALUES('Operator','operator@example.test')");
+checkRoles(str_contains(rolesRequest('category',(string)$existing,(string)$sponsorPerson),'Solo un amministratore'),
+ 'Desk and Organizer users must not be able to change badge categories.');
+rolesRequest('staff',(string)$profile['id'],(string)$otherId);
+rolesRequest('staff',(string)$profile['id'],(string)$otherId);
+$staff=one('SELECT id,registered,badge_kind,staff_questions_pending FROM people WHERE event_id=? AND portal_account_id=?',[$otherId,$profile['id']]);
+checkRoles(flag($staff['registered'])&&$staff['badge_kind']==='staff'&&flag($staff['staff_questions_pending'])&&
+ !one('SELECT 1 FROM users WHERE identity_email=?',[$profile['email']])&&
+ (int)one("SELECT count(*) AS n FROM mail_outbox WHERE kind='registration' AND recipient=?",[$profile['email']])['n']===1,
+ 'Staff assignment must register without granting operational access and enqueue exactly one standard confirmation.');
+checkRoles(one('SELECT badge_kind FROM people WHERE id=?',[$sponsorPerson])['badge_kind']==='sponsor'&&
+ (int)pendingStaffEvent($profile['email'])['id']===$otherId&&pendingStaffEvent('operator@example.test')===null&&
+ !str_contains(eventRegistrationExtraFields($other,'staff'),'Speaker question'),
+ 'Staff is per-event and only the invited user should be prompted with category-appropriate questions.');
+query("UPDATE people SET registration_answers='{\"field_2\":\"Previous answer\"}' WHERE id=?",[$staff['id']]);
+$_POST=['registration_fields_version'=>eventRegistrationFieldVersion('staff',visibleRegistrationFields($other,'staff')),
+ 'registration_field_1'=>'A response'];
+saveStaffRegistrationAnswers($otherId,$profile['email']);
+checkRoles(pendingStaffEvent($profile['email'])===null&&
+ json_decode(one('SELECT registration_answers FROM people WHERE id=?',[$staff['id']])['registration_answers'],true)===
+ ['field_1'=>'A response','field_2'=>'Previous answer'],
+ 'Saving optional Staff questions must preserve answers to questions not shown on the form and stop the prompt.');
+rolesRequest('staff',(string)$profile['id']);
+checkRoles(one('SELECT badge_kind FROM people WHERE id=? AND registered AND eligible',[$staff['id']])['badge_kind']==='participant'&&
+ one('SELECT badge_kind FROM people WHERE id=?',[$sponsorPerson])['badge_kind']==='sponsor',
+ 'Revoking the Staff category must not cancel registration or affect the category at a different event.');
+
+query("INSERT INTO event_registration_links(event_id,kind,token) VALUES(?,'speaker','QU5AB')",[$otherId]);
+$invitee=one("INSERT INTO portal_accounts(email) VALUES('speaker@example.test') RETURNING *");
+$_POST=['registration_fields_version'=>eventRegistrationFieldVersion('speaker',visibleRegistrationFields($other,'speaker'))];
+checkRoles(bookEvent($otherId,$invitee,['first_name'=>'Guest','last_name'=>'Speaker','company'=>'','job'=>''],true,'QU5AB')&&
+ one('SELECT badge_kind FROM people WHERE event_id=? AND portal_account_id=?',[$otherId,$invitee['id']])['badge_kind']==='speaker',
+ 'Registration through a category link must continue to assign that category automatically.');
+
+$promoted=(int)one("INSERT INTO users(name,email,admin) VALUES('New Member','staff@example.test',true) RETURNING id")['id'];
+atomic(fn()=>syncAdminEventRegistrations(userId:$promoted));
+checkRoles(one('SELECT registration_kind,badge_kind FROM people WHERE id=?',[$sponsorPerson])===
+ ['registration_kind'=>'sponsor','badge_kind'=>'staff'],
+ 'An admin must print Staff even on an existing registration without destroying its original category.');
+atomic(function()use($promoted,$profile){
+ query('UPDATE users SET admin=false WHERE id=?',[$promoted]);
+ revokeAdminEventRegistrations($profile['email']);
+});
+checkRoles(one('SELECT badge_kind FROM people WHERE id=? AND registered AND eligible',[$sponsorPerson])['badge_kind']==='sponsor',
+ 'Removing admin status must restore the original badge for an independent registration.');
+
+echo "Event registration role integration checks passed.\n";

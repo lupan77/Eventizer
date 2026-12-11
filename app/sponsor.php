@@ -330,7 +330,7 @@ function standCandidateQuery(): string {
   u.password_hash IS NULL AS needs_password
   FROM people p
   LEFT JOIN users u ON u.identity_email=lower(btrim(p.email)) AND NOT u.test_only
-  WHERE p.event_id=? AND p.eligible AND p.registration_kind='sponsor'
+  WHERE p.event_id=? AND p.eligible AND p.badge_kind='sponsor'
   AND ((u.id IS NOT NULL AND u.active) OR (u.id IS NULL AND EXISTS(
    SELECT 1 FROM portal_accounts a WHERE a.identity_email=lower(btrim(p.email)) AND NOT a.test_only AND NOT a.email_unverified
   )))

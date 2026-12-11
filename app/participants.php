@@ -74,8 +74,10 @@ function signInPortalOperator(array $staff): void {
 }
 
 function continueParticipantSignIn(int $eventId,string $destination,?string $invite): never {
+ $identity=activeParticipant();
+ if($identity&&($pending=pendingStaffEvent($identity)))
+  amvRedirect('participant-staff-questions',['e'=>$pending['id']]);
  if($eventId&&in_array($destination,['participant-cancel','participant-ticket-view'],true)){
-  $identity=activeParticipant();
   if(!$identity||!participantEvents($identity,$eventId))amvRedirect('participant-home');
  }
  if($eventId&&eventSlug($eventId)){
@@ -121,7 +123,8 @@ function participantEvents(string $address,int $eventId=0,bool $history=false): 
  return rows("SELECT e.*,bool_or(p.checked_in IS NOT NULL) AS attended,bool_or(p.sharing) AS sharing_enabled,
   (SELECT hash FROM event_social_images WHERE event_id=e.id) AS social_image_hash,
   bool_or(p.sharing AND p.sharing_registrants) AS sharing_registrants_enabled,
-  (array_agg(p.registration_kind ORDER BY (p.portal_account_id IS NOT NULL) DESC,p.id))[1] AS registration_kind
+  bool_or(p.admin_staff) AS admin_staff,bool_or(p.staff_questions_pending AND p.badge_kind='staff') AS staff_questions_pending,
+  (array_agg(p.badge_kind ORDER BY p.admin_staff DESC,(p.portal_account_id IS NOT NULL) DESC,p.id))[1] AS registration_kind
   FROM events e JOIN people p ON p.event_id=e.id
   WHERE p.eligible AND p.registered AND NOT e.archived AND ".$scope.$where."
   GROUP BY e.id ORDER BY (NOT e.manually_completed AND e.end_at>CURRENT_TIMESTAMP) DESC,
@@ -432,18 +435,20 @@ function participantPortal(string $route,bool $isPost): void {
  }
  if($route==='participant-home'){
   if($isPost)amvRedirect('participant-profile');
+  if($pending=pendingStaffEvent($identity))amvRedirect('participant-staff-questions',['e'=>$pending['id']]);
   $items=participantEvents($identity,0,true);
   page('I miei eventi','<div class=participant-area><div class=participant-area-header><h1>I miei eventi</h1></div>'.
    participantEventList($items).eventWaitlistSummary($identity).'</div>');
   return;
  }
- if(in_array($route,['participant-cancel','participant-sharing','participant-ticket','participant-ticket-view','participant-wallet','participant-agenda','participant-feedback','participant-ticket-resend'],true)){
+ if(in_array($route,['participant-cancel','participant-sharing','participant-ticket','participant-ticket-view','participant-wallet','participant-agenda','participant-feedback','participant-ticket-resend','participant-staff-questions'],true)){
   $eventId=id('e');
   $event=$eventId?participantEvents($identity,$eventId)[0]??null:null;
   if(!$event)error(404,'Iscrizione non disponibile.');
   $testEvent=flag($event['test_only']);
   $account=participantEventAccount($identity,$testEvent);
   if(!$account)error(404,'Profilo non disponibile.');
+  if($route==='participant-staff-questions'){participantStaffQuestions($event,$identity,$isPost);return;}
   if($route==='participant-ticket-resend'){
    if(!$isPost)error(405,'Operazione non disponibile.');
    $booking=participantBookingRows($eventId,$account)[0]??error(404,'Biglietto non disponibile.');

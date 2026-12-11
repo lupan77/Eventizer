@@ -222,7 +222,7 @@ function deskView(array $e,int $id): void {
  $where=$q!==''?' WHERE matches':' WHERE true';
  $queryParams=$q!==''?[$q,$id]:[$id];
  if(isset($filters['categoria'])){
-  $where.=' AND registration_kind=?';
+  $where.=' AND badge_kind=?';
   $queryParams[]=$filters['categoria'];
  }
  $where.=match($filters['stato']??''){
@@ -234,12 +234,13 @@ function deskView(array $e,int $id): void {
  $searching=$archived||$q!==''||$filters!==[];
  $total=$searching?(int)one('SELECT count(*) AS n'.$roster.$where,$queryParams)['n']:0;
  $pages=max(1,(int)ceil($total/$size));$page=min($pages,$page);$offset=($page-1)*$size;
- $list=$total?rows('SELECT id,first_name,last_name,email,company,job,registration_kind,checked_in,badge_pdf,delivered,sharing,eligible'.
+ $list=$total?rows('SELECT id,first_name,last_name,email,company,job,badge_kind AS registration_kind,admin_staff,checked_in,badge_pdf,delivered,sharing,eligible'.
   $roster.$where.' ORDER BY last_name,first_name,id LIMIT '.$size.' OFFSET '.$offset,$queryParams):[];
  $results='<section id=desk-results class=surface><div class=section-head><h2 id=desk-results-heading tabindex=-1>Partecipanti</h2>'.
   ($searching?'<span class=pill data-desk-result-count>'.$total.($total===1?' risultato':' risultati').'</span>':'').'</div>';
  if($list)$results.='<ul class=list>';
  $opArgs=['e'=>$id,'size'=>$size,'p'=>$page]+$filters;
+ $canSetCategory=standard()&&flag(me()['admin']??false);
  foreach($list as $x){
   $args=$opArgs+['person'=>$x['id']];
   $results.='<li><div><strong>'.h($x['first_name'].' '.$x['last_name']).'</strong><small>'.h(implode(' · ',array_filter([$x['job'],$x['company'],$x['email']]))).'</small><div class=tags>'.
@@ -254,7 +255,8 @@ function deskView(array $e,int $id): void {
   if(!$x['checked_in']&&flag($x['eligible']))$results.=$action('desk-checkin','Check-in','');
   if(flag($x['eligible'])||$x['checked_in']){
    $results.=deskPrintButton($id,(int)$x['id'],(bool)($x['badge_pdf']||$x['delivered']));
-   $results.=eventPersonCategoryForm('desk',$args,$x,'<input type=hidden name=q value="'.h($q).'">');
+   if($canSetCategory&&!flag($x['admin_staff']))
+    $results.=eventPersonCategoryForm('desk',$args,$x,'<input type=hidden name=q value="'.h($q).'">');
   }
   if($x['checked_in']&&!$x['delivered'])$results.=$action('desk-deliver','Segna come consegnato');
   if($x['badge_pdf'])$results.=$action('desk-reset-pdf','Azzera preparazione etichetta');
@@ -338,7 +340,7 @@ function printBadges(array $e,array $people,int $id,int $block,bool $openPrint=f
   ($adminReturn?a($adminReturn,'Torna all’elenco',['e'=>$id]):a('desk-queue','Coda badge',['e'=>$id])).
   '<p>100 × 62 mm, orizzontale, scala 100%, senza margini o intestazioni.</p></div><div class=labels>';
  foreach($people as $x){
-  $category=registrationBadgeLabel($x['registration_kind']);
+  $category=registrationBadgeLabel($x['badge_kind']);
   $html.='<article class=label-card><span class=label-brand>'.h($e['title']).'</span><div class=label-content><div><strong>'.
    h($x['first_name'].' '.$x['last_name']).'</strong><p>'.h($x['job']).'</p><p>'.h($x['company']).'</p></div>'.
    '<div class=label-code><span class=label-category>'.h($category).'</span>'.

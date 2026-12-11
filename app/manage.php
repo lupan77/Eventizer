@@ -90,6 +90,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
  if($testAdmin&&!$test)error(404,'Utente non trovato.');
  $params=$identityId?['i'=>$identityId,'contesto'=>$selected]:($account?['a'=>$account['id']]:($uid?['u'=>$uid]:[]));
  $targetEmail=$account['identity_email']??$u['identity_email']??null;
+ $staffName=$u['name']??trim(($account['first_name']??'').' '.($account['last_name']??''));
  $target=($targetEmail!==null)?one('SELECT id,email FROM portal_identities WHERE email=?',[$targetEmail]):null;
  if($saving&&field('action')==='delete-user'){
   if(!$target||$testAdmin)error(403,'Eliminazione non disponibile.');
@@ -101,6 +102,10 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
  $assignedDesk=$uid?array_column(rows('SELECT event_id,pin_hash FROM desks WHERE user_id=?',[$uid]),'pin_hash','event_id'):[];
  $assignedStand=$uid?array_column(rows('SELECT sponsor_id FROM sponsor_users WHERE user_id=?',[$uid]),'sponsor_id','sponsor_id'):[];
  $assignedOrganizer=$uid?array_column(rows('SELECT event_id FROM event_organizers WHERE user_id=?',[$uid]),'event_id','event_id'):[];
+ $assignedStaff=$targetEmail!==null&&!$test&&!flag($u['admin']??false)?array_column(rows("SELECT DISTINCT p.event_id FROM people p
+  JOIN events e ON e.id=p.event_id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
+  WHERE ".eventRegistrationIdentity()."=? AND p.registered AND p.eligible AND p.registration_kind='staff' AND ".ROLE_ASSIGNABLE_EVENT,
+  [$targetEmail]),'event_id','event_id'):[];
  $assignmentId=id('assegna');
  $assignment=null;
  if($assignmentId){
@@ -112,6 +117,21 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
  }
  if($saving){
   if($test)error(403,'Le abilitazioni di prova non possono essere riattivate.');
+  if(field('action')==='staff-events'){
+   if(!$targetEmail)error(404,'Utente non disponibile.');
+   $staffIds=roleAssignmentIds('staff_events',$events);
+   if($staffName==='')$staffName=field('staff_name',210);
+   if($staffIds&&$staffName==='')throw new DomainException('Inserisci il nome per il badge Staff.');
+   atomic(function()use($targetEmail,$staffIds,$assignedStaff,$staffName){
+    query('SELECT pg_advisory_xact_lock(68170425)');
+    if(one('SELECT 1 FROM users WHERE identity_email=? AND admin AND NOT test_only',[$targetEmail]))
+     throw new DomainException('Gli amministratori sono già Staff in tutti gli eventi.');
+    saveStaffEventAssignments(['name'=>$staffName,'identity_email'=>$targetEmail],$staffIds,$assignedStaff);
+    audit('assegnazioni Staff salvate');
+   });
+   flash('Assegnazioni Staff salvate.');
+   amvRedirect('admin-user',$params);
+  }
   if($account&&field('action')==='enrol')enrolPortalAccount($account,$params);
   if(field('action')==='reset-participant-password'){
    if(!$account||empty($account['password_hash']))error(404,'Password del partecipante non disponibile.');
@@ -141,10 +161,11 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   $hash=$password!==''?makePassword('password'):null;
   $isAdmin=isset($_POST['admin']);$active=isset($_POST['active']);
   $organizerIds=roleAssignmentIds('organizer_events',$events);
+  $staffIds=$targetEmail===null?roleAssignmentIds('staff_events',$events):[];
   $deskIds=roleAssignmentIds('desks',$events);
   $standIds=roleAssignmentIds('stands',$stands);
   $pins=is_array($_POST['pins']??null)?$_POST['pins']:[];
-  atomic(function()use(&$uid,$name,$email,$hash,$isAdmin,$active,$events,$stands,$deskIds,$standIds,$pins,$cfg,$test,$organizerIds){
+  atomic(function()use(&$uid,$name,$email,$hash,$isAdmin,$active,$events,$stands,$deskIds,$standIds,$pins,$cfg,$test,$organizerIds,$staffIds){
    $identityEmail=strtolower(trim($email));
    query('SELECT pg_advisory_xact_lock(68170425)');
    query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$identityEmail]);
@@ -166,6 +187,10 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
    }
    if($activating)
     query('UPDATE portal_accounts SET password_version=password_version+1 WHERE identity_email=? AND NOT test_only',[$identityEmail]);
+   if($isAdmin&&$active)syncAdminEventRegistrations(userId:$uid);
+   elseif(flag($current['admin']??false)&&flag($current['active']??false))
+    revokeAdminEventRegistrations($identityEmail);
+   if(!$isAdmin&&$staffIds)saveStaffEventAssignments(['name'=>$name,'identity_email'=>$identityEmail],$staffIds,[]);
    foreach($events as $e){
     $id=(int)$e['id'];
     if(isset($organizerIds[$id]))
@@ -219,22 +244,28 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
  if(!empty($account['password_hash']))$body.='<section class=surface><h2>Password del partecipante</h2>'.
   post('admin-user',$params).'<input type=hidden name=action value=reset-participant-password>'.
   newPasswordInput().button('Reimposta password del partecipante').'</form></section>';
- $displayName=$u['name']??trim(($account['first_name']??'').' '.($account['last_name']??''));
+ $admin=flag($u['admin']??false);
+ $separateStaffForm=$targetEmail!==null&&!$admin;
+ if($separateStaffForm)$body.='<form id=staff-event-assignments method=post action="'.h(url('admin-user',$params)).'">'.
+  csrf().'<input type=hidden name=action value=staff-events></form>';
  $body.='<section class=surface>'.($account?'<h2>Ruoli operativi</h2>':'').
  ($assignment&&!$uid?'<p>Salva per abilitare l’accesso allo sponsor <strong>'.h($assignment['name']).'</strong>.</p>':'').
  post('admin-user',$params).'<div class=split>'.
- in('Nome','fullname',$displayName,'text',true,'maxlength=210').
+ in('Nome','fullname',$staffName,'text',true,'maxlength=210').
  in('Email','email',$u['email']??$account['email']??'','email',true,$account||$u?'readonly':'').'</div>'.
  newPasswordInput('Nuova password operativa, facoltativa',false).
  (($u['password_hash']??null)===null?'<p class=muted>Con Exchange Online attivo, puoi lasciare il campo vuoto: '.
   'l’utente sceglierà la propria password al prossimo accesso, dopo aver verificato l’email.</p>':'').
  check('Account attivo','active',!$u||flag($u['active'])).check('Amministratore della piattaforma','admin',flag($u['admin']??false)).
  '<p class=muted>Per i ruoli operativi sono disponibili solo gli eventi in corso o futuri.</p>';
- $organizerChoices=$deskChoices=$standChoices='';
+ $organizerChoices=$staffChoices=$deskChoices=$standChoices='';
  foreach($events as $e){
   $i=(int)$e['id'];
   $organizerChoices.='<label class=toggle><input type=checkbox name="organizer_events[]" value="'.$i.'" '.
    (isset($assignedOrganizer[$i])?'checked':'').'>'.h($e['title']).'</label>';
+  if(!$admin)$staffChoices.='<label class=toggle><input type=checkbox name="staff_events[]" value="'.$i.'" '.
+   ($separateStaffForm?'form=staff-event-assignments ':'').
+   (isset($assignedStaff[$i])?'checked':'').'>'.h($e['title'].' · '.formatEventTime($e['start_at'])).'</label>';
   $deskChoices.='<div data-role-desk><label class=toggle><input type=checkbox name="desks[]" value="'.$i.'" '.
    (array_key_exists($i,$assignedDesk)?'checked':'').'>'.h($e['title']).'</label>'.
    in(!empty($assignedDesk[$i])?'Cambia PIN, facoltativo':'PIN facoltativo','pins['.$i.']','','password',false,
@@ -244,9 +275,16 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   $standChoices.='<label class=toggle><input type=checkbox name="stands[]" value="'.h($s['id']).'" '.
    (isset($assignedStand[$s['id']])?'checked':'').'>'.h($s['title'].' — '.$s['name']).'</label>';
  }
- $body.='<fieldset><legend>Ruolo Organizer per evento</legend><p class=muted>Consente di gestire solo gli eventi selezionati.</p>'.
+ $body.='<div class=split><fieldset><legend>Ruolo Organizer per evento</legend><p class=muted>Consente di gestire solo gli eventi selezionati.</p>'.
   roleAssignmentMenu('Seleziona eventi Organizer',$organizerChoices,'Nessun evento attivo disponibile.').
-  '</fieldset><div class=split><fieldset><legend>Ruolo desk per evento</legend>'.
+  '</fieldset><fieldset><legend>Ruolo staff per evento</legend>'.
+  ($admin?'<p class=muted>Gli amministratori sono già iscritti come Staff a tutti gli eventi.</p>':
+   '<p class=muted>Assegna il badge Staff e iscrive chi non è ancora iscritto. Non concede accessi operativi.</p>'.
+   roleAssignmentMenu('Seleziona eventi Staff',$staffChoices,'Nessun evento attivo disponibile.').
+   ($separateStaffForm&&$staffChoices!==''&&$staffName===''?
+    in('Nome per il badge','staff_name','','text',false,'form=staff-event-assignments maxlength=210'):'').
+   ($separateStaffForm&&$staffChoices!==''?'<p><button form=staff-event-assignments>Salva assegnazioni Staff</button></p>':'')).
+  '</fieldset></div><div class=split><fieldset><legend>Ruolo desk per evento</legend>'.
   roleAssignmentMenu('Seleziona eventi Desk',$deskChoices,'Nessun evento attivo disponibile.').
   '</fieldset><fieldset><legend>Ruolo sponsor per stand</legend>'.
   roleAssignmentMenu('Seleziona stand sponsor',$standChoices,'Nessuno stand disponibile per gli eventi attivi.');
@@ -362,27 +400,18 @@ function manageUsersList(): void {
    max(nullif(btrim(concat_ws(' ',first_name,last_name)),'')) FILTER (WHERE test_only) AS test_name,
    bool_or(test_only) AS has_test,bool_or(NOT test_only) AS has_real,
    bool_or(EXISTS(SELECT 1 FROM people p WHERE p.portal_account_id=a.id AND p.registered AND p.eligible
-    AND p.registration_kind<>'sponsor')) AS participant
+    AND p.badge_kind='participant')) AS participant
   FROM portal_accounts a WHERE NOT CAST(? AS boolean) OR test_only GROUP BY identity_email
- ), sponsor_categories AS (
-  SELECT coalesce(a.identity_email,lower(btrim(p.email))) AS identity_email,
-   bool_or(e.test_only) AS has_test,bool_or(NOT e.test_only) AS has_real
-  FROM people p JOIN events e ON e.id=p.event_id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
-  WHERE p.eligible AND p.registration_kind='sponsor'
-  GROUP BY coalesce(a.identity_email,lower(btrim(p.email)))
  ) SELECT i.id,i.email,coalesce(p.real_name,u.name,p.test_name,i.email) AS name,
    u.identity_email IS NOT NULL AS staff,p.identity_email IS NOT NULL AS profile,u.admin,u.active,u.organizer,u.desk,u.sponsor_operator,p.participant,
-   ((s.has_real AND (u.has_real IS TRUE OR p.has_real IS TRUE)) OR
-    (s.has_test AND (u.has_test IS TRUE OR p.has_test IS TRUE))) AS sponsor_category,
    coalesce(u.has_test,false) OR coalesce(p.has_test,false) AS has_test,
    coalesce(u.has_real,false) OR coalesce(p.has_real,false) AS has_real
   FROM portal_identities i LEFT JOIN staff u ON u.identity_email=i.email LEFT JOIN profiles p ON p.identity_email=i.email
-   LEFT JOIN sponsor_categories s ON s.identity_email=i.email
   WHERE u.identity_email IS NOT NULL OR p.identity_email IS NOT NULL ORDER BY name,i.email",[$scope,$scope]);
  $body=heading('Utenti e ruoli','Amministrazione').'<div class=toolbar>'.a('admin-user','Aggiungi utente',[],'button').
   a('admin','Torna agli eventi').'</div>'.manageParticipantApplications(false).'<section class=surface><h2>Account</h2><ul class=list>';
  foreach($users as $user){
-  $roles=implode(' · ',array_keys(array_filter(['Partecipante'=>flag($user['participant']),'Sponsor'=>flag($user['sponsor_category']),
+  $roles=implode(' · ',array_keys(array_filter(['Partecipante'=>flag($user['participant']),
    'Admin'=>flag($user['admin']),'Organizer'=>flag($user['organizer']),'Desk'=>flag($user['desk']),
    'Operatore sponsor'=>flag($user['sponsor_operator'])])));
   $state=$roles?: (flag($user['profile'])?'Account portale':'Nessun ruolo');
@@ -459,9 +488,11 @@ function management(string $r,bool $p): void {
  case 'admin-duplicate':
   if(!$p)break;
   $copy=atomic(function()use($e){
+   query('SELECT pg_advisory_xact_lock(68170425)');
    $new=one("INSERT INTO events(title,slug,venue,locality,address,maps_embed,description,description_html,start_at,end_at,capacity,pin_limit,test_only,public_tags,online_url,contact_email,registration_fields)
     SELECT title || ' (copia)', ?, venue,locality,address,maps_embed,description,description_html,start_at,end_at,capacity,pin_limit,false,public_tags,online_url,contact_email,registration_fields FROM events WHERE id=? RETURNING id",
     ['evento-'.bin2hex(random_bytes(6)),$e])??error(404,'Evento non trovato.');
+   syncAdminEventRegistrations((int)$new['id']);
    audit('evento duplicato',(int)$new['id']);
    return (int)$new['id'];
   });

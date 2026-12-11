@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 defined('AMV') || exit;
+require_once __DIR__.'/event-registration-roles.php';
 
 const EVENT_REGISTRATION_KINDS=['participant'=>'Partecipante','sponsor'=>'Sponsor','speaker'=>'Speaker','staff'=>'Staff'];
 const EVENT_CUSTOM_FIELD_COUNT=6;
@@ -90,11 +91,15 @@ function eventPersonPredicate(): string {
 }
 
 function updateEventPersonCategory(int $eventId,int $personId): void {
+ if(!standard()||!flag(me()['admin']??false))error(403,'Solo un amministratore può modificare la categoria.');
  $kind=field('registration_kind',32);
  if(!isset(EVENT_REGISTRATION_KINDS[$kind]))throw new DomainException('Categoria badge non valida.');
  if(!one('SELECT 1 FROM people WHERE event_id=? AND id=? AND (eligible OR checked_in IS NOT NULL)',[$eventId,$personId]))
   throw new DomainException('Partecipante non disponibile.');
- query('UPDATE people p SET registration_kind=? WHERE '.eventPersonPredicate(),[$kind,$eventId,$eventId,$eventId,$personId]);
+ if(one('SELECT 1 FROM people p WHERE p.admin_staff AND '.eventPersonPredicate(),[$eventId,$eventId,$eventId,$personId]))
+  throw new DomainException('Gli amministratori hanno sempre il badge Staff.');
+ query("UPDATE people p SET registration_kind=?,staff_questions_pending=staff_questions_pending AND ?='staff' WHERE ".
+  eventPersonPredicate(),[$kind,$kind,$eventId,$eventId,$eventId,$personId]);
  audit('categoria badge modificata',$eventId);
 }
 
@@ -128,17 +133,18 @@ function eventRegistrationText(string $key,int $limit): string {
  return $text;
 }
 
-function submittedEventAnswers(array $event,string $kind): string {
+function submittedEventAnswers(array $event,string $kind,bool $visibleOnly=false): string {
  $fields=visibleRegistrationFields($event,$kind);
  if(!hash_equals(eventRegistrationFieldVersion($kind,$fields),field('registration_fields_version',64)))
   throw new DomainException('Le domande di iscrizione sono cambiate. Riapri il modulo prima di confermare.');
  $answers=[];
  for($i=1;$i<=EVENT_CUSTOM_FIELD_COUNT;$i++){
   $key='field_'.$i;
+  if($visibleOnly&&!isset($fields[$key]))continue;
   $answer=isset($fields[$key])?eventRegistrationText('registration_'.$key,1000):'';
   $answers[$key]=$answer===''?null:$answer;
  }
- return json_encode($answers,JSON_THROW_ON_ERROR);
+ return json_encode((object)$answers,JSON_THROW_ON_ERROR);
 }
 
 function eventRegistrationExtraFields(array $event,string $kind): string {

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
-foreach(['base','routes','access','covers','events','event-services','mail-transport','manage','migrations','participants','public',
+foreach(['base','routes','access','covers','events','event-registration','event-services','mail-transport','manage','migrations','participants','public',
  'navigation','seo'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
@@ -136,6 +136,8 @@ checkLifecycle(saveLifecycleEvent($pastId,'past-updated')===''&&
  'Renaming an event must leave its previous slug available as a redirect.');
 checkLifecycle(saveLifecycleEvent(0,'past')==='','A new event must be able to claim another event’s historical slug.');
 $reused=(int)one("SELECT id FROM events WHERE slug='past'")['id'];
+checkLifecycle(one("SELECT 1 FROM people WHERE event_id=? AND email='slug-admin@example.test' AND registered AND eligible AND badge_kind='staff'",
+ [$reused])!==null,'Saving a new event must register active admins with a Staff badge.');
 $route='event';
 $_SERVER['REQUEST_METHOD']='GET';
 bindRoute(['event'=>'past']);
