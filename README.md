@@ -110,7 +110,7 @@ Il badge mostra una sola categoria: **Speaker → Staff → Sponsor → Attendee
 
 In **Amministrazione → Utenti e ruoli → Gestisci**, il riquadro **Ruolo staff per evento** è accanto a **Ruolo Organizer per evento**. Seleziona gli eventi e premi **Salva utente** per salvare insieme le assegnazioni Staff e i ruoli operativi. Per chi non è già iscritto, il portale conferma l'iscrizione, accoda la normale email di conferma e al primo accesso propone le domande facoltative configurate per Staff. Assegnare solo Staff non attiva un account operativo. La persona può proseguire senza rispondere e le risposte a domande non mostrate restano invariate. Togliere la categoria Staff non annulla l'iscrizione.
 
-Gli amministratori attivi sono iscritti automaticamente agli eventi non di prova ancora operativi, senza check-in automatico. Se duplichi un evento passato, l'iscrizione Staff nella copia avviene quando salvi le nuove date e la bozza torna operativa. Su un'installazione esistente, esegui `php app/migrate.php` per applicare lo schema 12 prima di riaprire il portale. La migrazione allinea le assegnazioni esistenti senza inviare email retroattive; per gli eventi conclusi o archiviati non crea né riattiva iscrizioni.
+Gli amministratori attivi sono iscritti automaticamente agli eventi non di prova ancora operativi, senza check-in automatico. Se duplichi un evento passato, l'iscrizione Staff nella copia avviene quando salvi le nuove date e la bozza torna operativa. La migrazione introdotta nello schema 12 allinea le assegnazioni esistenti senza inviare email retroattive; per gli eventi conclusi o archiviati non crea né riattiva iscrizioni.
 
 La categoria del badge è distinta dal ruolo: avere **Staff** o **Sponsor** non concede l'accesso al Desk o a uno stand. Se revochi sia Desk sia Organizer per un evento, si perde lo Staff derivato da quei ruoli, non quello assegnato separatamente. L'iscrizione resta attiva e il badge usa la categoria applicabile con priorità più alta. I menu dei ruoli mostrano solo eventi reali, non archiviati e non ancora conclusi; **Salva utente** non modifica le assegnazioni degli eventi esclusi.
 
@@ -312,6 +312,10 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
 ## Aggiornamenti e backup
 
 ### Aggiornare un'installazione esistente
+
+**2FA obbligatoria per gli amministratori (schema 13).** Esegui `php app/migrate.php` prima di riaprire il portale. La migrazione revoca le sessioni amministrative esistenti. Al primo accesso, ogni admin entra con la propria password, scansiona il QR in Microsoft Authenticator scegliendo **Altro account** (o usa un'altra app TOTP compatibile) e conferma con un codice a sei cifre. Il pannello resta bloccato fino alla conferma. Salva offline gli otto codici di recupero monouso, mostrati solo al termine della configurazione.
+
+Se perdi il telefono, puoi accedere con la password e un codice di recupero. Per sostituire il fattore, chi gestisce il server può eseguire `php app/reset-admin-mfa.php admin@example.org`: il comando revoca fattore, codici e sessioni per quell'admin e genera un codice di riattivazione monouso valido 15 minuti. Per rientrare servono la password, il codice di riattivazione e un codice della nuova app. Il reset della password non rimuove la 2FA. Vedi la [procedura di recupero da server](Installazione_Eventizer.md#recupero-di-emergenza-dellamministratore).
 
 1. Prima di sostituire i file, salva un backup. Se stai aggiornando da una versione senza **Backup completo**, salva un `pg_dump` in formato custom e copia l'intera directory `storage/` in una destinazione riservata.
 2. Durante la finestra di manutenzione, sospendi i worker e distribuisci `index.php`, `app/` e `assets/` dalla stessa revisione, conservando `storage/` e le regole del server web. È importante aggiornare PHP e CSS insieme: il portale cambia la versione nell'URL dei fogli di stile per sostituire la copia in cache.
