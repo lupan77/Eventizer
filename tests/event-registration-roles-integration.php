@@ -33,7 +33,8 @@ if(isset($argv[1])){
   management($route,false);
  }else{
   $_GET=['a'=>$argv[2]];
-  $_POST=['action'=>'staff-events','staff_events'=>array_slice($argv,3)];
+  $_POST=['fullname'=>'New Member','staff_events'=>array_slice($argv,3,1)];
+  if($argv[1]==='combined')$_POST+=['active'=>'1','organizer_events'=>[$argv[4]]];
   management($route,true);
  }
  exit;
@@ -82,8 +83,10 @@ checkRoles(str_contains(rolesRequest('directory','staff@example.test'),'staff@ex
  str_contains(rolesRequest('directory','not-found@example.test','partial'),'Nessun account'),
  'Email search must work with and without JavaScript and report unmatched queries.');
 $editor=rolesRequest('manage',(string)$identity);
-checkRoles(str_contains($editor,'Ruolo staff per evento')&&str_contains($editor,'Second event · '.formatEventTime($other['start_at'])),
- 'The Manage link must render the user form and date labels for active Staff events.');
+checkRoles(str_contains($editor,'Ruolo staff per evento')&&str_contains($editor,'Second event · '.formatEventTime($other['start_at']))&&
+ str_contains($editor,'name="staff_events[]"')&&substr_count($editor,'>Salva utente<')===1&&
+ !str_contains($editor,'Salva assegnazioni Staff')&&!str_contains($editor,'staff-event-assignments'),
+ 'The Manage form must show the Staff options under the same save button as the operational roles.');
 $sponsorPerson=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered,registration_kind)
  VALUES(?,'New','Member',?,?,?,true,'sponsor') RETURNING id",[$existing,$profile['email'],bin2hex(random_bytes(16)),$profile['id']])['id'];
 query("INSERT INTO users(name,email) VALUES('Operator','operator@example.test')");
@@ -112,6 +115,13 @@ rolesRequest('staff',(string)$profile['id']);
 checkRoles(one('SELECT badge_kind FROM people WHERE id=? AND registered AND eligible',[$staff['id']])['badge_kind']==='participant'&&
  one('SELECT badge_kind FROM people WHERE id=?',[$sponsorPerson])['badge_kind']==='sponsor',
  'Revoking the Staff category must not cancel registration or affect the category at a different event.');
+$combinedProfile=(int)one("INSERT INTO portal_accounts(email) VALUES('combined@example.test') RETURNING id")['id'];
+$combinedOperator=(int)one("INSERT INTO users(name,email,password_hash) VALUES('Combined Profile','combined@example.test','unused') RETURNING id")['id'];
+rolesRequest('combined',(string)$combinedProfile,(string)$otherId,(string)$existing);
+checkRoles(one("SELECT 1 FROM people WHERE portal_account_id=? AND event_id=? AND registered AND badge_kind='staff'",
+ [$combinedProfile,$otherId])!==null&&
+ one('SELECT 1 FROM event_organizers WHERE user_id=? AND event_id=?',[$combinedOperator,$existing])!==null,
+ 'A single save must persist both the Staff registration and the Organizer assignment.');
 
 query("INSERT INTO event_registration_links(event_id,kind,token) VALUES(?,'speaker','QU5AB')",[$otherId]);
 $invitee=one("INSERT INTO portal_accounts(email) VALUES('speaker@example.test') RETURNING *");
