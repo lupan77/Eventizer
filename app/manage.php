@@ -52,6 +52,8 @@ function roleAssignmentMenu(string $label,string $choices,string $empty): string
 function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): void {
  global $cfg;
  $testAdmin=flag(me()['test_only']);
+ $listPage=$identityId?id('pagina'):0;
+ $listParams=$listPage?['pagina'=>$listPage]:[];
  $identityTabs='';
  if($identityId){
   $identity=one('SELECT email FROM portal_identities WHERE id=?',[$identityId])??error(404,'Utente non trovato.');
@@ -71,7 +73,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
    $identityTabs='<nav class=toolbar aria-label="Contesto account">';
    foreach(['reale'=>'Account reale','prova'=>'Profilo di prova'] as $key=>$label)
     $identityTabs.=$key===$selected?'<span class=pill aria-current=page>'.h($label).'</span>':
-     a('admin-user',$label,['i'=>$identityId,'contesto'=>$key],'button secondary');
+     a('admin-user',$label,['i'=>$identityId,'contesto'=>$key]+$listParams,'button secondary');
    $identityTabs.='</nav>';
   }
  }
@@ -86,13 +88,13 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
  $uid=(int)($u['id']??0);
  $test=flag($account['test_only']??$u['test_only']??$testAdmin);
  if($testAdmin&&!$test)error(404,'Utente non trovato.');
- $params=$identityId?['i'=>$identityId,'contesto'=>$selected]:($account?['a'=>$account['id']]:($uid?['u'=>$uid]:[]));
+ $params=$identityId?['i'=>$identityId,'contesto'=>$selected]+$listParams:($account?['a'=>$account['id']]:($uid?['u'=>$uid]:[]));
  $targetEmail=$account['identity_email']??$u['identity_email']??null;
  $staffName=$u['name']??trim(($account['first_name']??'').' '.($account['last_name']??''));
  $target=($targetEmail!==null)?one('SELECT id,email FROM portal_identities WHERE email=?',[$targetEmail]):null;
  if($saving&&field('action')==='delete-user'){
   if(!$target||$testAdmin)error(403,'Eliminazione non disponibile.');
-  deleteGlobalUser((int)$target['id'],(int)me()['id']);
+  deleteGlobalUser((int)$target['id'],(int)me()['id'],$listPage);
  }
  $events=$test?[]:rows('SELECT e.id,e.title,e.start_at FROM events e WHERE '.ROLE_ASSIGNABLE_EVENT.' ORDER BY e.start_at,e.id');
  $stands=$test?[]:rows('SELECT s.id,s.name,s.event_id,e.title FROM sponsors s JOIN events e ON e.id=s.event_id
@@ -212,21 +214,17 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   if($uid===(int)$_SESSION['uid'])$_SESSION['version']=(int)one('SELECT version FROM users WHERE id=?',[$uid])['version'];
   flash('Utente e assegnazioni salvati.');
   if($assignment)amvRedirect('admin-sponsors',['e'=>$assignment['event_id'],'s'=>$assignment['id']]);
-  amvRedirect('admin-users');
+  amvRedirect($listPage?'admin-users-all':'admin-users',$listParams);
  }
  $body=heading($account?'Gestisci account':($uid?'Modifica utente':'Nuovo utente'),'Amministrazione').
   '<div class=toolbar>'.($assignment?
   a('admin-sponsors','Torna allo sponsor',['e'=>$assignment['event_id'],'s'=>$assignment['id']]):
-  a('admin-users','Torna agli utenti')).'</div>'.$identityTabs;
+  a($listPage?'admin-users-all':'admin-users','Torna agli utenti',$listParams)).'</div>'.$identityTabs;
  $delete='';
  if($target&&!$testAdmin&&strtolower(trim(me()['email']))!==$target['email']){
   $delete='<section class=surface><details><summary>Elimina utente globale</summary>'.
-   '<p>Elimina definitivamente il profilo, i ruoli, le iscrizioni e le presenze da tutti gli eventi, anche storici. '.
-   'L’indirizzo potrà registrarsi di nuovo. Le email già spedite e le copie già esportate non vengono ritirate.</p>'.
-   post('admin-user',['i'=>$target['id']]+($identityId?['contesto'=>$selected]:[])).
-   '<input type=hidden name=action value=delete-user>'.
-   in('Per confermare digita '.$target['email'],'confirm_email','','email',true).
-   button('Elimina definitivamente','danger').'</form></details></section>';
+   globalUserDeletionForm('admin-user',['i'=>$target['id']]+($identityId?['contesto'=>$selected]:[])+$listParams,$target['email']).
+   '</details></section>';
  }
  if($test){
   page('Profilo storico',$body.'<section class=surface><p>'.h($account['email']??$u['email']).
@@ -284,7 +282,15 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
  page('Utente',$body.'</fieldset></div>'.button('Salva utente').'</form></section>'.$delete);
 }
 
-function deleteGlobalUser(int $identityId,int $adminId): never {
+function globalUserDeletionForm(string $route,array $params,string $email): string {
+ return '<p>Elimina definitivamente il profilo, i ruoli, le iscrizioni e le presenze da tutti gli eventi, anche storici. '.
+  'L’indirizzo potrà registrarsi di nuovo. Le email già spedite e le copie già esportate non vengono ritirate.</p>'.
+  post($route,$params).'<input type=hidden name=action value=delete-user>'.
+  in('Per confermare digita '.$email,'confirm_email','','email',true).
+  button('Elimina definitivamente','danger').'</form>';
+}
+
+function deleteGlobalUser(int $identityId,int $adminId,int $listPage=0): never {
  $address=strtolower(trim(field('confirm_email',320)));
  $images=atomic(function()use($identityId,$adminId,$address){
   query('SELECT pg_advisory_xact_lock(68170425)');
@@ -338,7 +344,7 @@ function deleteGlobalUser(int $identityId,int $adminId): never {
  }
  flash($fileError?'Utente eliminato. Non è stato possibile rimuovere tutti i file immagine delle bozze dal server.':
   'Utente eliminato definitivamente. L’indirizzo può registrarsi di nuovo.');
- amvRedirect('admin-users');
+ amvRedirect($listPage?'admin-users-all':'admin-users',$listPage?['pagina'=>$listPage]:[]);
 }
 
 function portalEnrolmentForm(array $account,array $events,array $params): string {
@@ -440,7 +446,7 @@ function manageUsersList(): void {
  $results=manageUserSearchResults($term);
  if(($_GET['partial']??null)==='1'){echo $results;return;}
  $body=heading('Utenti e ruoli','Amministrazione').'<div class=toolbar>'.a('admin-user','Aggiungi utente',[],'button').
-  a('admin','Torna agli eventi').'</div><section class=surface><h2>Account</h2>'.
+  a('admin-users-all','Tutti gli utenti').a('admin','Torna agli eventi').'</div><section class=surface><h2>Account</h2>'.
   '<form id=admin-user-search data-inline-search method=get action="'.h(url('admin-users')).'">'.
   in('Cerca per nome, cognome o email','q',$term,'search',true,'maxlength=120 autocomplete=off aria-controls=admin-user-results').
   button('Cerca','secondary').'</form><p id=admin-user-search-status class=sr-only role=status></p>'.
@@ -454,6 +460,76 @@ function manageUsersList(): void {
   $body.='</ul>';
  }
  page('Utenti e ruoli',$body.'</section>');
+}
+
+function manageAllUsers(bool $saving): void {
+ $admin=me();
+ $testAdmin=flag($admin['test_only']);
+ $adminEmail=strtolower(trim($admin['email']));
+ $page=id('pagina')?:1;
+ $params=['pagina'=>$page];
+ $targetId=id('elimina');
+ if($targetId||$saving){
+  if(!$targetId||($saving&&field('action')!=='delete-user'))error(405,'Operazione non disponibile.');
+  $target=one('SELECT email FROM portal_identities WHERE id=?',[$targetId])??error(404,'Utente non trovato.');
+  if($testAdmin||$target['email']===$adminEmail)error(403,'Eliminazione non disponibile.');
+  if($saving)deleteGlobalUser($targetId,(int)$admin['id'],$page);
+  page('Elimina utente',heading('Elimina utente','Amministrazione').'<div class=toolbar>'.
+   a('admin-users-all','Annulla',$params).'</div><section class=surface>'.
+   globalUserDeletionForm('admin-users-all',$params+['elimina'=>$targetId],$target['email']).'</section>');
+  return;
+ }
+ $scope=$testAdmin?' AND test_only':'';
+ $linked="FROM portal_identities i WHERE
+  EXISTS(SELECT 1 FROM portal_accounts WHERE identity_email=i.email$scope)
+  OR EXISTS(SELECT 1 FROM users WHERE identity_email=i.email$scope)";
+ $pages=max(1,(int)ceil((int)one("SELECT count(*) AS total $linked")['total']/50));
+ $page=min($page,$pages);
+ $params=['pagina'=>$page];
+ $users=rows("SELECT i.id,i.email,a.first_name,a.last_name,u.name
+  FROM (SELECT i.id,i.email $linked ORDER BY i.email LIMIT 50 OFFSET ?) i
+  LEFT JOIN LATERAL (
+   SELECT first_name,last_name FROM portal_accounts WHERE identity_email=i.email$scope
+   ORDER BY test_only,id LIMIT 1
+  ) a ON true
+  LEFT JOIN LATERAL (
+   SELECT name FROM users WHERE identity_email=i.email$scope
+   ORDER BY test_only,id LIMIT 1
+  ) u ON true
+  ORDER BY i.email",[($page-1)*50]);
+ $body=heading('Tutti gli utenti','Amministrazione').'<div class=toolbar>'.
+  a('admin-users','Torna a Utenti e ruoli').'</div><section class=surface>';
+ if(!$users){
+  page('Tutti gli utenti',$body.'<p class=muted>Nessun account da mostrare.</p></section>');
+  return;
+ }
+ $editIcon='<path d="m15 5 4 4M4 20l5-1L20 8l-4-4L5 15z"/>';
+ $deleteIcon='<path d="M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7"/>';
+ $body.='<div class=user-directory-scroll tabindex=0 role=region aria-label="Elenco utenti">'.
+  '<table class=user-directory><thead><tr><th scope=col>Nome</th><th scope=col>Cognome</th>'.
+  '<th scope=col>Email</th><th scope=col>Azioni</th></tr></thead><tbody>';
+ foreach($users as $user){
+  $names=preg_split('/\s+/u',trim($user['name']??''),2);
+  $first=$user['first_name']?:($names[0]??'');
+  $last=$user['last_name']?:($names[1]??'');
+  $body.='<tr><td>'.h($first?:'—').'</td><td>'.h($last?:'—').'</td><td>'.h($user['email']).'</td><td>'.
+   userDirectoryAction('admin-user',['i'=>$user['id']]+$params,'Modifica',$user['email'],$editIcon).
+   (!$testAdmin&&$user['email']!==$adminEmail?
+    userDirectoryAction('admin-users-all',$params+['elimina'=>$user['id']],'Elimina',$user['email'],$deleteIcon):'').
+   '</td></tr>';
+ }
+ $body.='</tbody></table></div>';
+ if($pages>1)$body.='<nav class=pagination aria-label="Pagine utenti">'.
+  ($page>1?a('admin-users-all','Precedente',['pagina'=>$page-1],'button secondary'):'').
+  '<span>Pagina '.$page.' di '.$pages.'</span>'.
+  ($page<$pages?a('admin-users-all','Successiva',['pagina'=>$page+1],'button secondary'):'').'</nav>';
+ page('Tutti gli utenti',$body.'</section>');
+}
+
+function userDirectoryAction(string $route,array $params,string $label,string $email,string $icon): string {
+ return '<a href="'.h(url($route,$params)).'" aria-label="'.h($label.' '.$email).'" title="'.h($label).'">'.
+  '<svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width="1.7" stroke-linecap=round stroke-linejoin=round aria-hidden=true>'.
+  $icon.'</svg></a>';
 }
 
 function management(string $r,bool $p): void {
@@ -491,6 +567,7 @@ function management(string $r,bool $p): void {
     adminRosterLinks($item).a('admin-event','Gestisci evento',['e'=>$item['id']]).'</article>';
   page($title,$body.'</div>');return;
  case 'admin-users':if($p)manageParticipantApplications(true);else manageUsersList();return;
+ case 'admin-users-all':manageAllUsers($p);return;
  case 'admin-user':manageUser(id('u'),$p,id('a'),id('i'));return;
  case 'admin-mail':mailAdminForm($p);return;
  case 'admin-mail-inbox':if($p)break;amvRedirect('admin-mail');

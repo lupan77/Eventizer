@@ -38,7 +38,9 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 
 In **Amministrazione → Utenti e ruoli**, apri la scheda dell'utente, abilita l'account operativo e seleziona uno o più eventi dal menu **Ruolo Organizer per evento**, senza attivare **Amministratore della piattaforma**. Per revocare l'accesso a un evento ancora selezionabile, deselezionalo e salva.
 
-Per trovare un account in **Utenti e ruoli**, digita il nome, il cognome o l'email nella barra sotto **Aggiungi utente** e **Torna agli eventi**. L'elenco è vuoto finché non scrivi e si aggiorna durante la ricerca. Se trovi più di 50 risultati, restringi la ricerca prima di scegliere **Gestisci**.
+Per trovare un account in **Utenti e ruoli**, digita il nome, il cognome o l'email nella barra di ricerca. L'elenco è vuoto finché non scrivi e si aggiorna durante la ricerca. Se trovi più di 50 risultati, restringi la ricerca prima di scegliere **Gestisci**.
+
+Con **Tutti gli utenti** puoi consultare l'elenco completo: una riga per indirizzo email, con nome, cognome e le icone per modificare o eliminare l'utente, 50 righe per pagina. Per eliminare definitivamente un utente devi digitare il suo indirizzo email nella schermata di conferma. Non puoi eliminare l'account con cui sei collegato.
 
 Accedendo con la password operativa da `/area-operativa/accedi`, l'Organizer trova **Eventi assegnati** nel menu e in **Aree operative**. Può modificare i contenuti e la pubblicazione nel catalogo, gestire iscrizioni, agenda, desk e configurazione degli stand sponsor, e consultare i report dei soli eventi assegnati. L'accesso al Desk richiede che il Desk dell'evento sia abilitato; per entrare nell'area riservata di uno stand serve anche l'assegnazione come operatore sponsor. L'Organizer non può gestire utenti o ruoli, creare, duplicare, archiviare o eliminare eventi, scegliere gli eventi in evidenza in home né accedere alle campagne o alle impostazioni del portale. Le schede degli eventi pubblicati restano consultabili da chiunque nel catalogo.
 
