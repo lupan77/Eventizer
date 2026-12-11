@@ -354,26 +354,37 @@ function manageUsersList(): void {
    bool_or(test_only) AS has_test,bool_or(NOT test_only) AS has_real,
    bool_or(EXISTS(SELECT 1 FROM desks d WHERE d.user_id=u.id)) AS desk,
    bool_or(EXISTS(SELECT 1 FROM event_organizers o WHERE o.user_id=u.id)) AS organizer,
-   bool_or(EXISTS(SELECT 1 FROM sponsor_users s WHERE s.user_id=u.id)) AS sponsor
+   bool_or(EXISTS(SELECT 1 FROM sponsor_users s WHERE s.user_id=u.id)) AS sponsor_operator
   FROM users u WHERE NOT CAST(? AS boolean) OR test_only GROUP BY identity_email
  ), profiles AS (
   SELECT identity_email,
    max(nullif(btrim(concat_ws(' ',first_name,last_name)),'')) FILTER (WHERE NOT test_only) AS real_name,
    max(nullif(btrim(concat_ws(' ',first_name,last_name)),'')) FILTER (WHERE test_only) AS test_name,
    bool_or(test_only) AS has_test,bool_or(NOT test_only) AS has_real,
-   bool_or(EXISTS(SELECT 1 FROM people p WHERE p.portal_account_id=a.id AND p.registered AND p.eligible)) AS participant
+   bool_or(EXISTS(SELECT 1 FROM people p WHERE p.portal_account_id=a.id AND p.registered AND p.eligible
+    AND p.registration_kind<>'sponsor')) AS participant
   FROM portal_accounts a WHERE NOT CAST(? AS boolean) OR test_only GROUP BY identity_email
+ ), sponsor_categories AS (
+  SELECT coalesce(a.identity_email,lower(btrim(p.email))) AS identity_email,
+   bool_or(e.test_only) AS has_test,bool_or(NOT e.test_only) AS has_real
+  FROM people p JOIN events e ON e.id=p.event_id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
+  WHERE p.eligible AND p.registration_kind='sponsor'
+  GROUP BY coalesce(a.identity_email,lower(btrim(p.email)))
  ) SELECT i.id,i.email,coalesce(p.real_name,u.name,p.test_name,i.email) AS name,
-   u.identity_email IS NOT NULL AS staff,p.identity_email IS NOT NULL AS profile,u.admin,u.active,u.organizer,u.desk,u.sponsor,p.participant,
+   u.identity_email IS NOT NULL AS staff,p.identity_email IS NOT NULL AS profile,u.admin,u.active,u.organizer,u.desk,u.sponsor_operator,p.participant,
+   ((s.has_real AND (u.has_real IS TRUE OR p.has_real IS TRUE)) OR
+    (s.has_test AND (u.has_test IS TRUE OR p.has_test IS TRUE))) AS sponsor_category,
    coalesce(u.has_test,false) OR coalesce(p.has_test,false) AS has_test,
    coalesce(u.has_real,false) OR coalesce(p.has_real,false) AS has_real
   FROM portal_identities i LEFT JOIN staff u ON u.identity_email=i.email LEFT JOIN profiles p ON p.identity_email=i.email
+   LEFT JOIN sponsor_categories s ON s.identity_email=i.email
   WHERE u.identity_email IS NOT NULL OR p.identity_email IS NOT NULL ORDER BY name,i.email",[$scope,$scope]);
  $body=heading('Utenti e ruoli','Amministrazione').'<div class=toolbar>'.a('admin-user','Aggiungi utente',[],'button').
   a('admin','Torna agli eventi').'</div>'.manageParticipantApplications(false).'<section class=surface><h2>Account</h2><ul class=list>';
  foreach($users as $user){
-  $roles=implode(' · ',array_keys(array_filter(['Partecipante'=>flag($user['participant']),'Admin'=>flag($user['admin']),
-   'Organizer'=>flag($user['organizer']),'Desk'=>flag($user['desk']),'Sponsor'=>flag($user['sponsor'])])));
+  $roles=implode(' · ',array_keys(array_filter(['Partecipante'=>flag($user['participant']),'Sponsor'=>flag($user['sponsor_category']),
+   'Admin'=>flag($user['admin']),'Organizer'=>flag($user['organizer']),'Desk'=>flag($user['desk']),
+   'Operatore sponsor'=>flag($user['sponsor_operator'])])));
   $state=$roles?: (flag($user['profile'])?'Account portale':'Nessun ruolo');
   if(flag($user['has_test']))$state.=flag($user['has_real'])?' · Anche di prova':' · Test';
   if(flag($user['staff'])&&!flag($user['active']))$state.=' · Accesso operativo disattivo';

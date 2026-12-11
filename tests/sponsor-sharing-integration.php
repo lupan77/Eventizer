@@ -3,7 +3,8 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 foreach(['base','routes','migrations','access','account-schema','events','event-registration','event-services',
- 'event-operations','participant-profile','tickets','mail-transport','manage','sponsor','brand-images','appearance','navigation','public','pwa','seo'] as $file)
+ 'event-operations','participant-profile','participant-activation','tickets','mail-transport','manage','sponsor',
+ 'admin-roster','brand-images','appearance','navigation','public','pwa','seo'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
 function checkSponsorSharing(bool $condition,string $message): void {
@@ -16,9 +17,14 @@ $db=new PDO($dsn,null,null,[PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::
 $area='sponsor';
 if(isset($argv[1])){
  $db->exec('SET search_path TO amv_web, pg_catalog');
- $staff=one("SELECT id,version FROM users WHERE email='operator@example.test'");
- $_SESSION=['uid'=>$staff['id'],'version'=>$staff['version']];
  $route=$argv[1];
+ $staff=one('SELECT id,version FROM users WHERE email=?',[$route==='admin-users'?'admin@example.test':'operator@example.test']);
+ $_SESSION=['uid'=>$staff['id'],'version'=>$staff['version']];
+ if($route==='admin-users'){
+  $area='admin';
+  management($route,false);
+  exit;
+ }
  $_GET=['s'=>$argv[2],'person'=>$argv[3],'e'=>(string)one('SELECT event_id FROM sponsors WHERE id=?',[$argv[2]])['event_id']];
  $_GET[$route==='stand-config'?'q':'tipo']=$argv[4];
  if($argv[5]==='PARTIAL')$_GET['partial']='1';
@@ -65,6 +71,7 @@ foreach([true,false] as $selfService){
 }
 
 $operator=(int)one("INSERT INTO users(name,email,password_hash) VALUES('Operator','operator@example.test','unused') RETURNING id")['id'];
+query("INSERT INTO users(name,email,admin,password_hash) VALUES('Admin','admin@example.test',true,'unused')");
 $stands=[];
 foreach(['First stand','Second stand'] as $name)
  $stands[]=['e'=>$event,'s'=>(int)one('INSERT INTO sponsors(event_id,name) VALUES(?,?) RETURNING id',[$event,$name])['id']];
@@ -189,6 +196,14 @@ checkSponsorSharing(one("SELECT 1 FROM sponsor_users m JOIN users u ON u.id=m.us
 checkSponsorSharing(!str_contains(runSponsorRequest('stand-config',$firstStand['s'],$person,'TEAM',partial:true),'Team Candidate'),
  'An associated member must no longer appear in the candidate search.');
 $candidateUser=(int)one("SELECT id FROM users WHERE email='candidate@example.test'")['id'];
+$candidateProfile=one("INSERT INTO portal_accounts(email) VALUES('candidate@example.test') RETURNING id")['id'];
+query('UPDATE people SET portal_account_id=? WHERE id=?',[$candidateProfile,$candidateIds['Candidate']]);
+$directory=runSponsorRequest('admin-users',$firstStand['s'],$person);
+checkSponsorSharing(str_contains($directory,'candidate@example.test</small></div><span class=pill>Sponsor · Operatore sponsor</span>')&&
+ str_contains($directory,'eligible-profile@example.test</small></div><span class=pill>Sponsor</span>')&&
+ str_contains($directory,'operator@example.test</small></div><span class=pill>Operatore sponsor</span>')&&
+ str_contains($directory,'self@example.test</small></div><span class=pill>Partecipante</span>'),
+ 'The directory must distinguish sponsor registrations (including unlinked registrations) from stand access and ordinary participation.');
 query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?)',[$candidateUser,$secondStand['s']]);
 query('UPDATE users SET active=false WHERE id=?',[$candidateUser]);
 $teamConfig=runSponsorRequest('stand-config',$firstStand['s'],$person);
@@ -206,6 +221,14 @@ runSponsorRequest('stand-config',$firstStand['s'],$candidateUser,'remove-user',s
 checkSponsorSharing(sponsorAssignment($candidateUser,$firstStand['s'])===null&&sponsorAssignment($candidateUser,$secondStand['s'])!==null&&
  one("SELECT 1 FROM audit WHERE user_id=? AND sponsor_id=? AND action='accesso sponsor rimosso'",[$operator,$firstStand['s']])!==null,
  'Confirmed removal must revoke only the selected stand access and record the actor in the audit log.');
+query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?)',[$operator,$secondStand['s']]);
+runSponsorRequest('stand-config',$secondStand['s'],$candidateUser,'remove-user',saving:true);
+query('DELETE FROM sponsor_users WHERE user_id=? AND sponsor_id=?',[$operator,$secondStand['s']]);
+checkSponsorSharing(str_contains(runSponsorRequest('admin-users',$firstStand['s'],$person),
+ 'candidate@example.test</small></div><span class=pill>Sponsor</span>')&&
+ one('SELECT registration_kind FROM people WHERE id=?',[$candidateIds['Candidate']])['registration_kind']==='sponsor'&&
+ str_contains(runSponsorRequest('stand-config',$firstStand['s'],$person,'TEAM',partial:true),'Team Candidate'),
+ 'Removing the last stand assignment must preserve the sponsor category and allow the colleague to be added again.');
 runSponsorRequest('stand-config',$firstStand['s'],$candidateIds['Candidate'],saving:true);
 $detail=runSponsorRequest('stand-contact',$firstStand['s'],$person);
 checkSponsorSharing(str_contains($detail,'Completa azienda e ruolo')&&str_contains($detail,'name="company"')&&
