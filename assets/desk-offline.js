@@ -28,7 +28,8 @@
     const MAX_AGE = 12 * 60 * 60 * 1000;
     const syncError = "Sincronizzazione non riuscita. Riprova.";
     let roster = new Map();
-    let syncedAt = 0, syncing = false, blocked = false, station, latestKey, renderedRejections;
+    let syncedAt = 0, blocked = false, station, latestKey, renderedRejections;
+    let syncInFlight, refreshingRoster;
 
     function stored(namespace) {
         return Object.keys(localStorage).filter(key => key.startsWith(namespace))
@@ -94,17 +95,27 @@
         if (!ready()) roster.clear();
     }
 
-    async function sync(forceRoster = false) {
-        if (syncing || !navigator.onLine) return;
-        syncing = retry.disabled = true;
+    function sync(forceRoster = false) {
+        if (!navigator.onLine) return Promise.resolve(false);
+        if (syncInFlight) {
+            return forceRoster && !refreshingRoster ? syncInFlight.then(() => sync(true)) : syncInFlight;
+        }
+        refreshingRoster = forceRoster || Date.now() - syncedAt >= 5 * 60 * 1000;
+        syncInFlight = syncDesk(refreshingRoster).finally(() => {
+            syncInFlight = undefined;
+        });
+        return syncInFlight;
+    }
+
+    async function syncDesk(snapshot) {
+        retry.disabled = true;
         try {
             blocked = !await window.operatorSession.check();
             if (blocked) {
                 reprint.hidden = true;
                 scanResult.textContent = "Scansioni conservate su questo dispositivo. Accedi con lo stesso operatore per sincronizzarle.";
-                return;
+                return false;
             }
-            let snapshot = forceRoster || Date.now() - syncedAt >= 5 * 60 * 1000;
             const csrf = desk.querySelector("[name=csrf]");
             let refreshed = false;
             for (;;) {
@@ -127,7 +138,7 @@
                     if (blocked) {
                         reprint.hidden = true;
                         scanResult.textContent = "Scansioni conservate su questo dispositivo. Accedi con lo stesso operatore per sincronizzarle.";
-                        return;
+                        return false;
                     }
                     if (submittedCsrf !== csrf.value) continue;
                 }
@@ -166,13 +177,14 @@
                 delete scanResult.dataset.initial;
             }
             if (scanResult.textContent === syncError) scanResult.textContent = "";
+            return true;
         } catch {
             if (!ready()) scanResult.textContent = "Connessione necessaria per iniziare.";
             else if (latestKey) scanResult.textContent = "Scansione in coda. Non ancora confermata.";
             else scanResult.textContent = syncError;
             retry.hidden = false;
+            return false;
         } finally {
-            syncing = false;
             retry.disabled = blocked;
             refreshControls();
         }
@@ -199,7 +211,17 @@
             const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(badge));
             const hash = Array.from(new Uint8Array(bytes), value => value.toString(16).padStart(2, "0")).join("");
             if (!ready()) { refreshControls(); return; }
-            const person = roster.get(hash);
+            let person = roster.get(hash);
+            if (!person && navigator.onLine) {
+                if (!await sync(true)) {
+                    if (scanResult.textContent === "Registrazione…") {
+                        scanResult.textContent = syncError;
+                        retry.hidden = false;
+                    }
+                    return;
+                }
+                person = roster.get(hash);
+            }
             const waiting = queue();
             const queued = waiting.find(scan => scan.hash === hash);
             if (!person) {

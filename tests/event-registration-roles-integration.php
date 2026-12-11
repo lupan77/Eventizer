@@ -62,10 +62,22 @@ $db->exec('SET search_path TO amv_web, pg_catalog');
 $admin=(int)one("INSERT INTO users(name,email,password_hash,admin) VALUES('Admin Event','admin@example.test','unused',true) RETURNING id")['id'];
 $existing=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at)
  VALUES('Existing event','existing','Venue','',now()+interval '1 day',now()+interval '2 days') RETURNING id")['id'];
+query("INSERT INTO events(title,slug,venue,description,start_at,end_at,archived)
+ VALUES('Archived','archived','Venue','',now(),now()+interval '1 day',true),
+ ('Ended','ended','Venue','',now()-interval '2 days',now()-interval '1 day',false)");
+query("INSERT INTO people(event_id,first_name,last_name,email,badge,eligible)
+ SELECT id,'Former','Admin','admin@example.test',?,false FROM events WHERE slug='ended'",[bin2hex(random_bytes(16))]);
 migratePortalSchema();
 $adminBooking=one("SELECT id,badge_kind,registered,eligible,checked_in FROM people WHERE event_id=? AND email='admin@example.test'",[$existing]);
 checkRoles($adminBooking['badge_kind']==='staff'&&flag($adminBooking['registered'])&&flag($adminBooking['eligible'])&&
  $adminBooking['checked_in']===null,'Migration must register existing admins with a Staff badge but not check them in.');
+checkRoles(rows("SELECT e.slug,p.eligible,p.registered,p.admin_staff FROM people p JOIN events e ON e.id=p.event_id
+ WHERE e.slug IN ('archived','ended')")=== [['slug'=>'ended','eligible'=>false,'registered'=>false,'admin_staff'=>false]],
+ 'Migration must neither add a historical Staff booking nor reactivate a historical registration.');
+query("UPDATE events SET archived=false,manually_completed=true WHERE slug='archived'");
+atomic(fn()=>syncAdminEventRegistrations(userId:$admin));
+checkRoles(!one("SELECT 1 FROM people WHERE admin_staff AND event_id IN (SELECT id FROM events WHERE slug IN ('archived','ended'))"),
+ 'Saving an active administrator must skip manually completed and ended events.');
 $other=one("INSERT INTO events(title,slug,venue,description,start_at,end_at,published,registration_fields)
  VALUES('Second event','second','Venue','',now()+interval '2 days',now()+interval '3 days',true,
  '{\"field_1\":{\"enabled\":true,\"label\":\"Optional question\",\"kinds\":[\"staff\"]},

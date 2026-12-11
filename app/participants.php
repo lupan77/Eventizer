@@ -50,7 +50,7 @@ function saveParticipantProfile(string $email,bool $test,array $details): void {
 function clearParticipantSession(): void {
  unset($_SESSION['participant'],$_SESSION['participant_challenge'],$_SESSION['participant_prefill'],
   $_SESSION['participant_return_event'],$_SESSION['participant_return_route'],$_SESSION['participant_return_invite'],
-  $_SESSION['participant_csrf'],$_SESSION['participant_password'],$_SESSION['password_reset']);
+  $_SESSION['participant_after_staff'],$_SESSION['participant_csrf'],$_SESSION['participant_password'],$_SESSION['password_reset']);
 }
 
 function setParticipantSession(array $account,?array $operator=null): void {
@@ -75,8 +75,10 @@ function signInPortalOperator(array $staff): void {
 
 function continueParticipantSignIn(int $eventId,string $destination,?string $invite): never {
  $identity=activeParticipant();
- if($identity&&($pending=pendingStaffEvent($identity)))
+ if($identity&&($pending=pendingStaffEvent($identity))){
+  if($eventId)$_SESSION['participant_after_staff']=[$eventId,$destination,$invite];
   amvRedirect('participant-staff-questions',['e'=>$pending['id']]);
+ }
  if($eventId&&in_array($destination,['participant-cancel','participant-ticket-view'],true)){
   if(!$identity||!participantEvents($identity,$eventId))amvRedirect('participant-home');
  }
@@ -354,7 +356,8 @@ function verifyParticipantCode(bool $isPost): void {
     $account=portalAccount($address,false);
     if(isset($challenge['verify_account'])){
      if((int)($account['id']??0)!==$challenge['verify_account'])return null;
-     $account=one('UPDATE portal_accounts SET email_unverified=false WHERE id=? AND password_version=? RETURNING *',
+     $account=one('UPDATE portal_accounts SET email_unverified=false,verified_at=clock_timestamp()
+      WHERE id=? AND password_version=? AND email_unverified RETURNING *',
       [$account['id'],$challenge['password_version']]);
      if(!$account)return null;
     }else{
