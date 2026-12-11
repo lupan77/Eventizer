@@ -144,7 +144,14 @@ function check(string $label,string $name,bool $on=false): string {
  return '<label class=toggle><input type=checkbox name="'.h($name).'" value=1 '.($on?'checked':'').'>'.h($label).'</label>';
 }
 function button(string $s,string $class=''): string {return '<button class="'.h($class).'">'.h($s).'</button>';}
-function formatEventTime(string $value): string {return (new DateTimeImmutable($value))->setTimezone(new DateTimeZone('Europe/Rome'))->format('d/m/Y · H:i');}
+function formatEventTime(string $value,?string $endValue=null): string {
+ $zone=new DateTimeZone('Europe/Rome');
+ $start=(new DateTimeImmutable($value))->setTimezone($zone);
+ $formatted=$start->format('d/m/Y · H:i');
+ if($endValue===null)return $formatted;
+ $end=(new DateTimeImmutable($endValue))->setTimezone($zone);
+ return $formatted.' – '.$end->format($start->format('Y-m-d')===$end->format('Y-m-d')?'H:i':'d/m/Y · H:i');
+}
 function flash(string $m,?array $link=null): void {
  $_SESSION['notice']=$m;
  $_SESSION['notice_link']=$link;
