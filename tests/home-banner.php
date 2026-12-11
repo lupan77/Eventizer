@@ -18,6 +18,7 @@ try{
  require __DIR__.'/../app/install.php';
  require __DIR__.'/../app/appearance.php';
  require __DIR__.'/../app/public.php';
+ require __DIR__.'/../app/events.php';
  require __DIR__.'/../app/seo.php';
  require __DIR__.'/../app/covers.php';
  require __DIR__.'/../app/event-engagement.php';
@@ -51,6 +52,16 @@ try{
  $event=['id'=>1,'slug'=>'test-event','title'=>'Test event','seo_title'=>'','seo_description'=>'','description'=>'Test',
   'start_at'=>'2025-01-01T09:00:00Z','end_at'=>'2025-01-01T17:00:00Z','public_tags'=>'','address'=>'','locality'=>'',
   'venue'=>'','online_url'=>'','test_only'=>false,'cover_present'=>false];
+ $upcoming=['start_at'=>'2099-04-09T07:00:00Z','end_at'=>'2099-04-09T15:00:00Z']+$event;
+ $overnight=['end_at'=>'2099-04-09T23:00:00Z']+$upcoming;
+ checkBanner(str_contains(cards([$upcoming],showEndTime:true),'<p class=event-date>09/04/2099 · 09:00 – 17:00</p>'),
+  'Home cards must show both times in Italian local time without repeating the same date.');
+ checkBanner(str_contains(cards([$overnight],showEndTime:true),'<p class=event-date>09/04/2099 · 09:00 – 10/04/2099 · 01:00</p>'),
+  'Home cards must include the end date when the event crosses midnight in Italian local time.');
+ checkBanner(str_contains(cards([['manually_completed'=>true]+$upcoming],showEndTime:true),'<p class=event-date>Evento concluso</p>'),
+  'Completed home cards must keep the completion label.');
+ checkBanner(str_contains(cards([$upcoming]),'<p class=event-date>09/04/2099 · 09:00</p>'),
+  'Catalog cards must keep the existing date and start time.');
  routeEvent($event);
  $social=['hash'=>str_repeat('a',64),'alt'=>'Event image'];
  $default=PRODUCT_URL.'/assets/global-azure.jpg';
