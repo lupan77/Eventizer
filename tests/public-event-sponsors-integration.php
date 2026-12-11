@@ -1,0 +1,84 @@
+<?php
+declare(strict_types=1);
+if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
+define('AMV',true);
+foreach(['base','routes','public','navigation','seo','appearance','pwa','participants','migrations','events','event-registration',
+ 'event-services','event-operations','event-engagement','covers','agenda','sponsor','brand-images','account-schema'] as $file)
+ require_once __DIR__.'/../app/'.$file.'.php';
+
+function checkPublicSponsors(bool $condition,string $message): void {
+ if(!$condition)throw new RuntimeException($message);
+}
+
+$dsn=getenv('EVENTIZER_TEST_PG_DSN');
+checkPublicSponsors(is_string($dsn)&&str_starts_with($dsn,'pgsql:'),'Set EVENTIZER_TEST_PG_DSN to a disposable PostgreSQL database.');
+$db=new PDO($dsn,null,null,[PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);
+$db->exec('SET search_path TO amv_web, pg_catalog');
+if(isset($argv[1])){
+ $area='public';
+ $_SERVER['REQUEST_METHOD']='GET';
+ $_SERVER['REQUEST_URI']=$argv[1];
+ parse_str(parse_url($argv[1],PHP_URL_QUERY)??'',$_GET);
+ http_response_code(200);
+ register_shutdown_function(static function(): void {fwrite(STDERR,(string)http_response_code());});
+ [$route,$params]=requestRoute();
+ checkPublicSponsors(routeArea($route)==='public','Sponsor pages must be public routes.');
+ bindRoute($params);
+ catalog($route);
+ exit;
+}
+
+function publicSponsorRequest(string $path,int $status=200): string {
+ $process=proc_open([PHP_BINARY,__FILE__,$path],[1=>['pipe','w'],2=>['pipe','w']],$pipes);
+ checkPublicSponsors(is_resource($process),'Starting the public sponsor request failed.');
+ $body=stream_get_contents($pipes[1]);fclose($pipes[1]);
+ $response=stream_get_contents($pipes[2]);fclose($pipes[2]);
+ checkPublicSponsors(proc_close($process)===0&&$response===(string)$status,'Unexpected response for '.$path.': '.$response);
+ return $body;
+}
+
+checkPublicSponsors(!one("SELECT to_regnamespace('amv_web') AS name")['name'],'The test requires a database without the amv_web schema.');
+atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
+$db->exec('SET search_path TO amv_web, pg_catalog');
+migratePortalSchema();
+
+$events=[];
+foreach(['conference','empty','private','archived','test-only'] as $slug)
+ $events[$slug]=one("INSERT INTO events(title,slug,venue,description,start_at,end_at,published,archived,test_only,cover_present)
+  VALUES('Global Azure & CollabDays 2027',?,'Treviso','Description',now()+interval '1 day',now()+interval '2 days',?,?,?,true)
+  RETURNING id",[$slug,(int)($slug!=='private'),(int)($slug==='archived'),(int)($slug==='test-only')])['id'];
+
+$svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>';
+$logoId=one("INSERT INTO sponsors(event_id,name,logo) VALUES(?,'Logo sponsor',decode(?,'base64')) RETURNING id",
+ [$events['conference'],base64_encode($svg)])['id'];
+query("INSERT INTO sponsors(event_id,name,website) VALUES(?,'Linked & named','https://example.test/?x=1&y=2'),(?,'Plain sponsor','')",
+ [$events['conference'],$events['conference']]);
+$inactiveId=one("INSERT INTO sponsors(event_id,name,active,logo) VALUES(?,'Hidden sponsor',false,decode(?,'base64')) RETURNING id",
+ [$events['conference'],base64_encode($svg)])['id'];
+
+$path='/eventi/conference';
+$sponsorPath=$path.'/sponsor';
+$event=publicSponsorRequest($path.'?invito=A1234');
+$sponsor=publicSponsorRequest($sponsorPath.'?invito=A1234');
+checkPublicSponsors(preg_match('~>Agenda</a><a[^>]+href="'.$sponsorPath.'\?invito=A1234">Sponsor</a><a[^>]+>Calendario</a>~',$event)===1,
+ 'The Sponsor link must follow Agenda and retain the invitation.');
+checkPublicSponsors(str_contains($sponsor,'class="event-header-image"')&&str_contains($sponsor,'<h1>Global Azure &amp; CollabDays 2027</h1>')&&
+ str_contains($sponsor,'href="'.$path.'?invito=A1234#agenda"')&&str_contains($sponsor,'href="'.$path.'?invito=A1234#condividi"')&&
+ str_contains($sponsor,'href="'.$path.'/iscriviti?invito=A1234"')&&!str_contains($sponsor,'id=agenda'),
+ 'Sponsors must reuse the event header and link back to the event details.');
+checkPublicSponsors(str_contains($sponsor,'src="'.$sponsorPath.'/'.$logoId.'/logo" alt="Logo sponsor"')&&
+ str_contains($sponsor,'href="https://example.test/?x=1&amp;y=2" rel=noreferrer>Linked &amp; named</a>')&&
+ str_contains($sponsor,'<div class=event-sponsor-card>Plain sponsor</div>')&&!str_contains($sponsor,'Hidden sponsor'),
+ 'Only active sponsors should appear, with their logo or escaped name and optional link.');
+checkPublicSponsors(publicSponsorRequest($sponsorPath.'/'.$logoId.'/logo')===$svg,'The public logo must return the uploaded image.');
+publicSponsorRequest($sponsorPath.'/'.$inactiveId.'/logo',404);
+publicSponsorRequest('/eventi/empty/sponsor/'.$logoId.'/logo',404);
+checkPublicSponsors(str_contains(publicSponsorRequest('/eventi/empty/sponsor'),'Non ci sono ancora sponsor da mostrare.'),
+ 'An event without sponsors should show an empty state.');
+foreach(['private','archived','test-only'] as $slug){
+ $hiddenLogo=one("INSERT INTO sponsors(event_id,name,logo) VALUES(?,'Hidden logo',decode(?,'base64')) RETURNING id",
+  [$events[$slug],base64_encode($svg)])['id'];
+ publicSponsorRequest('/eventi/'.$slug.'/sponsor',404);
+ publicSponsorRequest('/eventi/'.$slug.'/sponsor/'.$hiddenLogo.'/logo',404);
+}
+echo "Public event sponsor integration checks passed.\n";
