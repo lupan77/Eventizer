@@ -1,9 +1,10 @@
 const assert = require("node:assert/strict");
+const {createHash} = require("node:crypto");
 const {unlink} = require("node:fs/promises");
 const {join} = require("node:path");
 const {chromium, devices} = require("playwright");
 
-const [origin, sessionDir, password, firstBadge, secondBadge] = process.argv.slice(2);
+const [origin, sessionDir, password, firstBadge, secondBadge, freshBadge] = process.argv.slice(2);
 const scanPath = "/desk/event/scansione-rapida";
 
 async function login(page, name, returnToScanner = true) {
@@ -14,14 +15,18 @@ async function login(page, name, returnToScanner = true) {
     await page.waitForURL(`${origin}${returnToScanner ? scanPath : "/desk/event"}`);
 }
 
-async function queueScan(page, badge) {
-    await page.locator("#camera-start:enabled").waitFor();
-    await page.context().setOffline(true);
+async function submitBadge(page, badge) {
     await page.evaluate(code => {
         const input = document.querySelector("#badge-code");
         input.value = code;
         input.form.requestSubmit();
     }, badge);
+}
+
+async function queueScan(page, badge) {
+    await page.locator("#camera-start:enabled").waitFor();
+    await page.context().setOffline(true);
+    await submitBadge(page, badge);
     await page.waitForFunction(() => document.querySelector("#desk-pending").textContent.includes(": 1."));
 }
 
@@ -30,7 +35,18 @@ async function main() {
     try {
         const context = await browser.newContext(devices["Pixel 7"]);
         const page = await context.newPage();
+        const freshHash = createHash("sha256").update(freshBadge).digest("hex");
+        await page.route("**/sincronizza", async route => {
+            const response = await route.fetch();
+            const data = await response.json();
+            assert(data.roster.some(([hash]) => hash === freshHash));
+            data.roster = data.roster.filter(([hash]) => hash !== freshHash);
+            await route.fulfill({response, json: data});
+        }, {times: 1});
         await login(page, "desk");
+        await page.locator("#camera-start:enabled").waitFor();
+        await submitBadge(page, freshBadge);
+        await page.waitForFunction(() => document.querySelector("#camera-status").textContent === "Presenza registrata.");
         const csrf = page.locator("#desk-offline [name=csrf]").first();
         const oldCsrf = await csrf.inputValue();
         await queueScan(page, firstBadge);

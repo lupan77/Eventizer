@@ -117,11 +117,15 @@ function saveStaffRegistrationAnswers(int $eventId,string $identity): void {
 
 function participantStaffQuestions(array $event,string $identity,bool $isPost): void {
  $eventId=(int)$event['id'];
- if(!flag($event['staff_questions_pending'])||eventCompleted($event)||!visibleRegistrationFields($event,'staff'))
-  amvRedirect('participant-event',['e'=>$eventId]);
- if($isPost){
-  saveStaffRegistrationAnswers($eventId,$identity);
-  if($pending=pendingStaffEvent($identity))amvRedirect('participant-staff-questions',['e'=>$pending['id']]);
+ $pending=flag($event['staff_questions_pending'])&&!eventCompleted($event)&&visibleRegistrationFields($event,'staff');
+ if(!$pending||$isPost){
+  if($pending)saveStaffRegistrationAnswers($eventId,$identity);
+  if(isset($_SESSION['participant_after_staff'])){
+   $return=$_SESSION['participant_after_staff'];
+   unset($_SESSION['participant_after_staff']);
+   continueParticipantSignIn(...$return);
+  }
+  if($next=pendingStaffEvent($identity))amvRedirect('participant-staff-questions',['e'=>$next['id']]);
   amvRedirect('participant-event',['e'=>$eventId]);
  }
  page('Domande di iscrizione',heading('Domande di iscrizione',$event['title']).'<section class="surface setup">'.

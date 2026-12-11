@@ -5,6 +5,7 @@ define('AMV',true);
 require __DIR__.'/../app/base.php';
 require __DIR__.'/../app/migrations.php';
 require __DIR__.'/../app/mail-transport.php';
+require __DIR__.'/../app/email-codes.php';
 
 function expectOperator(bool $condition,string $message): void {
  if(!$condition)throw new RuntimeException($message);
@@ -215,17 +216,64 @@ try{
  $adminPath='/amministrazione/accedi';
  expectOperator($request($adminPath,['csrf'=>$csrf($request($adminPath)),'email'=>'desk@example.test','password'=>$password])[0]===303&&
   $request('/amministrazione')[0]===200&&!isset($cookies['amv_operatore']),'Ordinary admin login must still work without an operator cookie.');
+
+ query('UPDATE events SET archived=false,desk_open=true WHERE id=1');
+ $staffEvents=rows("INSERT INTO events(title,slug,venue,description,start_at,end_at,published,registration_fields)
+  VALUES('First Staff','staff-first','Venue','',now()+interval '1 day',now()+interval '2 days',true,CAST(? AS jsonb)),
+  ('Second Staff','staff-second','Venue','',now()+interval '2 days',now()+interval '3 days',true,CAST(? AS jsonb))
+  RETURNING id,slug",array_fill(0,2,'{"field_1":{"enabled":true,"label":"Staff question","kinds":["staff"]}}'));
+ foreach($staffEvents as $staffEvent)
+  query("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,assigned_staff,staff_questions_pending)
+   VALUES(?,'Staff','Tester','other@example.test',?,true,true,true)",[$staffEvent['id'],bin2hex(random_bytes(16))]);
+ query("INSERT INTO people(event_id,first_name,last_name,email,badge,registered)
+  VALUES(1,'Staff','Tester','other@example.test',?,true)",[bin2hex(random_bytes(16))]);
+ query("INSERT INTO event_registration_links(event_id,kind,token) VALUES(2,'speaker','spk12')");
+ $redirectsTo=static fn(array $response,string $path): bool=>$response[0]===303&&in_array('Location: '.$path,$response[2],true);
+ foreach(['/eventi/other-event/iscriviti?invito=spk12','/i-miei-eventi/event/annulla','/i-miei-eventi/event/biglietto'] as $target){
+  $cookies=[];
+  query("UPDATE people SET staff_questions_pending=true WHERE assigned_staff AND email='other@example.test'");
+  expectOperator($redirectsTo($request($target),'/accedi'),'A logged-out participant must be sent to login.');
+  $request('/accedi',['csrf'=>$csrf($request('/accedi')),'email'=>'other@example.test']);
+  $answer=$request('/accedi/password',['csrf'=>$csrf($request('/accedi/password')),
+   'email'=>'other@example.test','password'=>$password]);
+  foreach($staffEvents as $staffEvent){
+   $questions='/i-miei-eventi/'.$staffEvent['slug'].'/domande-iscrizione';
+   expectOperator($redirectsTo($answer,$questions),'Pending Staff forms must be served in event order.');
+   $form=$request($questions);
+   expectOperator(preg_match('/name=registration_fields_version value="([^"]+)"/',$form[1],$match)===1,'Expected Staff form version.');
+   $answer=$request($questions,['csrf'=>$csrf($form),'registration_fields_version'=>$match[1]]);
+  }
+  expectOperator($redirectsTo($answer,$target),'After the last Staff form, restore the requested URL including any invite.');
+ }
+
+ $cookies=[];
+ $request('/accedi');
+ $account=one("INSERT INTO portal_accounts(email,password_hash,email_unverified,verified_at)
+  VALUES('verify@example.test',?,true,now()-interval '1 day') RETURNING id,email,password_version,verified_at",[$hash]);
+ $challenge=emailCodeChallenge('access',$account['email']);
+ $code=$challenge['code'];
+ $challenge['outbox_id']=queueEmailCode(['mode'=>'graph'],$challenge,'Verification test','Test code');
+ unset($challenge['code']);
+ session_save_path($sessionDir);
+ session_id($cookies['amv_portale']);
+ session_start();
+ $_SESSION['participant_challenge']=$challenge+['verify_account'=>(int)$account['id'],'password_version'=>(int)$account['password_version']];
+ session_write_close();
+ $verify='/accedi/codice';
+ expectOperator($redirectsTo($request($verify,['csrf'=>$csrf($request($verify)),'code'=>$code]),'/i-miei-eventi')&&
+  one("SELECT 1 FROM portal_accounts WHERE id=? AND NOT email_unverified AND verified_at>clock_timestamp()-interval '1 minute'",
+   [$account['id']])!==null,'Verifying a password account by code must replace the old verification timestamp.');
+
  if(getenv('EVENTIZER_TEST_BROWSER')==='1'){
-  query('UPDATE events SET archived=false,desk_open=true WHERE id=1');
-  $browserBadges=[str_repeat('d',32),str_repeat('e',32)];
+  $browserBadges=[str_repeat('d',32),str_repeat('e',32),str_repeat('9',32)];
   foreach($browserBadges as $browserBadge)
    query("INSERT INTO people(event_id,first_name,last_name,email,badge,registered)
     VALUES(1,'Mobile','Participant',?,?,true)",[$browserBadge.'@example.test',$browserBadge]);
   $browser=proc_open(['node',__DIR__.'/operator-session-mobile.cjs','http://'.$address,$sessionDir,$password,...$browserBadges],
    [0=>['file','/dev/null','r'],1=>STDOUT,2=>STDERR],$pipes);
   expectOperator(is_resource($browser)&&proc_close($browser)===0,'Mobile browser check failed.');
-  expectOperator((int)one("SELECT count(*) AS n FROM audit WHERE action='desk-checkin'")['n']===3&&
-   (int)one('SELECT count(*) AS n FROM desk_scan_receipts')['n']===3,'Both mobile scans must be recorded once, by the original operator.');
+  expectOperator((int)one("SELECT count(*) AS n FROM audit WHERE action='desk-checkin'")['n']===4&&
+   (int)one('SELECT count(*) AS n FROM desk_scan_receipts')['n']===4,'All mobile scans must be recorded once, by the original operator.');
  }
  echo "Operator HTTP integration checks passed.\n";
 }catch(Throwable $error){

@@ -2,8 +2,6 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const ROLE_ASSIGNABLE_EVENT='NOT e.archived AND NOT e.test_only AND NOT e.manually_completed AND e.end_at>CURRENT_TIMESTAMP';
-
 function eventDeletionChallenge(int $eventId,int $adminId): string {
  $code=(string)random_int(10000000,99999999);
  $_SESSION['event_deletion']=[$eventId,$adminId,$code,time()+600];

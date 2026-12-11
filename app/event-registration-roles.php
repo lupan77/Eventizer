@@ -2,6 +2,8 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
+const ROLE_ASSIGNABLE_EVENT='NOT e.archived AND NOT e.test_only AND NOT e.manually_completed AND e.end_at>CURRENT_TIMESTAMP';
+
 function eventRegistrationIdentity(): string {
  return 'coalesce(a.identity_email,lower(btrim(p.email)))';
 }
@@ -59,7 +61,7 @@ function syncAdminEventRegistrations(?int $eventId=null,?int $userId=null): void
  $admins=rows('SELECT name,identity_email FROM users WHERE admin AND active AND NOT test_only'.
   ($userId===null?'':' AND id=?').' ORDER BY id',$userId===null?[]:[$userId]);
  if(!$admins)return;
- $events=rows('SELECT * FROM events WHERE NOT test_only'.($eventId===null?'':' AND id=?').
+ $events=rows('SELECT e.* FROM events e WHERE '.ROLE_ASSIGNABLE_EVENT.($eventId===null?'':' AND e.id=?').
   ' ORDER BY id FOR UPDATE',$eventId===null?[]:[$eventId]);
  foreach($events as $event)foreach($admins as $admin)registerEventStaff($event,$admin,true);
 }
