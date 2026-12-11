@@ -386,7 +386,9 @@ main.account-entry { max-width:675px; }
 .participant-event-date{color:#92d8ee;font-size:.88rem;font-weight:650}
 .participant-event-cover{display:block;aspect-ratio:40/21;overflow:hidden;border-radius:.65rem;background:var(--control)}
 .participant-event-cover img,.participant-event-cover .event-art{display:block;width:100%;height:100%;min-height:0;object-fit:contain}
-.profile-preference{margin:.65rem 0 0;padding-inline:.35rem;font-size:calc(.86rem - 1pt);text-align:center;color:var(--muted)}
+.profile-preference{margin:.65rem 0 0;padding-inline:.35rem;font-size:calc(.86rem - 2pt);text-align:center;color:var(--surface)}
+.profile-preference a{color:inherit;text-decoration:none}
+.profile-preference a:is(:hover,:focus-visible){color:var(--cyan)}
 .portal-footer{display:flex;align-items:center;flex-direction:column;gap:.8rem;text-align:center;padding:1.6rem 0 2rem}
 .portal-footer>strong{font-size:clamp(1.05rem,3vw,1.45rem);color:var(--cyan)}
 .footer-tags{display:flex;justify-content:center;flex-wrap:wrap;gap:.5rem;list-style:none;padding:0;margin:0;font-size:calc(1em - 2pt)}
@@ -401,8 +403,6 @@ main.account-entry { max-width:675px; }
  .desk-searchbar{grid-template-columns:repeat(2,minmax(0,1fr))}
  .desk-searchbar label:first-of-type,.desk-searchbar button{grid-column:1/-1}
 }
-.profile-preference a{color:var(--muted)}
-.profile-preference a:hover{color:var(--cyan)}
 .sponsor-member-add{margin-top:1rem}
 .booking-detail{display:grid;gap:1rem}
 .booking-detail .page-head{margin:1rem 0 .45rem}
