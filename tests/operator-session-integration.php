@@ -216,6 +216,15 @@ try{
  $adminPath='/amministrazione/accedi';
  expectOperator($request($adminPath,['csrf'=>$csrf($request($adminPath)),'email'=>'desk@example.test','password'=>$password])[0]===303&&
   $request('/amministrazione')[0]===200&&!isset($cookies['amv_operatore']),'Ordinary admin login must still work without an operator cookie.');
+ $mailPath='/amministrazione/email-iscritti';
+ $mailForm=$request($mailPath);
+ $settingsPost=['csrf'=>$csrf($mailForm),'action'=>'save-code-duration'];
+ expectOperator(str_contains($mailForm[1],'name="code_minutes" value="7"')&&
+  $request($mailPath,$settingsPost+['code_minutes'=>'11'])[0]===400,
+  'The email settings must show the default and reject out-of-range durations.');
+ expectOperator($request($mailPath,$settingsPost+['code_minutes'=>'9'])[0]===303&&
+  (participantMailSettings()['code_minutes']??null)===9&&mailMode(participantMailSettings())==='graph',
+  'Saving the code duration must persist it without changing the email transport.');
 
  query('UPDATE events SET archived=false,desk_open=true WHERE id=1');
  $staffEvents=rows("INSERT INTO events(title,slug,venue,description,start_at,end_at,published,registration_fields)
@@ -309,6 +318,31 @@ try{
   $redirectsTo($request($logout),'/'),'Submitting an old logout form after logout must return to the homepage.');
  expectOperator($request('/accedi/profilo',['csrf'=>$expired])[0]===400,
   'Stale tokens on other POST requests must still be rejected.');
+
+ foreach([[0,'/i-miei-eventi'],[1,'/eventi/event/iscriviti']] as [$eventId,$destination]){
+  $cookies=[];
+  $request('/accedi/registrati');
+  $challenge=emailCodeChallenge('access','signup-'.$eventId.'@example.test',['code_minutes'=>9]);
+  $code=$challenge['code'];
+  $challenge['outbox_id']=queueEmailCode(['mode'=>'graph'],$challenge,'Verification test','Test code');
+  unset($challenge['code']);
+  session_id($cookies['amv_portale']);
+  session_start();
+  $_SESSION['participant_challenge']=$challenge+['first_name'=>'New','last_name'=>'Participant',
+   'registration'=>['event_id'=>$eventId,'invite'=>null]];
+  session_write_close();
+  $form=$request($verify);
+  expectOperator(str_contains($form[1],'valido per 9 minuti')&&
+   $redirectsTo($request($verify,['csrf'=>$csrf($form),'code'=>$code]),$destination),
+   'Verified signups must show the issued duration and return to the event or I miei eventi.');
+ }
+ $cookies=[];
+ expectOperator(file_put_contents(PARTICIPANT_MAIL,"<?php return ['mode'=>'off'];",LOCK_EX)!==false,'Cannot disable email in test.');
+ $signup='/accedi/registrati';
+ expectOperator($redirectsTo($request($signup,['csrf'=>$csrf($request($signup)),'email'=>'direct-signup@example.test',
+  'password'=>$password,'first_name'=>'New','last_name'=>'Participant']),'/i-miei-eventi'),
+  'Standalone registration without email must also redirect to I miei eventi.');
+ expectOperator(file_put_contents(PARTICIPANT_MAIL,"<?php return ['mode'=>'graph'];",LOCK_EX)!==false,'Cannot restore test mail mode.');
 
  if(getenv('EVENTIZER_TEST_BROWSER')==='1'){
   $browserBadges=[str_repeat('d',32),str_repeat('e',32),str_repeat('9',32)];

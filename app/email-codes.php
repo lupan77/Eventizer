@@ -2,7 +2,9 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const EMAIL_CODE_MINUTES=5;
+const EMAIL_CODE_DEFAULT_MINUTES=7;
+const EMAIL_CODE_MIN_MINUTES=3;
+const EMAIL_CODE_MAX_MINUTES=10;
 const EMAIL_CODE_DIGITS=6;
 const EMAIL_CODE_ATTEMPTS=5;
 
@@ -11,16 +13,24 @@ function emailCodeHash(array $challenge,string $code): string {
  return hash_hmac('sha256',implode('|',[$challenge['purpose'],$challenge['email'],$challenge['nonce'],$code]),$cfg['secret']);
 }
 
-function emailCodeChallenge(string $purpose,string $address): array {
+function emailCodeMinutes(array $settings): int {
+ $minutes=filter_var($settings['code_minutes']??EMAIL_CODE_DEFAULT_MINUTES,FILTER_VALIDATE_INT,
+  ['options'=>['min_range'=>EMAIL_CODE_MIN_MINUTES,'max_range'=>EMAIL_CODE_MAX_MINUTES]]);
+ if($minutes===false)throw new DomainException('Imposta una durata dei codici email tra '.EMAIL_CODE_MIN_MINUTES.' e '.EMAIL_CODE_MAX_MINUTES.' minuti.');
+ return $minutes;
+}
+
+function emailCodeChallenge(string $purpose,string $address,array $settings=[]): array {
  $code=str_pad((string)random_int(0,10**EMAIL_CODE_DIGITS-1),EMAIL_CODE_DIGITS,'0',STR_PAD_LEFT);
+ $minutes=emailCodeMinutes($settings);
  $challenge=['purpose'=>$purpose,'email'=>$address,'nonce'=>bin2hex(random_bytes(16)),
-  'expires'=>time()+EMAIL_CODE_MINUTES*60,'attempts'=>0];
+  'expires'=>time()+$minutes*60,'minutes'=>$minutes,'attempts'=>0];
  return $challenge+['hash'=>emailCodeHash($challenge,$code),'code'=>$code];
 }
 
 function queueEmailCode(array $settings,array $challenge,string $subject,string $intro): int {
  return queuePortalMail($settings,'code',$challenge['email'],$subject,
-  "$intro: ".$challenge['code'].".\n\nScade tra ".EMAIL_CODE_MINUTES.
+  "$intro: ".$challenge['code'].".\n\nScade tra ".$challenge['minutes'].
   ' minuti. Inseriscilo nella pagina del portale aperta nel browser. Se non hai richiesto il codice, ignora questa email.',
   $challenge['expires']);
 }
