@@ -198,7 +198,7 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
    amvRedirect('admin-user',['a'=>$profile['id'],'assegna'=>$sid]);
   }
   if($match[1]!=='user')error(400,'Utente non disponibile.');
-  $changed=atomic(function()use($action,$id,$eid,$sid,$testAdmin){
+  $version=atomic(function()use($action,$id,$eid,$sid,$testAdmin): ?int {
    query('SELECT pg_advisory_xact_lock(68170425)');
    $current=one('SELECT e.*,('.ROLE_ASSIGNABLE_EVENT.') AS assignable FROM sponsors s JOIN events e ON e.id=s.event_id
     WHERE s.id=? AND e.id=? AND NOT e.archived FOR UPDATE OF s,e',[$sid,$eid]);
@@ -214,13 +214,14 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
     $changed=query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?) ON CONFLICT DO NOTHING',[$id,$sid])->rowCount();
     if($changed)registerEventRole($current,$operator,'sponsor');
    }
-   if($changed){
-    query('UPDATE users SET version=version+1 WHERE id=?',[$id]);
-    audit($action==='remove-user'?'accesso sponsor rimosso':'accesso sponsor assegnato',$eid,$sid);
-   }
-   return $changed;
+   if(!$changed)return null;
+   $updated=one('UPDATE users SET version=version+1 WHERE id=? RETURNING version',[$id])??
+    throw new DomainException('Utente non più disponibile.');
+   audit($action==='remove-user'?'accesso sponsor rimosso':'accesso sponsor assegnato',$eid,$sid);
+   return (int)$updated['version'];
   });
-  flash($action==='remove-user'?'Associazione rimossa.':($changed?'Utente associato.':'L’utente era già associato.'));
+  if($id===(int)$_SESSION['uid']&&$version===(int)$_SESSION['version']+1)$_SESSION['version']=$version;
+  flash($action==='remove-user'?'Associazione rimossa.':($version!==null?'Utente associato.':'L’utente era già associato.'));
   amvRedirect('admin-sponsors',$params);
  }
  $assigned=rows('SELECT u.id,u.name,u.email,u.active FROM sponsor_users m JOIN users u ON u.id=m.user_id
@@ -259,8 +260,13 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
   $body.='</select></label>'.button('Associa utente').'</form></div>';
  }else $body.='<p class=muted>Nessun altro utente disponibile.</p>';
  $body.='<p class=sponsor-member-add>'.a('admin-users','Apri Utenti e ruoli').'</p>';
- if(!flag($event['sponsors_open'])||!flag($sponsor['active']))
-  $body.='<p class=muted>L’accesso richiede sia l’area sponsor dell’evento sia lo stand abilitati.</p>';
+ if(!flag($event['sponsors_open'])&&!$test)
+  $body.='<p class=muted>Lo stand non è accessibile dal menu Sponsor finché l’area operativa dell’evento è disabilitata. '.
+   'Nelle '.a('admin-event','impostazioni Sponsor dell’evento',['e'=>$eid,'scheda'=>'sponsor']).
+   ', seleziona <strong>Abilita Area Sponsor</strong> e salva.</p>';
+ if(!flag($sponsor['active']))
+  $body.='<p class=muted>Lo stand è disabilitato. Da '.a('admin-sponsor-edit','Modifica sponsor',$params).
+   ', seleziona <strong>Stand abilitato</strong> e salva.</p>';
  page('Utenti associati',$body.'</section>');
 }
 
