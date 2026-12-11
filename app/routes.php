@@ -38,7 +38,7 @@ const AMV_ROUTES = [
  'admin-reports-event-csv'=>'/amministrazione/report/evento',
  'admin-campaign-settings'=>'/amministrazione/comunicazioni/impostazioni',
  'admin-appearance'=>'/amministrazione/aspetto',
- 'admin-users'=>'/amministrazione/utenti', 'admin-user'=>'/amministrazione/utente',
+ 'admin-users'=>'/amministrazione/utenti', 'admin-users-all'=>'/amministrazione/utenti/tutti', 'admin-user'=>'/amministrazione/utente',
  'admin-event-preview'=>'/amministrazione/evento/anteprima', 'admin-ticket-resend'=>'/amministrazione/evento/reinvia-biglietto',
  'admin-reminder-test'=>'/amministrazione/evento/prova-promemoria',
  'admin-event-waitlist'=>'/amministrazione/evento/lista-attesa', 'admin-sponsor-edit'=>'/amministrazione/evento/sponsor/modifica',

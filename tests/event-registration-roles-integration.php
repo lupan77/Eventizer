@@ -28,6 +28,13 @@ if(isset($argv[1])){
   $_GET=['q'=>$argv[2]];
   if(isset($argv[3]))$_GET['partial']='1';
   management($route,false);
+ }elseif($argv[1]==='directory-all'){
+  $route='admin-users-all';
+  $_GET=['pagina'=>$argv[2]];
+  if(isset($argv[3]))$_GET['elimina']=$argv[3];
+  if(isset($argv[4]))$_POST=['action'=>'delete-user','confirm_email'=>$argv[4]];
+  try{management($route,isset($argv[4]));}
+  catch(DomainException $ex){error(400,$ex->getMessage());}
  }elseif($argv[1]==='manage'){
   $_GET=['i'=>$argv[2]];
   management($route,false);
@@ -94,6 +101,8 @@ $identity=one('SELECT id FROM portal_identities WHERE email=?',[$profile['email'
 $directory=rolesRequest('directory','');
 checkRoles(str_contains($directory,'Cerca per nome, cognome o email')&&!str_contains($directory,'staff@example.test'),
  'The user directory must show the search field and no accounts until the user types.');
+checkRoles((bool)preg_match('/>Aggiungi utente<\/a><a[^>]*>Tutti gli utenti<\/a><a[^>]*>Torna agli eventi<\/a>/',$directory),
+ 'The complete directory link must sit between Add user and Back to events.');
 $result=rolesRequest('directory','MEMBER NEW','partial');
 checkRoles(str_starts_with($result,'<div id=admin-user-results>')&&str_contains($result,'staff@example.test')&&
  !str_contains($result,'admin@example.test')&&!str_contains($result,'Iscrizioni e presenze per evento'),
@@ -193,5 +202,31 @@ atomic(function()use($promoted,$profile){
 });
 checkRoles(one('SELECT badge_kind FROM people WHERE id=? AND registered AND eligible',[$sponsorPerson])['badge_kind']==='sponsor',
  'Removing admin status must restore the original badge for an independent registration.');
+
+$existingUsers=(int)one('SELECT count(*) AS total FROM portal_identities')['total'];
+query("INSERT INTO portal_accounts(email,first_name,last_name)
+ SELECT 'zz'||lpad(n::text,2,'0')||'@example.test','Elena','Rossi' FROM generate_series(1,CAST(? AS integer)) n",[50-$existingUsers]);
+$lastEmail='zzz@example.test';
+query("INSERT INTO users(name,email) VALUES('Ada De Luca',?)",[$lastEmail]);
+$lastId=(string)one('SELECT id FROM portal_identities WHERE email=?',[$lastEmail])['id'];
+$firstPage=rolesRequest('directory-all','1');
+$lastPage=rolesRequest('directory-all','2');
+checkRoles(substr_count($firstPage,'<tr>')===51&&substr_count($lastPage,'<tr>')===2&&
+ str_contains($firstPage,'Pagina 1 di 2')&&str_contains($lastPage,'Pagina 2 di 2')&&!str_contains($firstPage,$lastEmail),
+ 'The complete directory must paginate 51 identities into 50 rows and one row, without duplicates.');
+checkRoles(str_contains($firstPage,'<td>Elena</td><td>Rossi</td>')&&
+ str_contains($lastPage,'<td>Ada</td><td>De Luca</td><td>'.$lastEmail.'</td>')&&
+ str_contains($lastPage,'aria-label="Modifica '.$lastEmail.'"')&&str_contains($lastPage,'aria-label="Elimina '.$lastEmail.'"')&&
+ !str_contains($firstPage,'aria-label="Elimina admin@example.test"'),
+ 'Each row must show both names and email with labeled actions, but the current admin cannot delete themselves.');
+$confirm=rolesRequest('directory-all','2',$lastId);
+checkRoles(str_contains($confirm,'Per confermare digita '.$lastEmail)&&str_contains($confirm,'name=csrf')&&
+ str_contains(rolesRequest('directory-all','2',$lastId,'wrong@example.test'),'Digita l’indirizzo esatto')&&
+ one('SELECT 1 FROM users WHERE identity_email=?',[$lastEmail])!==null,
+ 'Opening the confirmation or submitting the wrong address must not delete the user.');
+rolesRequest('directory-all','2',$lastId,$lastEmail);
+checkRoles(!one('SELECT 1 FROM portal_identities WHERE id=?',[$lastId])&&
+ substr_count(rolesRequest('directory-all','2'),'<tr>')===51,
+ 'Confirming with the exact email must remove the user and make the last available page accessible.');
 
 echo "Event registration role integration checks passed.\n";
