@@ -114,7 +114,7 @@ function sponsor(int $id): array {
  return $stand;
 }
 function sponsorAssignment(int $uid,int $id): ?array {
- return one('SELECT s.id,s.event_id,s.name,s.full_export,s.registrants_export,s.export_until,s.logo IS NOT NULL AS has_logo,
+ return one('SELECT s.id,s.event_id,s.name,s.website,s.full_export,s.registrants_export,s.export_until,s.logo IS NOT NULL AS has_logo,
   e.title,e.end_at,e.manually_completed,e.archived FROM sponsors s JOIN events e ON e.id=s.event_id
   JOIN sponsor_users m ON m.sponsor_id=s.id AND m.user_id=?
   WHERE s.id=? AND s.active AND (e.sponsors_open OR e.archived) AND NOT e.test_only',[$uid,$id]);

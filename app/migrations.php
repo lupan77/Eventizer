@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=9;
+const PORTAL_SCHEMA_VERSION=10;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -74,6 +74,12 @@ function migratePortalSchema(): bool {
      (area='desk' AND pin_epoch IS NOT NULL AND pin_version IS NOT NULL))
    )");
    query('CREATE INDEX IF NOT EXISTS operator_tokens_expiry ON operator_tokens(expires_at)');
+   query("ALTER TABLE sponsors ADD COLUMN IF NOT EXISTS website varchar(2048) NOT NULL DEFAULT ''");
+   query("ALTER TABLE contacts ADD COLUMN IF NOT EXISTS appointment_at timestamptz,
+    ADD COLUMN IF NOT EXISTS appointment_mode text CHECK(appointment_mode IN ('in_person','online'))");
+   if(!one("SELECT 1 FROM pg_constraint WHERE conrelid='contacts'::regclass AND conname='contacts_appointment_complete'"))
+    query('ALTER TABLE contacts ADD CONSTRAINT contacts_appointment_complete
+     CHECK ((appointment_at IS NULL)=(appointment_mode IS NULL))');
    query('INSERT INTO portal_schema_version(singleton,version) VALUES(true,?)
     ON CONFLICT(singleton) DO UPDATE SET version=excluded.version',[PORTAL_SCHEMA_VERSION]);
   });

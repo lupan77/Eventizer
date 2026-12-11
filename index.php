@@ -81,7 +81,8 @@ try{
  bindRoute($routeParams);
  if(str_starts_with($route,'stand')&&!id('e')&&id('s'))
   $_GET['e']=(string)(one('SELECT event_id FROM sponsors WHERE id=?',[id('s')])['event_id']??0);
- validateOperatorSession($area,id('e'),$isPost);
+ $operatorEvent=$route==='sponsor-index'?(int)($_SESSION['operator_scope'][1]??0):id('e');
+ validateOperatorSession($area,$operatorEvent,$isPost);
  if(!isPublicProduction()||!in_array($route,['home','catalog','event','cover','social-image','home-social-image','site-logo','robots','sitemap'],true))
   header('X-Robots-Tag: noindex, nofollow');
  if($route==='logout' && $isPost){

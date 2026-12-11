@@ -42,17 +42,23 @@ function catalog(string $r): void {
  error(404,'Pagina non trovata.');
 }
 
+function calendarText(string $value): string {
+ return str_replace(["\\","\r\n","\r","\n",';',','],["\\\\","\\n","\\n","\\n","\\;","\\,"],$value);
+}
+function calendarUtc(string $instant): string {return gmdate('Ymd\THis\Z',strtotime($instant));}
+
 function sendCalendar(array $event): never {
- $escape=static fn(string $value)=>str_replace(["\\","\r\n","\r","\n",';',','],["\\\\","\\n","\\n","\\n","\\;","\\,"],$value);
- $utc=static fn(string $instant)=>gmdate('Ymd\THis\Z',strtotime($instant));
  $lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Eventizer//Portale Eventi//IT','BEGIN:VEVENT',
   'UID:'.hash('sha256',$event['id'].'|'.$event['slug'].'|'.($_SERVER['SERVER_NAME']??'amv')).'@amv',
-  'DTSTAMP:'.gmdate('Ymd\THis\Z'),'DTSTART:'.$utc($event['start_at']),'DTEND:'.$utc($event['end_at']),
-  'SUMMARY:'.$escape($event['title']),'LOCATION:'.$escape(eventAddress($event)),
-  'DESCRIPTION:'.$escape($event['description']),
+  'DTSTAMP:'.gmdate('Ymd\THis\Z'),'DTSTART:'.calendarUtc($event['start_at']),'DTEND:'.calendarUtc($event['end_at']),
+  'SUMMARY:'.calendarText($event['title']),'LOCATION:'.calendarText(eventAddress($event)),
+  'DESCRIPTION:'.calendarText($event['description']),
   'END:VEVENT','END:VCALENDAR'];
+ outputCalendar($lines,'evento-eventizer.ics');
+}
+function outputCalendar(array $lines,string $filename): never {
  header('Content-Type: text/calendar; charset=UTF-8');
- header('Content-Disposition: attachment; filename="evento-eventizer.ics"');
+ header('Content-Disposition: attachment; filename="'.$filename.'"');
  foreach($lines as $line){
   if(preg_match_all('/./us',$line,$matches)){
    $part='';
