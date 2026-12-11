@@ -185,13 +185,44 @@ function participantSponsorPreference(array $event,array $account,bool $isPost):
  page('Dati per gli sponsor',$body.'</section>',['noindex'=>true]);
 }
 
+function participantEventHeader(array $event,string $active): string {
+ routeEvent($event);
+ $params=['e'=>$event['id']];
+ $tabs=['participant-event'=>['Dettagli',$params]];
+ if(participantAgendaAvailable($event))$tabs['participant-agenda']=['Agenda',$params+['vista'=>'programma']];
+ $tabs['participant-address-book']=['Rubrica',$params];
+ $html=heading($event['title'],'La mia iscrizione').'<nav class=section-tabs aria-label="Sezioni dell’iscrizione">';
+ foreach($tabs as $route=>[$label,$link])
+  $html.='<a href="'.h(url($route,$link)).'"'.($route===$active?' aria-current=page':'').'>'.h($label).'</a>';
+ return $html.'</nav>';
+}
+
+function participantContactSponsors(int $eventId,string $identity,int $sponsorId=0): array {
+ [$owner,$args]=participantBookingOwner($identity);
+ return rows('SELECT s.id,s.name,s.website,s.logo IS NOT NULL AS has_logo FROM sponsors s WHERE s.event_id=? AND EXISTS(
+  SELECT 1 FROM contacts c JOIN people p ON p.event_id=c.event_id AND p.id=c.person_id
+  WHERE c.event_id=s.event_id AND c.sponsor_id=s.id AND p.registered AND p.eligible AND '.$owner.')'.
+  ($sponsorId?' AND s.id=?':'').' ORDER BY lower(s.name),s.id',
+  $sponsorId?[$eventId,...$args,$sponsorId]:[$eventId,...$args]);
+}
+
+function participantAddressBook(array $event,string $identity): void {
+ $eventId=(int)$event['id'];
+ $sponsors=participantContactSponsors($eventId,$identity);
+ $GLOBALS['event_assets']=true;
+ $body='<article class="participant-area booking-detail">'.participantEventHeader($event,'participant-address-book').
+  '<section class="surface event-sponsors" aria-labelledby=participant-address-book-title><h2 id=participant-address-book-title>Rubrica</h2>'.
+  ($sponsors?renderSponsorGrid($sponsors,$eventId,'participant-address-book-logo'):
+   '<p>Nessuno sponsor ti ha ancora aggiunto alla propria rubrica per questo evento.</p>').'</section></article>';
+ page('Rubrica',$body,['noindex'=>true]);
+}
+
 function participantBookingPage(array $event,string $identity,bool $test): void {
  $eventId=(int)$event['id'];
- routeEvent($event);
  $GLOBALS['event_assets']=true;
  $where=eventAddress($event);
  $description=eventDescription($event);
- $body='<article class="participant-area booking-detail">'.heading($event['title'],'La mia iscrizione').
+ $body='<article class="participant-area booking-detail">'.participantEventHeader($event,'participant-event').
   '<section class="surface booking-summary" aria-labelledby=booking-summary-title>'.
   '<div class=booking-title><h2 id=booking-summary-title>Riepilogo iscrizione</h2>'.
   '<div class=booking-status><span class=pill>Iscrizione confermata</span>'.
@@ -205,7 +236,6 @@ function participantBookingPage(array $event,string $identity,bool $test): void 
   a('participant-ticket-view','Mostra biglietto',['e'=>$eventId],'button').
   (flag($event['staff_questions_pending'])&&!eventCompleted($event)&&visibleRegistrationFields($event,'staff')?
    a('participant-staff-questions','Domande di iscrizione',['e'=>$eventId],'button secondary'):'').
-  ($event['agenda']?a('participant-agenda','La mia agenda',['e'=>$eventId],'button secondary'):'').
   (feedbackOpen($event)?a('participant-feedback','Lascia un feedback',['e'=>$eventId],'button secondary'):'').
   (flag($event['admin_staff'])?'':a('participant-cancel','Annulla iscrizione',['e'=>$eventId],'button secondary booking-cancel')).
   '</div></section>'.
@@ -213,7 +243,6 @@ function participantBookingPage(array $event,string $identity,bool $test): void 
   '<img class=ticket-qr src="'.h(url('participant-ticket',['e'=>$eventId])).'" width=264 height=264 alt="QR personale per il check-in">'.
   walletButtons($event).
   post('participant-ticket-resend',['e'=>$eventId]).button('Reinvia biglietto via email','secondary').'</form></section>'.
-  ($description===''?'':'<section class=surface><h2>Informazioni sull’evento</h2><div class=event-prose>'.$description.'</div></section>').
-  renderAgenda($event,false).'</article>';
+  ($description===''?'':'<section class=surface><h2>Informazioni sull’evento</h2><div class=event-prose>'.$description.'</div></section>').'</article>';
  page($event['title'],$body,['noindex'=>true]);
 }

@@ -24,6 +24,8 @@ const AMV_ROUTES = [
  'participant-ticket-resend'=>'/i-miei-eventi/{event}/reinvia-biglietto', 'participant-ticket'=>'/i-miei-eventi/{event}/qr', 'participant-ticket-view'=>'/i-miei-eventi/{event}/biglietto',
  'participant-wallet'=>'/i-miei-eventi/{event}/biglietto/wallet',
  'participant-agenda'=>'/i-miei-eventi/{event}/agenda', 'participant-feedback'=>'/i-miei-eventi/{event}/feedback',
+ 'participant-address-book'=>'/i-miei-eventi/{event}/rubrica',
+ 'participant-address-book-logo'=>'/i-miei-eventi/{event}/rubrica/{s}/logo',
  'setup'=>'/installazione',
  'admin'=>'/amministrazione', 'admin-login'=>'/amministrazione/accedi', 'admin-mail'=>'/amministrazione/email-iscritti',
  'admin-assigned-events'=>'/area-operativa/eventi',
