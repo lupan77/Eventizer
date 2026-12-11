@@ -72,6 +72,10 @@ function me(): ?array {
  $resolved=true;
  if(!isset($_SESSION['uid'])||(isset($_SESSION['operator_scope'])&&empty($GLOBALS['operatorScopeValid'])))return null;
  $user=activeStaff((int)$_SESSION['uid'],(int)$_SESSION['version']);
+ if($user&&flag($user['admin'])){
+  if(isset($_SESSION['pin_event']))$user['admin']=false;
+  elseif(($_SESSION['admin_mfa_verified']??false)!==true)$user=null;
+ }
  return $user;
 }
 function activeStaff(int $uid,int $version): ?array {
@@ -125,9 +129,12 @@ function audit(string $action,?int $e=null,?int $s=null): void {
 }
 function clearStaffSession(): void {
  unset($_SESSION['uid'],$_SESSION['version'],$_SESSION['staff_test'],$_SESSION['staff_test_revision'],
-  $_SESSION['pin_event'],$_SESSION['pin_epoch'],$_SESSION['pin_version'],$_SESSION['csrf'],$_SESSION['operator_scope']);
+  $_SESSION['pin_event'],$_SESSION['pin_epoch'],$_SESSION['pin_version'],$_SESSION['csrf'],$_SESSION['operator_scope'],
+  $_SESSION['admin_mfa_pending'],$_SESSION['admin_mfa_verified']);
 }
 function signIn(array $u,array $extra=[]): void {
+ if(flag($u['admin']??false)&&!isset($extra['pin_event'])&&($extra['admin_mfa_verified']??false)!==true)
+  throw new LogicException('Admin session requires a verified second factor.');
  clearStaffSession();
  if(!session_regenerate_id(true))throw new RuntimeException('Cannot regenerate session ID.');
  $_SESSION=['uid'=>(int)$u['id'],'version'=>(int)$u['version']]+$extra+$_SESSION;

@@ -18,7 +18,7 @@ if(isset($argv[1])){
  $db->exec('SET search_path TO amv_web, pg_catalog');
  $portalSchemaReady=true;
  $staff=one('SELECT id,version FROM users WHERE email=?',[$argv[3]??'admin@example.test']);
- $_SESSION=['uid'=>$staff['id'],'version'=>$staff['version']];
+ $_SESSION=['uid'=>$staff['id'],'version'=>$staff['version'],'admin_mfa_verified'=>true];
  parse_str((string)parse_url($argv[1],PHP_URL_QUERY),$_GET);
  $_GET['e']=$argv[2]??'';
  $_SERVER['REQUEST_URI']=$argv[1];
@@ -31,7 +31,7 @@ atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
 $db->exec('SET search_path TO amv_web, pg_catalog');
 migratePortalSchema();
 $staff=one("INSERT INTO users(name,email,admin) VALUES('Admin','admin@example.test',true) RETURNING id,version");
-$_SESSION=['uid'=>$staff['id'],'version'=>$staff['version']];
+$_SESSION=['uid'=>$staff['id'],'version'=>$staff['version'],'admin_mfa_verified'=>true];
 $route='admin-cancelled';
 $events=rows("INSERT INTO events(title,slug,venue,description,start_at,end_at)
  VALUES('Conference','conference','Venue','Description',now(),now()+interval '1 day'),

@@ -6,6 +6,7 @@ require __DIR__.'/../app/base.php';
 require __DIR__.'/../app/migrations.php';
 require __DIR__.'/../app/mail-transport.php';
 require __DIR__.'/../app/email-codes.php';
+require __DIR__.'/../app/admin-mfa.php';
 
 function expectOperator(bool $condition,string $message): void {
  if(!$condition)throw new RuntimeException($message);
@@ -24,20 +25,23 @@ migratePortalSchema();
 $password='TestPassword1!';
 $hash=password_hash($password,PASSWORD_DEFAULT);
 query("INSERT INTO users(name,email,password_hash,admin) VALUES
- ('Admin Desk','desk@example.test',?,true),('Other Desk','other@example.test',?,false),('Sponsor','sponsor@example.test',?,false)",[$hash,$hash,$hash]);
+ ('Desk','desk@example.test',?,false),('Other Desk','other@example.test',?,false),
+ ('Sponsor','sponsor@example.test',?,false),('Admin','admin@example.test',?,true)",[$hash,$hash,$hash,$hash]);
+$versionBeforeMfa=(int)one('SELECT version FROM users WHERE id=4')['version'];
 query("INSERT INTO events(title,slug,venue,description,start_at,end_at,desk_open,sponsors_open,published) VALUES
  ('Event','event','Venue','',now(),now()+interval '1 day',true,true,true),
  ('Other','other-event','Venue','',now(),now()+interval '1 day',true,true,true)");
-query('INSERT INTO desks(user_id,event_id,pin_hash) VALUES(1,1,?),(2,1,NULL),(1,2,NULL)',
+query('INSERT INTO desks(user_id,event_id,pin_hash) VALUES(1,1,NULL),(2,1,NULL),(1,2,NULL),(4,1,?)',
  [hash_hmac('sha256','1:1234',$cfg['secret'])]);
 query("INSERT INTO sponsors(event_id,name) VALUES(1,'Stand one'),(1,'Stand two'),(2,'Other stand')");
 query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(3,1),(3,2),(3,3)');
 $badge=str_repeat('a',32);
 query("INSERT INTO people(event_id,first_name,last_name,email,badge,registered) VALUES(1,'Test','Participant','person@example.test',?,true)",[$badge]);
-query('DROP TABLE operator_tokens');
+query('DROP TABLE operator_tokens,admin_mfa');
 query('UPDATE portal_schema_version SET version=8');
 expectOperator(migratePortalSchema()&&!migratePortalSchema(),'The migration from v8 must be repeatable.');
-expectOperator((int)one('SELECT count(*) AS n FROM users')['n']===3&&
+expectOperator((int)one('SELECT count(*) AS n FROM users')['n']===4&&
+ (int)one('SELECT version FROM users WHERE id=4')['version']===$versionBeforeMfa+1&&
  flag(one('SELECT registered FROM people WHERE badge=?',[$badge])['registered']),'Migration must preserve accounts and registrations.');
 
 $sessionDir=sys_get_temp_dir().'/eventizer-operator-'.bin2hex(random_bytes(8));
@@ -122,7 +126,7 @@ try{
   one('SELECT expires_at FROM operator_tokens WHERE token_hash=?',[$token])['expires_at']===$expiry,
   'After twelve hours, restore with a new session ID and CSRF without renewing expiry.');
  expectOperator($request('/amministrazione')[0]===303&&$request('/desk/other-event/sessione')[0]===401&&
-  $request('/sponsor/event/sessione')[0]===401,'A restored administrative account must remain scoped to its operational event and area.');
+  $request('/sponsor/event/sessione')[0]===401,'A restored operator must remain scoped to its operational event and area.');
  $sync['csrf']=$restored['csrf'];
  foreach([1,2] as $attempt){
   [$status,$body]=$request('/desk/event/sincronizza',$sync);
@@ -161,7 +165,7 @@ try{
  expectOperator($pinLogin()[0]===303,'PIN login must issue the persistent access.');
  $removeSession();
  expectOperator($deskStatus()[0]===200,'A valid PIN scope must restore.');
- query('UPDATE desks SET version=version+1,pin_hash=? WHERE event_id=1 AND user_id=1',
+ query('UPDATE desks SET version=version+1,pin_hash=? WHERE event_id=1 AND user_id=4',
   [hash_hmac('sha256','1:5678',$cfg['secret'])]);
  $removeSession();
  expectOperator($deskStatus()[0]===401,'Replacing the PIN must invalidate its token, even for an administrator.');
@@ -214,8 +218,81 @@ try{
   $request('/sponsor/event/stand/1/contatto',['csrf'=>$statusToken($request('/sponsor/event/sessione?s=1'))['csrf']])[0]===409,
   'An archived stand must remain readable but reject writes.');
  $adminPath='/amministrazione/accedi';
- expectOperator($request($adminPath,['csrf'=>$csrf($request($adminPath)),'email'=>'desk@example.test','password'=>$password])[0]===303&&
-  $request('/amministrazione')[0]===200&&!isset($cookies['amv_operatore']),'Ordinary admin login must still work without an operator cookie.');
+ $mfaPath='/amministrazione/verifica';
+ $adminLogin=static function(string $path)use($request,$csrf,$password): array {
+  return $request($path,['csrf'=>$csrf($request($path)),'email'=>'admin@example.test','password'=>$password]);
+ };
+ $submitMfa=static function(array $fields)use($request,$csrf,$mfaPath): array {
+  return $request($mfaPath,['csrf'=>$csrf($request($mfaPath))]+$fields);
+ };
+ $provisionedCode=static function()use($request,$mfaPath): string {
+  $form=$request($mfaPath);
+  expectOperator($form[0]===200&&str_contains($form[1],'data:image/png;base64,')&&
+   preg_match('/<code>([A-Z2-7]{32})<\/code>/',$form[1],$match)===1,'The setup form must provide a local QR and a manual key.');
+  $alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  $binary='';
+  foreach(str_split($match[1]) as $char)$binary.=str_pad(decbin(strpos($alphabet,$char)),5,'0',STR_PAD_LEFT);
+  $secret=implode('',array_map(static fn(string $byte)=>chr(bindec($byte)),str_split($binary,8)));
+  return adminMfaTotp($secret,intdiv(time(),30));
+ };
+ expectOperator(in_array('Location: '.$mfaPath,$adminLogin('/area-operativa/accedi')[2],true)&&
+  $request('/amministrazione')[0]===303&&!isset($cookies['amv_operatore']),
+  'An unenrolled admin using the general staff login must not obtain privileged access.');
+ $firstCode=$provisionedCode();
+ $setup=$submitMfa(['code'=>$firstCode]);
+ expectOperator($setup[0]===200&&preg_match_all('/<code>([A-F0-9-]{29})<\/code>/',$setup[1],$match)===8&&
+  $request('/amministrazione')[0]===303,'Enrollment must display eight recovery codes before completing sign-in.');
+ $recoveryCodes=$match[1];
+ expectOperator(!str_contains($request($mfaPath)[1],$recoveryCodes[0])&&$submitMfa([])[0]===303&&
+  $request('/amministrazione')[0]===200,'The recovery codes must be shown once and the verified admin can continue.');
+ expectOperator(in_array('Location: '.$mfaPath,$adminLogin($adminPath)[2],true)&&
+  $submitMfa(['code'=>$firstCode])[0]===403&&$submitMfa(['code'=>$recoveryCodes[0]])[0]===303&&
+  $request('/amministrazione')[0]===200,'A used TOTP must fail; a recovery code must complete login.');
+ expectOperator(in_array('Location: '.$mfaPath,$adminLogin($adminPath)[2],true)&&
+  $submitMfa(['code'=>$recoveryCodes[0]])[0]===403&&$submitMfa(['code'=>$recoveryCodes[1]])[0]===303,
+  'Recovery codes must be single-use.');
+ $args=[PHP_BINARY];
+ if($ini=php_ini_loaded_file())$args=[...$args,'-c',$ini];
+ $reset=proc_open([...$args,dirname(__DIR__).'/app/reset-admin-mfa.php','admin@example.test'],
+  [1=>['pipe','w'],2=>['pipe','w']],$resetPipes);
+ expectOperator(is_resource($reset),'Cannot start the CLI reset.');
+ $output=stream_get_contents($resetPipes[1]);fclose($resetPipes[1]);
+ $errors=stream_get_contents($resetPipes[2]);fclose($resetPipes[2]);
+ expectOperator(proc_close($reset)===0&&preg_match('/^([A-F0-9-]{39})$/m',$output,$match)===1,
+  'The CLI must issue a reactivation code: '.$errors);
+ $reactivation=$match[1];
+ expectOperator($request('/amministrazione')[0]===303&&in_array('Location: '.$mfaPath,$adminLogin($adminPath)[2],true),
+  'A CLI reset must revoke the admin session, not grant a bypass.');
+ $newCode=$provisionedCode();
+ expectOperator($submitMfa(['code'=>$newCode,'reset_code'=>$recoveryCodes[2]])[0]===403,
+  'A previous recovery code cannot authorize reactivation.');
+ $setup=$submitMfa(['code'=>$newCode,'reset_code'=>$reactivation]);
+ expectOperator($setup[0]===200&&preg_match_all('/<code>([A-F0-9-]{29})<\/code>/',$setup[1],$match)===8&&
+  $submitMfa([])[0]===303&&
+  $request('/amministrazione')[0]===200&&adminMfaState(4)['reset_hash']===null,
+  'Reset must require the reactivation code and a new TOTP, then consume the reactivation code.');
+ $recoveryCodes=$match[1];
+ $cookies=[];
+ query('UPDATE events SET archived=false,desk_open=true WHERE id=1');
+ expectOperator(in_array('Location: '.$mfaPath,$adminLogin('/desk/event/accedi')[2],true)&&
+  $deskStatus()[0]===401,'The admin Desk password flow must also require MFA.');
+ $secret=openAdminMfaSecret(4,adminMfaState(4)['secret']);
+ $freshCode=adminMfaTotp($secret,intdiv(time(),30)+1);
+ expectOperator($submitMfa(['code'=>$freshCode])[0]===303&&$deskStatus()[0]===200,
+  'A fresh TOTP must sign the admin in to the intended Desk.');
+ $removeSession();
+ expectOperator($deskStatus()[0]===401&&$request('/amministrazione')[0]===303,
+  'A Desk cookie alone must not restore an admin login.');
+ $cookies=[];
+ $entry='/accedi';$passwordStep='/accedi/password';
+ expectOperator(in_array('Location: '.$passwordStep,$request($entry,[
+   'csrf'=>$csrf($request($entry)),'email'=>'admin@example.test'])[2],true)&&
+  in_array('Location: '.$mfaPath,$request($passwordStep,[
+   'csrf'=>$csrf($request($passwordStep)),'password'=>$password])[2],true)&&
+  $request('/amministrazione')[0]===303,
+  'The public portal password form must not create a privileged admin session without MFA.');
+ expectOperator($submitMfa(['code'=>$recoveryCodes[0]])[0]===303&&$request('/amministrazione')[0]===200,
+  'Completing MFA from the public portal must restore the authorized admin session.');
  $mailPath='/amministrazione/email-iscritti';
  $mailForm=$request($mailPath);
  $settingsPost=['csrf'=>$csrf($mailForm),'action'=>'save-code-duration'];

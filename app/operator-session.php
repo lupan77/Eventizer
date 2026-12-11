@@ -26,7 +26,7 @@ function revokeOperatorToken(): void {
  }
 }
 
-function startOperatorSession(array $user,string $area,int $eventId,array $pin=[]): void {
+function startOperatorSession(array $user,string $area,int $eventId,array $pin=[],bool $adminMfaVerified=false): void {
  $token=bin2hex(random_bytes(32));
  $hash=hash('sha256',$token);
  $previous=operatorCookieHash();
@@ -38,7 +38,7 @@ function startOperatorSession(array $user,string $area,int $eventId,array $pin=[
    [$hash,$user['id'],$user['version'],$eventId,$area,$pin['pin_epoch']??null,$pin['pin_version']??null])['expiry'];
  });
  clearParticipantSession();
- signIn($user,['operator_scope'=>[$area,$eventId,$hash]]+$pin);
+ signIn($user,['operator_scope'=>[$area,$eventId,$hash],'admin_mfa_verified'=>$adminMfaVerified]+$pin);
  setOperatorCookie($token,(int)$expiry);
 }
 
@@ -56,6 +56,7 @@ function validateOperatorSession(string $area,int $eventId,bool $isPost): void {
  if(!$user)return;
  $pin=$token['pin_epoch']===null?[]:['pin_event'=>$eventId,'pin_epoch'=>(int)$token['pin_epoch'],
   'pin_version'=>(int)$token['pin_version']];
+ if(!$pin&&flag($user['admin'])&&($scope===null||($_SESSION['admin_mfa_verified']??false)!==true))return;
  if($area==='desk'){
   if(!deskOperatorAllowed($user,$eventId,$pin))return;
  }elseif(!assignedStands($uid,$eventId))return;

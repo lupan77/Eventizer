@@ -4,6 +4,7 @@ if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 require __DIR__.'/../app/base.php';
 require __DIR__.'/../app/email-codes.php';
+require __DIR__.'/../app/admin-mfa.php';
 
 function checkAuth(bool $condition,string $message): void {
  if(!$condition)throw new RuntimeException($message);
@@ -40,4 +41,17 @@ checkAuth(!emailCodeAvailable(['attempts'=>5]+$reset),'A code must stop working 
 checkAuth($reset['hash']===emailCodeHash($reset,$reset['code']),'The issued code does not match its hash.');
 checkAuth($reset['hash']!==emailCodeHash(['purpose'=>'access']+$reset,$reset['code']),'A reset code must be bound to its purpose.');
 
-echo "Password policy and email code checks passed.\n";
+$secret='12345678901234567890'; // RFC 6238 SHA-1 test key.
+checkAuth(adminMfaBase32($secret)==='GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ','Provisioning must encode the exact secret.');
+checkAuth(adminMfaTotp($secret,1)==='287082'&&adminMfaTotp($secret,intdiv(1111111109,30))==='081804',
+ 'TOTP must match the six-digit suffix of the RFC 6238 vectors, including leading zeroes.');
+checkAuth(adminMfaCounter($secret,'287082',89)===1&&adminMfaCounter($secret,'287082',90)===null&&
+ adminMfaCounter($secret,'287082',59,1)===null,'TOTP must only allow adjacent steps and reject replay.');
+$encrypted=sealAdminMfaSecret(1,$secret);
+checkAuth(openAdminMfaSecret(1,$encrypted)===$secret,'The encrypted secret must round-trip.');
+try{
+ openAdminMfaSecret(2,$encrypted);
+ throw new LogicException('A different account opened the secret.');
+}catch(RuntimeException){}
+
+echo "Password policy, email codes and TOTP checks passed.\n";

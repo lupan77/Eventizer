@@ -27,7 +27,7 @@ if(isset($argv[1])){
  $area=routeArea($route);
  if($area==='admin'){
   $actor=one('SELECT id,version FROM users WHERE email=?',[$argv[2]?:'admin@example.test']);
-  $_SESSION=['uid'=>$actor['id'],'version'=>$actor['version']];
+  $_SESSION=['uid'=>$actor['id'],'version'=>$actor['version'],'admin_mfa_verified'=>true];
  }elseif(!empty($argv[2])){
   setParticipantSession(one('SELECT * FROM portal_accounts WHERE identity_email=?',[$argv[2]]));
  }

@@ -3,7 +3,7 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 foreach(['base','routes','navigation','seo','appearance','pwa','public','install','migrations','backup',
- 'backup-restore','admin-backup','access','manage','participants'] as $file)
+ 'backup-restore','admin-backup','admin-mfa','access','manage','participants'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
 function checkBackup(bool $condition,string $message): void {
@@ -17,7 +17,7 @@ $area='admin';
 if(isset($argv[1])){
  $portalSchemaReady=true;
  $staff=one('SELECT id,version FROM users WHERE email=?',[$argv[2]]);
- $_SESSION=['uid'=>$staff['id'],'version'=>$staff['version']];
+ $_SESSION=['uid'=>$staff['id'],'version'=>$staff['version'],'admin_mfa_verified'=>true];
  if($argv[2]==='pin@example.test')$_SESSION['pin_event']=1;
  $_SERVER['REQUEST_METHOD']=($argv[4]??'')==='post'?'POST':'GET';
  $_SERVER['REQUEST_URI']=$argv[1];
@@ -69,9 +69,12 @@ query("INSERT INTO event_organizers(event_id,user_id) SELECT 1,id FROM users WHE
 query("INSERT INTO desks(event_id,user_id) SELECT 1,id FROM users WHERE email='desk@example.test'");
 query("INSERT INTO sponsors(event_id,name) VALUES (1,'Sponsor')");
 query("INSERT INTO sponsor_users(sponsor_id,user_id) SELECT 1,id FROM users WHERE email='sponsor@example.test'");
-$_SESSION=['uid'=>$admin['id'],'version'=>$admin['version']];
+$_SESSION=['uid'=>$admin['id'],'version'=>$admin['version'],'admin_mfa_verified'=>true];
 $cfg['secret']=str_repeat('a',64);
 $cfg['complete']=true;
+$adminSecret=random_bytes(20);
+checkBackup(count(verifyAdminMfa((int)$admin['id'],(int)$admin['version'],
+ adminMfaTotp($adminSecret,intdiv(time(),30)),$adminSecret,'')??[])===8,'Cannot enroll the backup administrator.');
 $logo=STORAGE.'/site-logo.image';
 $banner=STORAGE.'/home-banner-1.image';
 $compact=$banner.'.compact';
@@ -212,6 +215,9 @@ try{
  restoreFullBackup(backupArchivePath($id),$restoreCfg);
  $restored=require STATE;
  $restoredMail=require $mail;
+ $state=adminMfaState((int)$admin['id']);
+ checkBackup($state&&openAdminMfaSecret((int)$admin['id'],$state['secret'])===$adminSecret,
+  'Restore must preserve the encrypted authenticator secret.');
  checkBackup($restored['complete']&&$restored['name']===$restoreCfg['name']&&$restored['site']==='Restored fixture'&&
   $restored['secret']===$cfg['secret']&&file_get_contents($logo)==='fixture image'&&
   file_get_contents($compact)==='compact banner'&&!is_file(RESTORE_INTENT),

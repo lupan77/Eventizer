@@ -19,7 +19,7 @@ $area='admin';$route='admin-user';
 if(isset($argv[1])){
  $db->exec('SET search_path TO amv_web, pg_catalog');
  $actor=one('SELECT id,version FROM users WHERE email=?',[$argv[1]==='category'?'operator@example.test':'admin@example.test']);
- $_SESSION=['uid'=>$actor['id'],'version'=>$actor['version']];
+ $_SESSION=['uid'=>$actor['id'],'version'=>$actor['version'],'admin_mfa_verified'=>true];
  if($argv[1]==='category'){
   $_POST=['registration_kind'=>'speaker'];
   updateEventPersonCategory((int)$argv[2],(int)$argv[3]);
