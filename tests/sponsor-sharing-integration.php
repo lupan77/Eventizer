@@ -151,6 +151,13 @@ checkSponsorSharing(str_contains($partial,'name="company"')&&!str_contains($part
  'Only the remaining empty profile field must be offered to the next stand.');
 
 query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?)',[$operator,$firstStand['s']]);
+$standPage=runSponsorRequest('stand',$firstStand['s'],0);
+checkSponsorSharing(str_contains($standPage,'<h1>First stand</h1>')&&!str_contains($standPage,'stand-logo-card'),
+ 'A stand without a logo must retain its visible name without an empty logo card.');
+query("UPDATE sponsors SET logo=decode('PHN2Zy8+','base64') WHERE id=?",[$firstStand['s']]);
+$standPage=runSponsorRequest('stand',$firstStand['s'],0);
+checkSponsorSharing((bool)preg_match('/<h1[^>]*stand-logo-card[^>]*><img[^>]*alt="First stand"><\/h1>.*<h2 id=stand-scan-title>Scansiona badge/s',$standPage),
+ 'The logo card must keep the stand name accessible as the heading and show above the scanner.');
 $ics=runSponsorRequest('stand-appointment',$firstStand['s'],$person);
 checkSponsorSharing(str_contains($ics,"DTSTART:20270714T123000Z\r\n")&&str_contains($ics,"LOCATION:Online\r\n")&&
  !str_contains($ics,'blocked@example.test'),'The appointment download must use UTC, include its mode and omit email.');
