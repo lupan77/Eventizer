@@ -96,7 +96,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   if(!$target||$testAdmin)error(403,'Eliminazione non disponibile.');
   deleteGlobalUser((int)$target['id'],(int)me()['id']);
  }
- $events=$test?[]:rows('SELECT e.id,e.title FROM events e WHERE '.ROLE_ASSIGNABLE_EVENT.' ORDER BY e.start_at,e.id');
+ $events=$test?[]:rows('SELECT e.id,e.title,e.start_at FROM events e WHERE '.ROLE_ASSIGNABLE_EVENT.' ORDER BY e.start_at,e.id');
  $stands=$test?[]:rows('SELECT s.id,s.name,e.title FROM sponsors s JOIN events e ON e.id=s.event_id
   WHERE '.ROLE_ASSIGNABLE_EVENT.' ORDER BY e.start_at,e.id,s.name,s.id');
  $assignedDesk=$uid?array_column(rows('SELECT event_id,pin_hash FROM desks WHERE user_id=?',[$uid]),'pin_hash','event_id'):[];
@@ -384,16 +384,29 @@ function enrolPortalAccount(array $account,array $params): never {
  flash('Iscrizione all’evento salvata.');amvRedirect('admin-user',$params);
 }
 
-function manageUsersList(): void {
+function manageUserSearchResults(string $term): string {
+ $body='<div id=admin-user-results>';
+ if($term==='')return $body.'</div>';
  $scope=(int)flag(me()['test_only']);
- $users=rows("WITH staff AS (
+ $users=rows("WITH search AS (
+  SELECT lower(?) AS term,CAST(? AS boolean) AS test_scope
+ ), matched AS (
+  SELECT identity_email FROM users u CROSS JOIN search
+   WHERE (NOT test_scope OR u.test_only) AND strpos(lower(concat_ws(' ',u.name,u.identity_email)),term)>0
+  UNION
+  SELECT identity_email FROM portal_accounts a CROSS JOIN search
+   WHERE (NOT test_scope OR a.test_only) AND
+    (strpos(lower(concat_ws(' ',a.first_name,a.last_name,a.identity_email)),term)>0
+     OR strpos(lower(concat_ws(' ',a.last_name,a.first_name)),term)>0)
+ ), staff AS (
   SELECT identity_email,(array_agg(name ORDER BY test_only,id))[1] AS name,
    bool_or(admin) AS admin,bool_or(active) AS active,
    bool_or(test_only) AS has_test,bool_or(NOT test_only) AS has_real,
    bool_or(EXISTS(SELECT 1 FROM desks d WHERE d.user_id=u.id)) AS desk,
    bool_or(EXISTS(SELECT 1 FROM event_organizers o WHERE o.user_id=u.id)) AS organizer,
    bool_or(EXISTS(SELECT 1 FROM sponsor_users s WHERE s.user_id=u.id)) AS sponsor_operator
-  FROM users u WHERE NOT CAST(? AS boolean) OR test_only GROUP BY identity_email
+  FROM users u JOIN matched USING(identity_email) CROSS JOIN search
+  WHERE NOT test_scope OR test_only GROUP BY identity_email
  ), profiles AS (
   SELECT identity_email,
    max(nullif(btrim(concat_ws(' ',first_name,last_name)),'')) FILTER (WHERE NOT test_only) AS real_name,
@@ -401,16 +414,19 @@ function manageUsersList(): void {
    bool_or(test_only) AS has_test,bool_or(NOT test_only) AS has_real,
    bool_or(EXISTS(SELECT 1 FROM people p WHERE p.portal_account_id=a.id AND p.registered AND p.eligible
     AND p.badge_kind='participant')) AS participant
-  FROM portal_accounts a WHERE NOT CAST(? AS boolean) OR test_only GROUP BY identity_email
+  FROM portal_accounts a JOIN matched USING(identity_email) CROSS JOIN search
+  WHERE NOT test_scope OR test_only GROUP BY identity_email
  ) SELECT i.id,i.email,coalesce(p.real_name,u.name,p.test_name,i.email) AS name,
    u.identity_email IS NOT NULL AS staff,p.identity_email IS NOT NULL AS profile,u.admin,u.active,u.organizer,u.desk,u.sponsor_operator,p.participant,
    coalesce(u.has_test,false) OR coalesce(p.has_test,false) AS has_test,
    coalesce(u.has_real,false) OR coalesce(p.has_real,false) AS has_real
-  FROM portal_identities i LEFT JOIN staff u ON u.identity_email=i.email LEFT JOIN profiles p ON p.identity_email=i.email
-  WHERE u.identity_email IS NOT NULL OR p.identity_email IS NOT NULL ORDER BY name,i.email",[$scope,$scope]);
- $body=heading('Utenti e ruoli','Amministrazione').'<div class=toolbar>'.a('admin-user','Aggiungi utente',[],'button').
-  a('admin','Torna agli eventi').'</div>'.manageParticipantApplications(false).'<section class=surface><h2>Account</h2><ul class=list>';
- foreach($users as $user){
+  FROM matched JOIN portal_identities i ON i.email=matched.identity_email
+  LEFT JOIN staff u ON u.identity_email=i.email LEFT JOIN profiles p ON p.identity_email=i.email
+  ORDER BY name,i.email LIMIT 51",[$term,$scope]);
+ if(!$users)return $body.'<p class=muted data-search-message>Nessun account corrisponde alla ricerca.</p></div>';
+ if(count($users)>50)$body.='<p class=muted data-search-message>Più di 50 risultati. Specifica meglio la ricerca.</p>';
+ $body.='<ul class=list>';
+ foreach(array_slice($users,0,50) as $user){
   $roles=implode(' · ',array_keys(array_filter(['Partecipante'=>flag($user['participant']),
    'Admin'=>flag($user['admin']),'Organizer'=>flag($user['organizer']),'Desk'=>flag($user['desk']),
    'Operatore sponsor'=>flag($user['sponsor_operator'])])));
@@ -420,7 +436,22 @@ function manageUsersList(): void {
   $body.='<li><div><strong>'.h($user['name']).'</strong><small>'.h($user['email']).'</small></div><span class=pill>'.h($state).'</span>'.
    a('admin-user','Gestisci',['i'=>$user['id']]).'</li>';
  }
- $body.='</ul></section><section class=surface><h2>Iscrizioni e presenze per evento</h2>';
+ return $body.'</ul></div>';
+}
+
+function manageUsersList(): void {
+ $term=$_GET['q']??'';
+ if(!is_string($term)||!preg_match('//u',$term)||str_contains($term,"\0")||mb_strlen($term)>120)
+  throw new DomainException('Inserisci un termine di ricerca di massimo 120 caratteri.');
+ $term=trim($term);
+ $results=manageUserSearchResults($term);
+ if(($_GET['partial']??null)==='1'){echo $results;return;}
+ $body=heading('Utenti e ruoli','Amministrazione').'<div class=toolbar>'.a('admin-user','Aggiungi utente',[],'button').
+  a('admin','Torna agli eventi').'</div><section class=surface><h2>Account</h2>'.
+  '<form id=admin-user-search data-inline-search method=get action="'.h(url('admin-users')).'">'.
+  in('Cerca per nome, cognome o email','q',$term,'search',true,'maxlength=120 autocomplete=off aria-controls=admin-user-results').
+  button('Cerca','secondary').'</form><p id=admin-user-search-status class=sr-only role=status></p>'.
+  $results.'</section>'.manageParticipantApplications(false).'<section class=surface><h2>Iscrizioni e presenze per evento</h2>';
  $events=adminEventOverview();
  if(!$events)$body.='<p class=muted>Nessun evento da mostrare.</p>';
  else{

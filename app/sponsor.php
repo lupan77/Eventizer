@@ -395,8 +395,8 @@ function standMemberResults(array $params,string $term): string {
  $matches=rows(standCandidateQuery()." AND EXISTS(SELECT 1 FROM (VALUES (concat_ws(' ',p.first_name,p.last_name)),
   (concat_ws(' ',p.last_name,p.first_name))) AS names(label) WHERE strpos(lower(label),lower(?))>0)
   ORDER BY lower(p.last_name),lower(p.first_name),p.id LIMIT 26",[$params['e'],$params['s'],$term]);
- if(!$matches)return $html.'<p class=muted data-member-message>Nessun utente sponsor disponibile corrisponde alla ricerca.</p></div>';
- if(count($matches)>25)$html.='<p class=muted data-member-message>Troppi risultati. Specifica meglio il nome o il cognome.</p>';
+ if(!$matches)return $html.'<p class=muted data-search-message>Nessun utente sponsor disponibile corrisponde alla ricerca.</p></div>';
+ if(count($matches)>25)$html.='<p class=muted data-search-message>Troppi risultati. Specifica meglio il nome o il cognome.</p>';
  $html.=post('stand-config',$params).'<input type=hidden name=action value=add-user>'.
   '<fieldset><legend>Seleziona un utente sponsor</legend><ul class=list>';
  foreach(array_slice($matches,0,25) as $candidate)
@@ -470,9 +470,9 @@ function standConfiguration(array $stand,array $params,bool $saving): void {
  $html.='</ul>';
  if($assignable){
   $html.='<p class=muted>Puoi aggiungere solo utenti con categoria Sponsor per questo evento.</p>'.
-   '<form id=stand-member-search method=get action="'.h(url('stand-config',$params)).'">'.
+   '<form id=stand-member-search data-inline-search method=get action="'.h(url('stand-config',$params)).'">'.
    in('Cerca per nome o cognome','q',$term,'search',true,'maxlength=120 autocomplete=off aria-controls=stand-member-results').
-   button('Cerca','secondary').'</form><p id=stand-member-status class=sr-only role=status></p>'.standMemberResults($params,$term);
+   button('Cerca','secondary').'</form><p id=stand-member-search-status class=sr-only role=status></p>'.standMemberResults($params,$term);
  }elseif(!$archived)$html.='<p class=muted>Puoi aggiungere utenti solo agli stand degli eventi attivi.</p>';
  page('Configurazione',$html.'</section>');
 }

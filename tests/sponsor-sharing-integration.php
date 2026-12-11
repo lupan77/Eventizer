@@ -22,6 +22,7 @@ if(isset($argv[1])){
  $_SESSION=['uid'=>$staff['id'],'version'=>$staff['version']];
  if($route==='admin-users'){
   $area='admin';
+  $_GET=['q'=>$argv[4]];
   management($route,false);
   exit;
  }
@@ -198,7 +199,7 @@ checkSponsorSharing(!str_contains(runSponsorRequest('stand-config',$firstStand['
 $candidateUser=(int)one("SELECT id FROM users WHERE email='candidate@example.test'")['id'];
 $candidateProfile=one("INSERT INTO portal_accounts(email) VALUES('candidate@example.test') RETURNING id")['id'];
 query('UPDATE people SET portal_account_id=? WHERE id=?',[$candidateProfile,$candidateIds['Candidate']]);
-$directory=runSponsorRequest('admin-users',$firstStand['s'],$person);
+$directory=runSponsorRequest('admin-users',$firstStand['s'],$person,'@example.test');
 checkSponsorSharing(str_contains($directory,'candidate@example.test</small></div><span class=pill>Operatore sponsor</span>')&&
  str_contains($directory,'eligible-profile@example.test</small></div><span class=pill>Account portale</span>')&&
  str_contains($directory,'operator@example.test</small></div><span class=pill>Operatore sponsor</span>')&&
@@ -224,7 +225,7 @@ checkSponsorSharing(sponsorAssignment($candidateUser,$firstStand['s'])===null&&s
 query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?)',[$operator,$secondStand['s']]);
 runSponsorRequest('stand-config',$secondStand['s'],$candidateUser,'remove-user',saving:true);
 query('DELETE FROM sponsor_users WHERE user_id=? AND sponsor_id=?',[$operator,$secondStand['s']]);
-checkSponsorSharing(str_contains(runSponsorRequest('admin-users',$firstStand['s'],$person),
+checkSponsorSharing(str_contains(runSponsorRequest('admin-users',$firstStand['s'],$person,'candidate@example.test'),
  'candidate@example.test</small></div><span class=pill>Account portale</span>')&&
  one('SELECT registration_kind FROM people WHERE id=?',[$candidateIds['Candidate']])['registration_kind']==='sponsor'&&
  str_contains(runSponsorRequest('stand-config',$firstStand['s'],$person,'TEAM',partial:true),'Team Candidate'),
