@@ -378,7 +378,7 @@ function stand(string $r,bool $p): void {
   if($allowed)$downloads.='<p>'.a('stand-csv','Scarica '.SPONSOR_EXPORTS[$kind],['e'=>$eid,'s'=>$sid,'tipo'=>$kind],
    $kind==='contacts'?'button':'button secondary').'</p>';
  }
- $title='<div class=page-head><p>'.h($s['title']).'</p><h1'.(flag($s['has_logo'])?' class="surface setup stand-logo-card"':'').'>'.
+ $title='<div class=page-head><p>'.h($s['title']).'</p><h1 class="surface setup stand-logo-card">'.
   standBrand($s,$params).'</h1></div>';
  $tab=standTab();
  if($archived&&$tab==='scansiona')$tab='rubrica';

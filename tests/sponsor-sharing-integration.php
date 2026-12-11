@@ -157,8 +157,9 @@ checkSponsorSharing(str_contains($partial,'name="company"')&&!str_contains($part
 
 query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?)',[$operator,$firstStand['s']]);
 $standPage=runSponsorRequest('stand',$firstStand['s'],0);
-checkSponsorSharing(str_contains($standPage,'<h1>First stand</h1>')&&!str_contains($standPage,'stand-logo-card'),
- 'A stand without a logo must retain its visible name without an empty logo card.');
+$standHeading='<h1 class="surface setup stand-logo-card">';
+checkSponsorSharing(str_contains($standPage,$standHeading.'First stand</h1>'),
+ 'A stand without a logo must show its name in the same card as a stand with a logo.');
 $scanUrl=h(url('stand',$firstStand+['scheda'=>'scansiona']));
 checkSponsorSharing(str_contains($standPage,'<h2>Rubrica dello stand</h2>')&&
  str_contains($standPage,'data-mobile-scan="'.$scanUrl.'"'),
@@ -180,8 +181,8 @@ $brandLink='<a href="'.h($site).'" rel=noreferrer>';
 checkSponsorSharing(str_contains($standPage,'stand-logo-card">'.$brandLink.'<img class=sponsor-logo')&&
  !str_contains($standPage,'Sito web dello sponsor'),'A stand website must be linked from the logo rather than a separate text link.');
 query('UPDATE sponsors SET logo=NULL WHERE id=?',[$firstStand['s']]);
-checkSponsorSharing(str_contains(runSponsorRequest('stand',$firstStand['s'],0),'<h1>'.$brandLink.'First stand</a></h1>'),
- 'Without a logo, the sponsor name must link to the website.');
+checkSponsorSharing(str_contains(runSponsorRequest('stand',$firstStand['s'],0),$standHeading.$brandLink.'First stand</a></h1>'),
+ 'Without a logo, the sponsor name inside the card must link to the website.');
 query("UPDATE sponsors SET website='' WHERE id=?",[$firstStand['s']]);
 $ics=runSponsorRequest('stand-appointment',$firstStand['s'],$person);
 checkSponsorSharing(str_contains($ics,"DTSTART:20270714T123000Z\r\n")&&str_contains($ics,"LOCATION:Online\r\n")&&
