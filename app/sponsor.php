@@ -368,6 +368,27 @@ function addStandMember(array $params,int $person,int $actor): bool {
  });
 }
 
+function lockEditableStand(array $params,int $actor): void {
+ query('SELECT pg_advisory_xact_lock(68170425)');
+ $current=one('SELECT 1 FROM sponsors s JOIN events e ON e.id=s.event_id
+  JOIN sponsor_users m ON m.sponsor_id=s.id AND m.user_id=?
+  JOIN users u ON u.id=m.user_id AND u.active AND NOT u.test_only
+  WHERE e.id=? AND s.id=? AND s.active AND e.sponsors_open AND NOT e.archived AND NOT e.test_only
+  FOR UPDATE OF s,e FOR SHARE OF u FOR KEY SHARE OF m',[$actor,$params['e'],$params['s']]);
+ if(!$current)throw new DomainException('Configurazione dello stand non disponibile.');
+}
+
+function removeStandMember(array $params,int $member,int $actor): void {
+ if($member===$actor)throw new DomainException('Non puoi rimuovere te stesso dallo stand.');
+ atomic(function()use($params,$member,$actor){
+  lockEditableStand($params,$actor);
+  $changed=query('DELETE FROM sponsor_users m USING users u WHERE m.sponsor_id=? AND m.user_id=?
+   AND u.id=m.user_id AND NOT u.test_only',[$params['s'],$member])->rowCount();
+  if(!$changed)throw new DomainException('L’utente non è associato a questo stand.');
+  audit('accesso sponsor rimosso',$params['e'],$params['s']);
+ });
+}
+
 function standMemberResults(array $params,string $term): string {
  $html='<div id=stand-member-results>';
  if($term==='')return $html.'</div>';
@@ -393,17 +414,16 @@ function standConfiguration(array $stand,array $params,bool $saving): void {
    if($person===false)throw new DomainException('Scegli un utente sponsor.');
    $needsPassword=addStandMember($params,$person,$actor);
    flash($needsPassword?'Utente associato. Dovrà impostare la prima password operativa per accedere.':'Utente associato.');
+  }elseif($action==='remove-user'){
+   $member=filter_var(field('member',19),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+   if($member===false)throw new DomainException('Scegli un utente da rimuovere.');
+   removeStandMember($params,$member,$actor);
+   flash('Utente rimosso dallo stand.');
   }elseif($action==='profile'){
    $website=standWebsite(field('website',2048));
    [$logo,$remove]=sponsorLogoInput();
    atomic(function()use($params,$actor,$website,$logo,$remove){
-    query('SELECT pg_advisory_xact_lock(68170425)');
-    $current=one('SELECT 1 FROM sponsors s JOIN events e ON e.id=s.event_id
-     JOIN sponsor_users m ON m.sponsor_id=s.id AND m.user_id=?
-     JOIN users u ON u.id=m.user_id AND u.active AND NOT u.test_only
-     WHERE e.id=? AND s.id=? AND s.active AND e.sponsors_open AND NOT e.archived AND NOT e.test_only
-     FOR UPDATE OF s,e FOR SHARE OF u FOR KEY SHARE OF m',[$actor,$params['e'],$params['s']]);
-    if(!$current)throw new DomainException('Configurazione dello stand non disponibile.');
+    lockEditableStand($params,$actor);
     query("UPDATE sponsors SET website=?,logo=CASE WHEN ?=1 THEN NULL ELSE coalesce(decode(?,'base64'),logo) END WHERE id=?",
      [$website,(int)$remove,$logo===null?null:base64_encode($logo),$params['s']]);
     audit('profilo sponsor aggiornato',$params['e'],$params['s']);
@@ -437,8 +457,16 @@ function standConfiguration(array $stand,array $params,bool $saving): void {
    button('Salva profilo aziendale').'</form>';
  }
  $html.='</section><section class="surface setup"><h2>Utenti dello stand</h2><ul class=list>';
- foreach(standTeam($params['s']) as $operator)
-  $html.='<li><div><strong>'.h($operator['name']).'</strong><small>'.h($operator['email']).'</small></div></li>';
+ foreach(standTeam($params['s'],true) as $operator){
+  $name=h($operator['name']);
+  $html.='<li><div><strong>'.$name.'</strong><small>'.h($operator['email']).
+   (flag($operator['active'])?'':' · Accesso disattivo').'</small></div>';
+  if(!$archived&&(int)$operator['id']!==$actor)
+   $html.='<details><summary>Rimuovi<span class=sr-only> '.$name.'</span></summary>'.post('stand-config',$params).
+    '<input type=hidden name=action value=remove-user><input type=hidden name=member value="'.h($operator['id']).'">'.
+    '<p>Rimuovere '.$name.' da questo stand?</p>'.button('Conferma rimozione','secondary').'</form></details>';
+  $html.='</li>';
+ }
  $html.='</ul>';
  if($assignable){
   $html.='<p class=muted>Puoi aggiungere solo utenti con categoria Sponsor per questo evento.</p>'.
@@ -572,9 +600,10 @@ function standCapture(array $stand,array $params): void {
   button('Registra contatto').'</form><p>'.a('stand','Torna alla rubrica',$params+['scheda'=>'rubrica']).'</p></section>');
 }
 
-function standTeam(int $sid): array {
- return rows('SELECT u.id,u.name,u.email FROM sponsor_users m JOIN users u ON u.id=m.user_id
-  WHERE m.sponsor_id=? AND u.active AND NOT u.test_only ORDER BY lower(u.name),u.email,u.id',[$sid]);
+function standTeam(int $sid,bool $includeInactive=false): array {
+ return rows('SELECT u.id,u.name,u.email,u.active FROM sponsor_users m JOIN users u ON u.id=m.user_id
+  WHERE m.sponsor_id=? AND NOT u.test_only'.($includeInactive?'':' AND u.active').
+  ' ORDER BY lower(u.name),u.email,u.id',[$sid]);
 }
 
 function standContact(array $stand,array $params,bool $saving): void {

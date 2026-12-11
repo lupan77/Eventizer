@@ -23,7 +23,7 @@ if(isset($argv[1])){
  $_GET[$route==='stand-config'?'q':'tipo']=$argv[4];
  if($argv[5]==='PARTIAL')$_GET['partial']='1';
  $saving=$argv[5]==='POST';
- if($saving)$_POST=$route==='stand-config'?['action'=>'add-user','member'=>$argv[3]]:
+ if($saving)$_POST=$route==='stand-config'?['action'=>$argv[4]==='remove-user'?'remove-user':'add-user','member'=>$argv[3]]:
   ['action'=>'complete-profile','company'=>'New company','job'=>'Replacement'];
  stand($route,$saving);
  exit;
@@ -188,6 +188,25 @@ checkSponsorSharing(one("SELECT 1 FROM sponsor_users m JOIN users u ON u.id=m.us
  'Confirmation must add the selected eligible colleague who already has operating credentials.');
 checkSponsorSharing(!str_contains(runSponsorRequest('stand-config',$firstStand['s'],$person,'TEAM',partial:true),'Team Candidate'),
  'An associated member must no longer appear in the candidate search.');
+$candidateUser=(int)one("SELECT id FROM users WHERE email='candidate@example.test'")['id'];
+query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?)',[$candidateUser,$secondStand['s']]);
+query('UPDATE users SET active=false WHERE id=?',[$candidateUser]);
+$teamConfig=runSponsorRequest('stand-config',$firstStand['s'],$person);
+checkSponsorSharing(str_contains($teamConfig,'value="'.$candidateUser.'"')&&str_contains($teamConfig,'Accesso disattivo')&&
+ substr_count($teamConfig,'Conferma rimozione')===1,
+ 'Only the other assigned user may be removed, even when that user is inactive.');
+query('UPDATE users SET active=true WHERE id=?',[$candidateUser]);
+try{removeStandMember($firstStand,$operator,$operator);throw new RuntimeException('An operator removed themselves.');}
+catch(DomainException){}
+try{removeStandMember($secondStand,$candidateUser,$operator);throw new RuntimeException('An operator removed a user from another stand.');}
+catch(DomainException){}
+checkSponsorSharing(sponsorAssignment($operator,$firstStand['s'])!==null&&sponsorAssignment($candidateUser,$secondStand['s'])!==null,
+ 'Rejected removals must not alter access.');
+runSponsorRequest('stand-config',$firstStand['s'],$candidateUser,'remove-user',saving:true);
+checkSponsorSharing(sponsorAssignment($candidateUser,$firstStand['s'])===null&&sponsorAssignment($candidateUser,$secondStand['s'])!==null&&
+ one("SELECT 1 FROM audit WHERE user_id=? AND sponsor_id=? AND action='accesso sponsor rimosso'",[$operator,$firstStand['s']])!==null,
+ 'Confirmed removal must revoke only the selected stand access and record the actor in the audit log.');
+runSponsorRequest('stand-config',$firstStand['s'],$candidateIds['Candidate'],saving:true);
 $detail=runSponsorRequest('stand-contact',$firstStand['s'],$person);
 checkSponsorSharing(str_contains($detail,'Completa azienda e ruolo')&&str_contains($detail,'name="company"')&&
  !str_contains($detail,'name="job"'),'The existing contact must offer only the remaining empty profile field.');
@@ -216,6 +235,10 @@ foreach(['contacts','registrants','present'] as $kind)
   'Blocked,Participant,"Event company","New role",blocked@example.test'),'Each CSV must fall back field by field: '.$kind);
 
 query('UPDATE events SET archived=true,sponsors_open=false WHERE id=?',[$event]);
+checkSponsorSharing(!str_contains(runSponsorRequest('stand-config',$firstStand['s'],$person),'Conferma rimozione')&&
+ str_contains(runSponsorRequest('stand-config',$firstStand['s'],$candidateUser,'remove-user',saving:true),'Lo stand è in sola lettura.')&&
+ sponsorAssignment($candidateUser,$firstStand['s'])!==null,
+ 'Archived stands must neither offer nor accept member removal.');
 $archived=runSponsorRequest('stand-contact',$firstStand['s'],$person);
 checkSponsorSharing(str_contains($archived,'Blocked Participant')&&str_contains($archived,'Event company')&&
  str_contains($archived,'<dd>Saved note</dd>')&&str_contains($archived,'>Rubrica</a>')&&
