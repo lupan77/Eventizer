@@ -7,6 +7,7 @@ const AMV_ROUTES = [
  'app-manifest'=>'/applicazione/manifest.webmanifest', 'app-icon'=>'/applicazione/icona',
  'home-banner-image'=>'/testata/immagine', 'home-social-image'=>'/immagine-social',
  'home'=>'/', 'catalog'=>'/eventi', 'event'=>'/eventi/{event}', 'calendar'=>'/eventi/{event}/calendario', 'cover'=>'/eventi/{event}/copertina', 'site-logo'=>'/marchio', 'social-image'=>'/eventi/{event}/immagine-social',
+ 'event-sponsors'=>'/eventi/{event}/sponsor', 'event-sponsor-logo'=>'/eventi/{event}/sponsor/{s}/logo',
  'participant-login'=>'/accedi', 'participant-code'=>'/accedi/codice', 'participant-register'=>'/accedi/registrati',
  'participant-activate'=>'/accedi/attiva',
  'participant-real-access'=>'/accedi/iscrizioni-reali', 'participant-staff'=>'/accedi/password', 'participant-staff-legacy'=>'/accedi/account-operativo',

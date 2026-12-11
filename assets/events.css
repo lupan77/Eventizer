@@ -13,7 +13,7 @@
 .event-rich-editor [data-editor-status]:empty{display:none}
 .event-public{--event-content-padding:clamp(1.3rem,4vw,3rem)}
 .event-intro{padding:calc(.85 * var(--event-content-padding)) var(--event-content-padding);background:linear-gradient(130deg,#142c46,#101e31 72%);border:1px solid #305776;border-radius:1.2rem;margin-bottom:1.15rem}
-.event-intro h1{font-size:calc(clamp(2.2rem,4.7vw,3.8rem) - 2pt);max-width:23ch;margin-bottom:.28em;color:#f0f8ff}
+.event-intro h1{font-size:calc(clamp(2.2rem,4.7vw,3.8rem) - 4pt);margin-bottom:.28em;color:#f0f8ff}
 .event-intro-location{font-size:clamp(1.15rem,2.4vw,1.45rem);margin-bottom:.28rem}
 .event-dates{color:#bfd4e6;font-family:var(--font-label)}
 .event-header-image{display:block;width:100%;aspect-ratio:3/1;min-height:10rem;max-height:28rem;object-fit:cover;border-radius:1.2rem;margin:0 0 1rem}
@@ -24,6 +24,10 @@
 }
 .event-public>.surface{margin-block:1.1rem}
 .event-public>.surface:not(.event-agenda-populated){padding-inline:var(--event-content-padding)}
+.event-secondary-actions a[aria-current=page]{border-color:var(--cyan)}
+.event-sponsor-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.85rem;list-style:none;padding:0;margin:0}
+.event-sponsor-card{display:grid;place-items:center;min-height:8rem;height:100%;padding:1rem;background:#fff;color:#101e31;border-radius:.8rem;text-align:center;overflow-wrap:anywhere;font-weight:700}
+.event-sponsor-card img{display:block;width:100%;height:6rem;object-fit:contain}
 .event-prose{overflow-wrap:anywhere}
 .event-prose > :last-child,.event-editor-input > :last-child{margin-bottom:0}
 .event-location{display:grid;grid-template-columns:minmax(0,.68fr) minmax(0,1.32fr);align-items:start;gap:1.25rem}
@@ -46,6 +50,7 @@
 .event-agenda .session-card summary small{color:var(--cyan);font-family:var(--font-label);font-size:calc(.84rem - 1pt);font-weight:700}
 .event-agenda .session-card .description{margin:.65rem 0 0;color:#d5e4ef;font-size:calc(.92rem - 1pt);white-space:pre-line}
 @media(max-width:670px){
+ .event-sponsor-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .event-location,.event-editor .split,.event-agenda .agenda-controls{grid-template-columns:1fr}
  .agenda-slot{grid-template-columns:1fr;gap:.175rem}
  .agenda-time{margin:.35rem 0 0}

@@ -32,11 +32,13 @@ function catalog(string $r): void {
   if(!publicEventVisible($event))error(404,'Evento non pubblicato.');
   sendCalendar($event);
  }
- if($r==='event'){
+ if(in_array($r,['event','event-sponsors','event-sponsor-logo'],true)){
   $event=event(id('e'));
   if(!publicEventVisible($event))error(404,'Evento non pubblicato.');
+  if($r==='event-sponsor-logo')outputSponsorLogo((int)$event['id'],id('s'),activeOnly:true);
   $invite=$_GET['invito']??null;
-  publicEventPage($event,false,is_string($invite)&&preg_match('/\A(?:[A-Za-z0-9]{5}|[0-9a-f]{64})\z/',$invite)?$invite:null);
+  publicEventPage($event,false,is_string($invite)&&preg_match('/\A(?:[A-Za-z0-9]{5}|[0-9a-f]{64})\z/',$invite)?$invite:null,
+   sponsors:$r==='event-sponsors');
   return;
  }
  error(404,'Pagina non trovata.');

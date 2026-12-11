@@ -134,9 +134,26 @@ function sponsorLogoInput(): array {
  return [$logo,$remove];
 }
 
-function outputSponsorLogo(int $eventId,int $sponsorId): never {
- $row=one("SELECT encode(logo,'base64') AS logo FROM sponsors WHERE event_id=? AND id=?",[$eventId,$sponsorId]);
+function outputSponsorLogo(int $eventId,int $sponsorId,bool $activeOnly=false): never {
+ $row=one("SELECT encode(logo,'base64') AS logo FROM sponsors WHERE event_id=? AND id=?".
+  ($activeOnly?' AND active':''),[$eventId,$sponsorId]);
  outputBrandImage($row&&$row['logo']?base64_decode($row['logo'],true):false);
+}
+
+function renderEventSponsors(int $eventId): string {
+ $sponsors=rows('SELECT id,name,website,logo IS NOT NULL AS has_logo
+  FROM sponsors WHERE event_id=? AND active ORDER BY lower(name),id',[$eventId]);
+ $body='<section id=sponsor class="surface event-sponsors" aria-labelledby=event-sponsors-title><h2 id=event-sponsors-title>Sponsor</h2>';
+ if(!$sponsors)return $body.'<p>Non ci sono ancora sponsor da mostrare.</p></section>';
+ $body.='<ul class=event-sponsor-grid role=list>';
+ foreach($sponsors as $sponsor){
+  $name=h($sponsor['name']);
+  $mark=flag($sponsor['has_logo'])?'<img src="'.h(url('event-sponsor-logo',['e'=>$eventId,'s'=>$sponsor['id']])).
+   '" alt="'.$name.'" loading=lazy decoding=async>':$name;
+  $body.='<li>'.($sponsor['website']===''?'<div class=event-sponsor-card>'.$mark.'</div>':
+   '<a class=event-sponsor-card href="'.h($sponsor['website']).'" rel=noreferrer>'.$mark.'</a>').'</li>';
+ }
+ return $body.'</ul></section>';
 }
 
 function sponsorDownloadLog(int $eventId): void {

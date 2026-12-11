@@ -471,9 +471,11 @@ function eventContactButton(string $email): string {
  return '<a class="button secondary" href="mailto:'.h($recipient).'">Contattaci</a>';
 }
 
-function publicEventPage(array $event,bool $preview=false,?string $invite=null): void {
+function publicEventPage(array $event,bool $preview=false,?string $invite=null,bool $sponsors=false): void {
  $GLOBALS['event_assets']=true;
  $id=(int)$event['id'];
+ $params=['e'=>$id]+($invite!==null?['invito'=>$invite]:[]);
+ $eventHref=$sponsors?h(url('event',$params)):'';
  $social=eventSocialImage($id);
  $cover='';
  if(eventHasCover($event))$cover=$preview?
@@ -490,11 +492,10 @@ function publicEventPage(array $event,bool $preview=false,?string $invite=null):
   }
  }
  $where=eventLocation($event);
- $description=eventDescription($event);
  $completed=eventCompleted($event);
  $cta=$preview?($completed?'':'<span class=pill>'.h(eventRegistrationMessage($event)?:'Iscrizioni aperte').'</span>'):
   eventBookingAction($event,$invite);
- $meta=$preview?['noindex'=>true]:eventSeo($event,$social);
+ $meta=$preview||$sponsors?['noindex'=>true]:eventSeo($event,$social);
  $body=($preview?'<div class="surface event-maintenance"><strong>Anteprima riservata</strong><p>'.
   a('admin-event','Torna alla modifica',['e'=>$id]).'</p></div>':'').'<article class=event-public>'.$cover.'<header class=event-intro>'.
   (flag($event['test_only'])?'<p class=kicker>Evento di prova</p>':'').
@@ -503,16 +504,22 @@ function publicEventPage(array $event,bool $preview=false,?string $invite=null):
    '<time datetime="'.h(date(DATE_ATOM,strtotime($event['start_at']))).'">'.h(formatEventTime($event['start_at'])).'</time>'.
    ' <span aria-hidden=true>–</span> <time datetime="'.h(date(DATE_ATOM,strtotime($event['end_at']))).'">'.h(formatEventTime($event['end_at'])).'</time>').'</p>'.
   '<div class="toolbar event-main-actions"><div class=event-main-cta>'.$cta.'</div>'.
-  '<nav class=event-secondary-actions aria-label="Strumenti dell’evento"><a class="button secondary" href=#agenda>Agenda</a>'.
-  ($preview?'':a('calendar','Calendario',['e'=>$id],'button secondary').
-   '<a class="button secondary" href=#condividi>Condividi</a>'.eventContactButton($event['contact_email'])).'</nav></div>'.
+  '<nav class=event-secondary-actions aria-label="Strumenti dell’evento"><a class="button secondary" href="'.$eventHref.'#agenda">Agenda</a>'.
+  ($preview?'':($sponsors?'<a class="button secondary" href="#sponsor" aria-current="page">Sponsor</a>':
+   a('event-sponsors','Sponsor',$params,'button secondary')).a('calendar','Calendario',['e'=>$id],'button secondary').
+   '<a class="button secondary" href="'.$eventHref.'#condividi">Condividi</a>'.eventContactButton($event['contact_email'])).'</nav></div>'.
   (!$preview&&eventRegistrationStatus($event)==='open'&&eventRegistrationMessage($event)!==''?
-   '<p>'.h(eventRegistrationMessage($event)).'</p>':'').'</header>'.
-  ($description!==''?'<section class="surface event-description"><h2>Informazioni sull’evento</h2><div class=event-prose>'.$description.'</div></section>':'').
+   '<p>'.h(eventRegistrationMessage($event)).'</p>':'').'</header>';
+ $body.=($sponsors?renderEventSponsors($id):publicEventDetails($event,$preview)).'</article>';
+ page(($preview?'Anteprima · ':($sponsors?'Sponsor · ':'')).$event['title'],$body,$meta);
+}
+
+function publicEventDetails(array $event,bool $preview): string {
+ $description=eventDescription($event);
+ return ($description!==''?'<section class="surface event-description"><h2>Informazioni sull’evento</h2><div class=event-prose>'.$description.'</div></section>':'').
   ($event['online_url']!==''?'<section class=surface><h2>Partecipa online</h2><p><a href="'.h($event['online_url']).
    '" rel="noopener noreferrer">Apri il collegamento dell’evento</a></p></section>':'').
-  eventMap($event).renderAgenda($event).($preview?'':eventShareControls($event)).'</article>';
- page(($preview?'Anteprima · ':'').$event['title'],$body,$meta);
+  eventMap($event).renderAgenda($event).($preview?'':eventShareControls($event));
 }
 
 function eventAccountBooking(int $id,array $account): bool {
