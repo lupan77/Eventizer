@@ -368,6 +368,22 @@ function addStandMember(array $params,int $person,int $actor): bool {
  });
 }
 
+function standMemberResults(array $params,string $term): string {
+ $html='<div id=stand-member-results>';
+ if($term==='')return $html.'</div>';
+ $matches=rows(standCandidateQuery()." AND EXISTS(SELECT 1 FROM (VALUES (concat_ws(' ',p.first_name,p.last_name)),
+  (concat_ws(' ',p.last_name,p.first_name))) AS names(label) WHERE strpos(lower(label),lower(?))>0)
+  ORDER BY lower(p.last_name),lower(p.first_name),p.id LIMIT 26",[$params['e'],$params['s'],$term]);
+ if(!$matches)return $html.'<p class=muted data-member-message>Nessun utente sponsor disponibile corrisponde alla ricerca.</p></div>';
+ if(count($matches)>25)$html.='<p class=muted data-member-message>Troppi risultati. Specifica meglio il nome o il cognome.</p>';
+ $html.=post('stand-config',$params).'<input type=hidden name=action value=add-user>'.
+  '<fieldset><legend>Seleziona un utente sponsor</legend><ul class=list>';
+ foreach(array_slice($matches,0,25) as $candidate)
+  $html.='<li><label class=toggle><input type=radio name=member required value="'.h($candidate['id']).'"><span><strong>'.
+   h($candidate['first_name'].' '.$candidate['last_name']).'</strong><small>'.h($candidate['email']).'</small></span></label></li>';
+ return $html.'</ul></fieldset><div class=sponsor-member-add>'.button('Conferma aggiunta allo stand').'</div></form></div>';
+}
+
 function standConfiguration(array $stand,array $params,bool $saving): void {
  $actor=(int)me()['id'];
  if($saving){
@@ -397,6 +413,17 @@ function standConfiguration(array $stand,array $params,bool $saving): void {
   amvRedirect('stand-config',$params);
  }
  $archived=flag($stand['archived']);
+ $assignable=!$archived&&one('SELECT 1 FROM events e WHERE e.id=? AND '.ROLE_ASSIGNABLE_EVENT,[$params['e']]);
+ $partial=($_GET['partial']??null)==='1';
+ if($partial&&!$assignable)error(403,'Puoi aggiungere utenti solo agli stand degli eventi attivi.');
+ $term='';
+ if($assignable){
+  $term=$_GET['q']??'';
+  if(!is_string($term)||!preg_match('//u',$term)||str_contains($term,"\0")||mb_strlen($term)>120)
+   throw new DomainException('Inserisci un termine di ricerca di massimo 120 caratteri.');
+  $term=trim($term);
+  if($partial){echo standMemberResults($params,$term);return;}
+ }
  $html=heading('Configurazione',$stand['name']).'<section class="surface setup"><h2>Profilo aziendale</h2>'.
   (flag($stand['has_logo'])?sponsorMark($stand,'stand-logo',$params['e']):'');
  if($archived)$html.=standWebsiteLink($stand['website']).'<p class=muted>Evento archiviato · Sola lettura</p>';
@@ -413,31 +440,11 @@ function standConfiguration(array $stand,array $params,bool $saving): void {
  foreach(standTeam($params['s']) as $operator)
   $html.='<li><div><strong>'.h($operator['name']).'</strong><small>'.h($operator['email']).'</small></div></li>';
  $html.='</ul>';
- $assignable=!$archived&&one('SELECT 1 FROM events e WHERE e.id=? AND '.ROLE_ASSIGNABLE_EVENT,[$params['e']]);
  if($assignable){
-  $term=$_GET['q']??'';
-  if(!is_string($term)||!preg_match('//u',$term)||str_contains($term,"\0")||mb_strlen($term)>120)
-   throw new DomainException('Inserisci un termine di ricerca di massimo 120 caratteri.');
-  $term=trim($term);
-  $html.='<p class=muted>Puoi aggiungere solo utenti con categoria Sponsor per questo evento.</p><form method=get action="'.
-   h(url('stand-config',$params)).'">'.in('Cerca per nome o cognome','q',$term,'search',true,'maxlength=120').
-   button('Cerca','secondary').'</form>';
-  if($term!==''){
-   $matches=rows(standCandidateQuery()." AND EXISTS(SELECT 1 FROM (VALUES (concat_ws(' ',p.first_name,p.last_name)),
-    (concat_ws(' ',p.last_name,p.first_name))) AS names(label) WHERE strpos(lower(label),lower(?))>0)
-    ORDER BY lower(p.last_name),lower(p.first_name),p.id LIMIT 26",[$params['e'],$params['s'],$term]);
-   if(!$matches)$html.='<p class=muted>Nessun utente sponsor disponibile corrisponde alla ricerca.</p>';
-   else{
-    $html.='<ul class=list>';
-    foreach(array_slice($matches,0,25) as $candidate)
-     $html.='<li><div><strong>'.h($candidate['first_name'].' '.$candidate['last_name']).'</strong><small>'.
-      h($candidate['email']).'</small></div>'.post('stand-config',$params).
-      '<input type=hidden name=action value=add-user><input type=hidden name=member value="'.h($candidate['id']).'">'.
-      button('Aggiungi','secondary').'</form></li>';
-    $html.='</ul>';
-    if(count($matches)>25)$html.='<p class=muted>Troppi risultati. Specifica meglio il nome o il cognome.</p>';
-   }
-  }
+  $html.='<p class=muted>Puoi aggiungere solo utenti con categoria Sponsor per questo evento.</p>'.
+   '<form id=stand-member-search method=get action="'.h(url('stand-config',$params)).'">'.
+   in('Cerca per nome o cognome','q',$term,'search',true,'maxlength=120 autocomplete=off aria-controls=stand-member-results').
+   button('Cerca','secondary').'</form><p id=stand-member-status class=sr-only role=status></p>'.standMemberResults($params,$term);
  }elseif(!$archived)$html.='<p class=muted>Puoi aggiungere utenti solo agli stand degli eventi attivi.</p>';
  page('Configurazione',$html.'</section>');
 }

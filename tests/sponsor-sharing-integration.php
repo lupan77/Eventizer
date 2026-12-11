@@ -21,15 +21,17 @@ if(isset($argv[1])){
  $route=$argv[1];
  $_GET=['s'=>$argv[2],'person'=>$argv[3],'e'=>(string)one('SELECT event_id FROM sponsors WHERE id=?',[$argv[2]])['event_id']];
  $_GET[$route==='stand-config'?'q':'tipo']=$argv[4];
+ if($argv[5]==='PARTIAL')$_GET['partial']='1';
  $saving=$argv[5]==='POST';
- if($saving)$_POST=['action'=>'complete-profile','company'=>'New company','job'=>'Replacement'];
+ if($saving)$_POST=$route==='stand-config'?['action'=>'add-user','member'=>$argv[3]]:
+  ['action'=>'complete-profile','company'=>'New company','job'=>'Replacement'];
  stand($route,$saving);
  exit;
 }
 
-function runSponsorRequest(string $route,int $stand,int $person,string $kind='',bool $saving=false): string {
+function runSponsorRequest(string $route,int $stand,int $person,string $kind='',bool $saving=false,bool $partial=false): string {
  $process=proc_open([PHP_BINARY,'-d','display_errors=stderr','-d','error_reporting=-1',
-  __FILE__,$route,(string)$stand,(string)$person,$kind,$saving?'POST':'GET'],
+  __FILE__,$route,(string)$stand,(string)$person,$kind,$saving?'POST':($partial?'PARTIAL':'GET')],
   [1=>['pipe','w'],2=>['pipe','w']],$pipes);
  checkSponsorSharing(is_resource($process),'Starting the sponsor request failed.');
  $output=stream_get_contents($pipes[1]);fclose($pipes[1]);
@@ -163,19 +165,28 @@ foreach([['Candidate','sponsor',$event],['Attendee','participant',$event],['Exte
   query("INSERT INTO users(name,email,password_hash) VALUES(?,?,'unused')",[$label,$candidateEmail]);
  }
 }
-$config=runSponsorRequest('stand-config',$firstStand['s'],$person,'TEAM');
-checkSponsorSharing(str_contains($config,'Team Candidate')&&str_contains($config,'Team Eligible profile')&&
+$config=runSponsorRequest('stand-config',$firstStand['s'],$person,'TEAM',partial:true);
+checkSponsorSharing(str_starts_with($config,'<div id=stand-member-results>')&&!str_contains($config,'Profilo aziendale')&&
+ str_contains($config,'Team Candidate')&&str_contains($config,'Team Eligible profile')&&
  !str_contains($config,'Team Attendee')&&!str_contains($config,'Team External')&&!str_contains($config,'Team Unverified'),
- 'Stand search must be case insensitive and limited to eligible sponsor identities at the same event.');
+ 'Inline stand search must return only the case-insensitive results for eligible sponsor identities at the same event.');
+checkSponsorSharing(str_contains($config,'type=radio name=member required value="'.$candidateIds['Candidate'].'"')&&
+ str_contains($config,'Conferma aggiunta allo stand')&&
+ count(standTeam($firstStand['s']))===1,
+ 'Search results must allow selection and explicit confirmation without adding any users.');
+checkSponsorSharing(str_contains(runSponsorRequest('stand-config',$firstStand['s'],$person,'No match',partial:true),
+ 'Nessun utente sponsor disponibile')&&
+ !str_contains(runSponsorRequest('stand-config',$firstStand['s'],$person,' ',partial:true),'name=member'),
+ 'A query with no matches or only whitespace must not offer a member to confirm.');
 query("UPDATE people SET registration_kind='participant' WHERE id=?",[$candidateIds['Recategorized']]);
 foreach([[$firstStand,'Recategorized'],[$firstStand,'External'],[$secondStand,'Candidate']] as [$target,$label]){
  try{addStandMember($target,$candidateIds[$label],$operator);throw new RuntimeException('An out-of-scope association succeeded.');}
  catch(DomainException){}
 }
-checkSponsorSharing(!addStandMember($firstStand,$candidateIds['Candidate'],$operator)&&
- one("SELECT 1 FROM sponsor_users m JOIN users u ON u.id=m.user_id WHERE m.sponsor_id=? AND u.email='candidate@example.test'",[$firstStand['s']]),
- 'An active sponsor operator may add an eligible colleague who already has operating credentials.');
-checkSponsorSharing(!str_contains(runSponsorRequest('stand-config',$firstStand['s'],$person,'TEAM'),'Team Candidate'),
+runSponsorRequest('stand-config',$firstStand['s'],$candidateIds['Candidate'],saving:true);
+checkSponsorSharing(one("SELECT 1 FROM sponsor_users m JOIN users u ON u.id=m.user_id WHERE m.sponsor_id=? AND u.email='candidate@example.test'",[$firstStand['s']])!==null,
+ 'Confirmation must add the selected eligible colleague who already has operating credentials.');
+checkSponsorSharing(!str_contains(runSponsorRequest('stand-config',$firstStand['s'],$person,'TEAM',partial:true),'Team Candidate'),
  'An associated member must no longer appear in the candidate search.');
 $detail=runSponsorRequest('stand-contact',$firstStand['s'],$person);
 checkSponsorSharing(str_contains($detail,'Completa azienda e ruolo')&&str_contains($detail,'name="company"')&&
