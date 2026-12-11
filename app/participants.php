@@ -396,12 +396,19 @@ function participantPortal(string $route,bool $isPost): void {
   if($identity)amvRedirect('participant-home');
   participantActivate($isPost);return;
  }
- if($route==='participant-logout'&&$isPost){
-  revokeOperatorToken();
-  clearParticipantSession();
-  clearStaffSession();
-  session_regenerate_id(true);
-  amvRedirect('home');
+ if($route==='participant-logout'){
+  if($isPost){
+   revokeOperatorToken();
+   clearParticipantSession();
+   clearStaffSession();
+   session_regenerate_id(true);
+   amvRedirect('home');
+  }
+  if(!$identity&&!isset($_SESSION['uid'])&&operatorCookieHash()===null)amvRedirect('home');
+  page('Esci',heading('Esci').'<section class="surface setup">'.
+   '<p>Conferma per uscire dalla sessione corrente.</p>'.post('participant-logout').
+   '<div class=row>'.button('Conferma uscita').a('home','Annulla',[],'button secondary').'</div></form></section>',['noindex'=>true]);
+  return;
  }
  if(in_array($route,['participant-login','participant-register','participant-code'],true)){
   if($identity)amvRedirect('participant-home');

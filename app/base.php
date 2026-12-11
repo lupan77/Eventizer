@@ -170,7 +170,7 @@ function error(int $code,string $m): never {
  page('Operazione non completata','<div class="surface alert" role=alert>'.h($m).'</div>'.a($route,$section,$params));exit;
 }
 function portalStylesheet(): string {
- return '<link rel=stylesheet href="'.h(asset('portal-v2.css').'?v=52').'">';
+ return '<link rel=stylesheet href="'.h(asset('portal-v2.css').'?v=53').'">';
 }
 function portalEditorAssets(): string {
  $extra=!empty($GLOBALS['campaign_assets'])?
