@@ -231,9 +231,7 @@ function participantAgenda(array $event,array $account,bool $isPost): void {
   amvRedirect('participant-agenda',$params);
  }
  $saved=array_fill_keys(array_column(rows('SELECT session_id FROM event_personal_agenda WHERE event_id=? AND account_id=? AND source=?',$keys),'session_id'),true);
- $body='<article class="participant-area booking-detail">'.participantEventHeader($event,'participant-agenda').'<div class=toolbar>'.
-  a('participant-agenda',$onlySaved?'Esplora il programma':'Vedi le sessioni salvate',['e'=>$id]+($onlySaved?['vista'=>'programma']:[]),'button secondary').
-  '</div>'.
+ $body='<article class="participant-area booking-detail">'.participantEventHeader($event,$onlySaved?'saved':'agenda').
   (agendaSavedConflict($sessions,$saved)?'<p class=notice>Alcune sessioni salvate si sovrappongono. Controlla gli orari delle tue scelte.</p>':'').
   renderAgenda($event,true,['saved'=>$saved,'only_saved'=>$onlySaved,'params'=>$params]).'</article>';
  page('La mia agenda',$body,['noindex'=>true]);

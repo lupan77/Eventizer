@@ -188,12 +188,15 @@ function participantSponsorPreference(array $event,array $account,bool $isPost):
 function participantEventHeader(array $event,string $active): string {
  routeEvent($event);
  $params=['e'=>$event['id']];
- $tabs=['participant-event'=>['Dettagli',$params]];
- if(participantAgendaAvailable($event))$tabs['participant-agenda']=['Agenda',$params+['vista'=>'programma']];
- $tabs['participant-address-book']=['Rubrica',$params];
+ $tabs=['details'=>['participant-event','Dettagli',$params]];
+ if(participantAgendaAvailable($event)){
+  $tabs['agenda']=['participant-agenda','Agenda',$params+['vista'=>'programma']];
+  if(in_array($active,['agenda','saved'],true))$tabs['saved']=['participant-agenda','Sessioni salvate',$params];
+ }
+ $tabs['address-book']=['participant-address-book','Rubrica',$params];
  $html=heading($event['title'],'La mia iscrizione').'<nav class=section-tabs aria-label="Sezioni dell’iscrizione">';
- foreach($tabs as $route=>[$label,$link])
-  $html.='<a href="'.h(url($route,$link)).'"'.($route===$active?' aria-current=page':'').'>'.h($label).'</a>';
+ foreach($tabs as $tab=>[$route,$label,$link])
+  $html.='<a href="'.h(url($route,$link)).'"'.($tab===$active?' aria-current=page':'').'>'.h($label).'</a>';
  return $html.'</nav>';
 }
 
@@ -210,7 +213,7 @@ function participantAddressBook(array $event,string $identity): void {
  $eventId=(int)$event['id'];
  $sponsors=participantContactSponsors($eventId,$identity);
  $GLOBALS['event_assets']=true;
- $body='<article class="participant-area booking-detail">'.participantEventHeader($event,'participant-address-book').
+ $body='<article class="participant-area booking-detail">'.participantEventHeader($event,'address-book').
   '<section class="surface event-sponsors" aria-labelledby=participant-address-book-title><h2 id=participant-address-book-title>Rubrica</h2>'.
   ($sponsors?renderSponsorGrid($sponsors,$eventId,'participant-address-book-logo'):
    '<p>Nessuno sponsor ti ha ancora aggiunto alla propria rubrica per questo evento.</p>').'</section></article>';
@@ -222,7 +225,7 @@ function participantBookingPage(array $event,string $identity,bool $test): void 
  $GLOBALS['event_assets']=true;
  $where=eventAddress($event);
  $description=eventDescription($event);
- $body='<article class="participant-area booking-detail">'.participantEventHeader($event,'participant-event').
+ $body='<article class="participant-area booking-detail">'.participantEventHeader($event,'details').
   '<section class="surface booking-summary" aria-labelledby=booking-summary-title>'.
   '<div class=booking-title><h2 id=booking-summary-title>Riepilogo iscrizione</h2>'.
   '<div class=booking-status><span class=pill>Iscrizione confermata</span>'.
