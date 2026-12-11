@@ -329,6 +329,62 @@ if(search){
     });
 }
 
+const memberSearch=document.querySelector("#stand-member-search");
+if(memberSearch){
+    const input=memberSearch.elements.q;
+    const retry=memberSearch.querySelector("button");
+    const status=document.querySelector("#stand-member-status");
+    const results=document.querySelector("#stand-member-results");
+    let timer,controller;
+    const announce=(message,visible=false)=>{
+        status.className=visible?"muted":"sr-only";
+        status.textContent=message;
+    };
+    const updateConfirmation=()=>{
+        const confirm=results.querySelector("button");
+        if(confirm)confirm.disabled=!results.querySelector("input[name=member]:checked");
+    };
+    updateConfirmation();
+    results.addEventListener("change",updateConfirmation);
+    const refresh=async term=>{
+        const current=new AbortController();
+        controller=current;
+        const endpoint=new URL(memberSearch.action);
+        endpoint.searchParams.set("q",term);
+        endpoint.searchParams.set("partial","1");
+        try{
+            const response=await fetch(endpoint,{signal:current.signal,cache:"no-store"});
+            if(!response.ok||response.redirected)throw Error();
+            const fragment=new DOMParser().parseFromString(await response.text(),"text/html").querySelector("#stand-member-results");
+            if(current.signal.aborted)return;
+            if(!fragment)throw Error();
+            results.replaceChildren(...fragment.childNodes);
+            updateConfirmation();
+            announce(results.querySelector("[data-member-message]")?.textContent ?? "Risultati disponibili. Seleziona un utente sponsor.");
+        }catch{
+            if(current.signal.aborted)return;
+            announce("Ricerca non riuscita. Premi Cerca per riprovare.",true);
+            retry.hidden=false;
+        }
+    };
+    const searchMembers=delay=>{
+        clearTimeout(timer);
+        controller?.abort();
+        results.replaceChildren();
+        retry.hidden=true;
+        const term=input.value.trim();
+        if(!term){announce("Ricerca azzerata.");return;}
+        announce("Ricerca in corso…",true);
+        timer=setTimeout(()=>refresh(term),delay);
+    };
+    retry.hidden=true;
+    input.addEventListener("input",()=>searchMembers(200));
+    memberSearch.addEventListener("submit",event=>{
+        event.preventDefault();
+        searchMembers(0);
+    });
+}
+
 const installer = document.querySelector("[data-install-app]");
 if (installer) {
     const invitation = document.querySelector("[data-install-invitation]");
