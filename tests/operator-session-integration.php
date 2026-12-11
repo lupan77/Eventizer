@@ -246,6 +246,36 @@ try{
   expectOperator($redirectsTo($answer,$target),'After the last Staff form, restore the requested URL including any invite.');
  }
 
+ $target='/eventi/other-event/iscriviti?invito=spk12';
+ query("INSERT INTO event_slugs_history(slug,event_id) VALUES('old-other-event',2)");
+ $oldInvite=$request('/eventi/old-other-event/iscriviti?invito=spk12&e=1');
+ expectOperator($oldInvite[0]===302&&in_array('Location: '.$target,$oldInvite[2],true),
+  'An old registration link must preserve the invite and use the historical event, not the query ID.');
+ query("INSERT INTO event_slugs_history(slug,event_id) VALUES('old-event',1)");
+ foreach(['annulla','biglietto'] as $action){
+  $oldLink=$request('/i-miei-eventi/old-event/'.$action);
+  expectOperator($oldLink[0]===302&&in_array('Location: /i-miei-eventi/event/'.$action,$oldLink[2],true),
+   'An old participant email link must redirect to the same action for its event.');
+ }
+
+ [$first,$second]=$staffEvents;
+ $firstQuestions='/i-miei-eventi/'.$first['slug'].'/domande-iscrizione';
+ $secondQuestions='/i-miei-eventi/'.$second['slug'].'/domande-iscrizione';
+ $cookies=[];
+ query("UPDATE people SET staff_questions_pending=true WHERE assigned_staff AND email='other@example.test'");
+ $request($target);
+ $request('/accedi',['csrf'=>$csrf($request('/accedi')),'email'=>'other@example.test']);
+ $answer=$request('/accedi/password',['csrf'=>$csrf($request('/accedi/password')),
+  'email'=>'other@example.test','password'=>$password]);
+ expectOperator($redirectsTo($answer,$firstQuestions),'The first Staff form must be pending after login.');
+ query('UPDATE events SET archived=true WHERE id=?',[$first['id']]);
+ expectOperator($redirectsTo($request($firstQuestions),$secondQuestions),'An archived Staff form must be skipped.');
+ $form=$request($secondQuestions);
+ $formCsrf=$csrf($form);
+ query('UPDATE people SET registered=false WHERE event_id=? AND assigned_staff',[$second['id']]);
+ expectOperator($redirectsTo($request($secondQuestions,['csrf'=>$formCsrf]),$target),
+  'A Staff registration cancelled after rendering its form must not discard the original invitation.');
+
  $cookies=[];
  $request('/accedi');
  $account=one("INSERT INTO portal_accounts(email,password_hash,email_unverified,verified_at)

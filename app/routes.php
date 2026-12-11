@@ -130,16 +130,21 @@ function eventSlug(int $eventId): ?string {
 function bindRoute(array $params): void {
  if(isset($params['event'])){
   unset($_GET['e']);
+  $route=$GLOBALS['route'];
+  $method=$_SERVER['REQUEST_METHOD'];
   $event=one('SELECT id,slug FROM events WHERE slug=?',[$params['event']]);
-  if(!$event&&$GLOBALS['route']==='event'&&$_SERVER['REQUEST_METHOD']==='GET'){
+  if(!$event&&$method==='GET'&&in_array($route,['event','participant-enrol','participant-event',
+   'participant-cancel','participant-ticket-view','participant-staff-questions'],true)){
    $target=one('SELECT e.id,e.slug FROM event_slugs_history old JOIN events e ON e.id=old.event_id
     WHERE old.slug=? AND e.published AND NOT e.archived AND NOT e.test_only',[$params['event']]);
    if($target){
     routeEvent($target);
-    header('Location: '.url('event',['e'=>$target['id']]),true,302);
+    $query=$route==='participant-enrol'&&is_string($_GET['invito']??null)?['invito'=>$_GET['invito']]:[];
+    header('Location: '.url($route,['e'=>$target['id']]+$query),true,302);
     exit;
    }
   }
+  if(!$event&&$route==='participant-staff-questions')return;
   if(!$event)error(404,'Evento non trovato.');
   routeEvent($event);
   $_GET['e']=(string)$event['id'];

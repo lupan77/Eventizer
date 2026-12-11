@@ -447,11 +447,15 @@ function participantPortal(string $route,bool $isPost): void {
  if(in_array($route,['participant-cancel','participant-sharing','participant-ticket','participant-ticket-view','participant-wallet','participant-agenda','participant-feedback','participant-ticket-resend','participant-staff-questions'],true)){
   $eventId=id('e');
   $event=$eventId?participantEvents($identity,$eventId)[0]??null:null;
+  if($route==='participant-staff-questions'){
+   if(!$event)resumeAfterStaffQuestions($identity);
+   participantStaffQuestions($event,$identity,$isPost);
+   return;
+  }
   if(!$event)error(404,'Iscrizione non disponibile.');
   $testEvent=flag($event['test_only']);
   $account=participantEventAccount($identity,$testEvent);
   if(!$account)error(404,'Profilo non disponibile.');
-  if($route==='participant-staff-questions'){participantStaffQuestions($event,$identity,$isPost);return;}
   if($route==='participant-ticket-resend'){
    if(!$isPost)error(405,'Operazione non disponibile.');
    $booking=participantBookingRows($eventId,$account)[0]??error(404,'Biglietto non disponibile.');

@@ -100,33 +100,41 @@ function pendingStaffEvent(string $identity): ?array {
  return null;
 }
 
-function saveStaffRegistrationAnswers(int $eventId,string $identity): void {
- atomic(function()use($eventId,$identity){
+function saveStaffRegistrationAnswers(int $eventId,string $identity): bool {
+ return atomic(function()use($eventId,$identity){
   $current=one('SELECT * FROM events WHERE id=? AND NOT archived AND NOT test_only
    AND NOT manually_completed AND end_at>CURRENT_TIMESTAMP FOR UPDATE',[$eventId]);
-  if(!$current)throw new DomainException('Le domande di iscrizione non sono più disponibili.');
-  $answers=submittedEventAnswers($current,'staff',visibleOnly:true);
+  if(!$current||!visibleRegistrationFields($current,'staff'))return false;
   [$owner,$args]=participantBookingOwner($identity);
-  if(!query("UPDATE people p SET staff_questions_pending=false,
+  if(!rows("SELECT p.id FROM people p
+   WHERE p.event_id=? AND p.eligible AND p.registered AND p.staff_questions_pending AND $owner
+   ORDER BY p.id FOR UPDATE",[$eventId,...$args]))return false;
+  $answers=submittedEventAnswers($current,'staff',visibleOnly:true);
+  return query("UPDATE people p SET staff_questions_pending=false,
    registration_answers=jsonb_strip_nulls(registration_answers || CAST(? AS jsonb))
    WHERE p.event_id=? AND p.eligible AND p.registered AND p.staff_questions_pending AND $owner",
-   [$answers,$eventId,...$args])->rowCount())
-   throw new DomainException('Le domande di iscrizione sono già state completate o non sono più disponibili.');
+   [$answers,$eventId,...$args])->rowCount()>0;
  });
+}
+
+function resumeAfterStaffQuestions(string $identity,?int $eventId=null): never {
+ if($eventId===null)flash('Le domande di iscrizione non sono più disponibili.');
+ if(isset($_SESSION['participant_after_staff'])){
+  $return=$_SESSION['participant_after_staff'];
+  unset($_SESSION['participant_after_staff']);
+  continueParticipantSignIn(...$return);
+ }
+ if($next=pendingStaffEvent($identity))amvRedirect('participant-staff-questions',['e'=>$next['id']]);
+ if($eventId!==null)amvRedirect('participant-event',['e'=>$eventId]);
+ amvRedirect('participant-home');
 }
 
 function participantStaffQuestions(array $event,string $identity,bool $isPost): void {
  $eventId=(int)$event['id'];
  $pending=flag($event['staff_questions_pending'])&&!eventCompleted($event)&&visibleRegistrationFields($event,'staff');
  if(!$pending||$isPost){
-  if($pending)saveStaffRegistrationAnswers($eventId,$identity);
-  if(isset($_SESSION['participant_after_staff'])){
-   $return=$_SESSION['participant_after_staff'];
-   unset($_SESSION['participant_after_staff']);
-   continueParticipantSignIn(...$return);
-  }
-  if($next=pendingStaffEvent($identity))amvRedirect('participant-staff-questions',['e'=>$next['id']]);
-  amvRedirect('participant-event',['e'=>$eventId]);
+  if($pending&&!saveStaffRegistrationAnswers($eventId,$identity))resumeAfterStaffQuestions($identity);
+  resumeAfterStaffQuestions($identity,$eventId);
  }
  page('Domande di iscrizione',heading('Domande di iscrizione',$event['title']).'<section class="surface setup">'.
   '<p>Sei già iscritto come Staff. Le risposte sono facoltative: puoi proseguire anche senza compilare i campi.</p>'.

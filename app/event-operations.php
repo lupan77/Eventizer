@@ -210,7 +210,15 @@ function eventReminderPreview(array $event): string {
   (walletProviders()&&walletEventOpen($event)?eventMailLinks(['Salva il biglietto nel Wallet'=>'#']):'');
 }
 
-function queueEventOperations(): void {
+function queueEventOperations(): array {
+ $errors=[];
+ $prepare=static function(string $operation,int $eventId,callable $work)use(&$errors): void {
+  try{atomic($work);}
+  catch(Throwable $exception){
+   $errors[$operation.'-'.$eventId]='Preparazione '.$operation.' non riuscita per l’evento #'.$eventId.': '.
+    ($exception instanceof DomainException?$exception->getMessage():$exception::class.'.');
+  }
+ };
  $list=rows('SELECT id FROM events WHERE waitlist_enabled AND published AND NOT archived AND start_at>clock_timestamp()
   AND NOT test_only AND NOT manually_completed
   AND (registrations_open_at IS NULL OR registrations_open_at<=clock_timestamp())
@@ -218,7 +226,7 @@ function queueEventOperations(): void {
   AND EXISTS(SELECT 1 FROM event_waitlist WHERE event_id=events.id AND NOT expired
    AND (offer_until IS NULL OR offer_until<=clock_timestamp()))
   ORDER BY start_at,id');
- foreach($list as $item)atomic(function()use($item){
+ foreach($list as $item)$prepare('lista d’attesa',(int)$item['id'],static function()use($item){
   $event=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$item['id']]);
   if($event)promoteWaitlist($event);
  });
@@ -232,7 +240,7 @@ function queueEventOperations(): void {
    AND NOT a.test_only AND a.email_unverified)
   AND NOT EXISTS(SELECT 1 FROM event_reminders r WHERE r.person_id=p.id AND r.badge=p.badge AND r.starts_at=e.start_at)
   ORDER BY e.start_at,p.id LIMIT 100",[EVENT_REMINDER_CATCHUP_HOURS]);
- foreach($reminders as $event)atomic(function()use($event){
+ foreach($reminders as $event)$prepare('promemoria',(int)$event['id'],static function()use($event){
   $inserted=query('INSERT INTO event_reminders(person_id,badge,starts_at)
    SELECT id,badge,CAST(? AS timestamptz) FROM people WHERE id=? AND badge=? AND eligible AND registered AND checked_in IS NULL
    ON CONFLICT DO NOTHING',[$event['start_at'],$event['person_id'],$event['badge']])->rowCount();
@@ -242,6 +250,7 @@ function queueEventOperations(): void {
   enqueuePortalMail('live','reminder',$event['email'],'Promemoria | '.$event['title'],$body,$expires,
    ['badge'=>$event['badge'],'event_id'=>(int)$event['id'],'reminder_start'=>$event['start_at']],[],$links,$formatted);
  });
+ return array_values($errors);
 }
 
 const DESK_METRIC_LABELS=[

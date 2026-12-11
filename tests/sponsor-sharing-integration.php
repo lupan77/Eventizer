@@ -31,14 +31,16 @@ if(isset($argv[1])){
  if($argv[5]==='PARTIAL')$_GET['partial']='1';
  $saving=$argv[5]==='POST';
  if($saving)$_POST=$route==='stand-config'?['action'=>$argv[4]==='remove-user'?'remove-user':'add-user','member'=>$argv[3]]:
-  ['action'=>'complete-profile','company'=>'New company','job'=>'Replacement'];
- stand($route,$saving);
+  (isset($argv[6])?json_decode($argv[6],true,512,JSON_THROW_ON_ERROR):['action'=>'complete-profile','company'=>'New company','job'=>'Replacement']);
+ try{stand($route,$saving);}
+ catch(DomainException $ex){error(400,$ex->getMessage());}
  exit;
 }
 
-function runSponsorRequest(string $route,int $stand,int $person,string $kind='',bool $saving=false,bool $partial=false): string {
+function runSponsorRequest(string $route,int $stand,int $person,string $kind='',bool $saving=false,bool $partial=false,?array $post=null): string {
  $process=proc_open([PHP_BINARY,'-d','display_errors=stderr','-d','error_reporting=-1',
-  __FILE__,$route,(string)$stand,(string)$person,$kind,$saving?'POST':($partial?'PARTIAL':'GET')],
+  __FILE__,$route,(string)$stand,(string)$person,$kind,($saving||$post!==null)?'POST':($partial?'PARTIAL':'GET'),
+  ...($post===null?[]:[json_encode($post,JSON_THROW_ON_ERROR)])],
   [1=>['pipe','w'],2=>['pipe','w']],$pipes);
  checkSponsorSharing(is_resource($process),'Starting the sponsor request failed.');
  $output=stream_get_contents($pipes[1]);fclose($pipes[1]);
@@ -234,8 +236,9 @@ runSponsorRequest('stand-config',$firstStand['s'],$candidateIds['Candidate'],sav
 $detail=runSponsorRequest('stand-contact',$firstStand['s'],$person);
 checkSponsorSharing(str_contains($detail,'Completa azienda e ruolo')&&str_contains($detail,'name="company"')&&
  !str_contains($detail,'name="job"'),'The existing contact must offer only the remaining empty profile field.');
-checkSponsorSharing(str_contains($detail,'Scarica appuntamento (.ics)')&&str_contains($detail,'14:30'),
- 'The saved appointment and download must appear in the acquired contact.');
+checkSponsorSharing(str_contains($detail,'Scarica appuntamento (.ics)')&&str_contains($detail,'value="2027-07-14"')&&
+ str_contains($detail,'value="14:30"')&&str_contains($detail,'<option value=online selected>'),
+ 'The acquired contact must offer a download and prefill the editable appointment in Italian time.');
 checkSponsorSharing(!completeStandProfile($secondStand,$person,'Other stand company',''),
  'A stand without an acquired contact must not be able to complete its profile.');
 query("UPDATE contacts SET notes='Saved note',revision=3 WHERE sponsor_id=? AND person_id=?",[$firstStand['s'],$person]);
@@ -244,6 +247,32 @@ checkSponsorSharing(one('SELECT company,job FROM portal_accounts WHERE id=?',[$a
  one('SELECT notes,revision FROM contacts WHERE sponsor_id=? AND person_id=?',[$firstStand['s'],$person])===['notes'=>'Saved note','revision'=>3]&&
  !str_contains(runSponsorRequest('stand-contact',$firstStand['s'],$person),'Completa azienda e ruolo'),
  'Completion must fill the missing field, preserve the existing profile and follow-up, and hide the completed form.');
+
+$saveContact=fn(array $post): string=>runSponsorRequest('stand-contact',$firstStand['s'],$person,post:$post+[
+ 'notes'=>'Saved note','tags'=>'Demo, Call','follow_up'=>'in_progress','assignee'=>(string)$candidateUser]);
+$downloadAppointment=fn(): string=>runSponsorRequest('stand-appointment',$firstStand['s'],$person);
+$saveContact(['revision'=>'3','remove_appointment'=>'1','appointment_date'=>'2027-07-14',
+ 'appointment_time'=>'14:30','appointment_mode'=>'online']);
+checkSponsorSharing(str_contains($downloadAppointment(),'Appuntamento non disponibile')&&
+ !str_contains(runSponsorRequest('stand-contact',$firstStand['s'],$person),'Scarica appuntamento (.ics)'),
+ 'Removing an appointment must also remove its download, even when the form includes the old fields.');
+checkSponsorSharing(str_contains($saveContact(['revision'=>'4','appointment_date'=>'2027-07-15']),'indica una data')&&
+ str_contains($downloadAppointment(),'Appuntamento non disponibile'),
+ 'An incomplete appointment must be rejected without creating a download.');
+$saveContact(['revision'=>'4','appointment_date'=>'2027-07-15','appointment_time'=>'16:00','appointment_mode'=>'online']);
+checkSponsorSharing(str_contains($downloadAppointment(),"DTSTART:20270715T140000Z\r\n"),
+ 'A stand must be able to schedule an appointment from a contact that is already in its address book.');
+checkSponsorSharing(str_contains($saveContact(['revision'=>'4','remove_appointment'=>'1']),'Scheda da verificare')&&
+ str_contains($downloadAppointment(),"DTSTART:20270715T140000Z\r\n"),
+ 'A stale contact form must not remove a newer appointment.');
+$saveContact(['revision'=>'5','appointment_date'=>'2027-08-03','appointment_time'=>'11:15','appointment_mode'=>'in_person',
+ 'follow_up'=>'completed','tags'=>'Demo, Incontro','notes'=>'Updated note']);
+$updated=$downloadAppointment();
+checkSponsorSharing(str_contains($updated,"DTSTART:20270803T091500Z\r\n")&&str_contains($updated,"LOCATION:In presenza\r\n")&&
+ one('SELECT c.follow_up,c.tags,c.notes,a.user_id FROM contacts c JOIN contact_assignments a USING(sponsor_id,person_id)
+  WHERE c.sponsor_id=? AND c.person_id=?',[$firstStand['s'],$person])===
+  ['follow_up'=>'completed','tags'=>'Demo, Incontro','notes'=>'Updated note','user_id'=>$candidateUser],
+ 'Appointment changes must update the download and save alongside the stand follow-up fields.');
 
 query("UPDATE people SET company='Event company',job='Event role',registered=true WHERE id=?",[$person]);
 query("UPDATE events SET start_at=now()-interval '2 days',end_at=now()-interval '1 day' WHERE id=?",[$event]);
@@ -265,7 +294,8 @@ checkSponsorSharing(!str_contains(runSponsorRequest('stand-config',$firstStand['
  'Archived stands must neither offer nor accept member removal.');
 $archived=runSponsorRequest('stand-contact',$firstStand['s'],$person);
 checkSponsorSharing(str_contains($archived,'Blocked Participant')&&str_contains($archived,'Event company')&&
- str_contains($archived,'<dd>Saved note</dd>')&&str_contains($archived,'>Rubrica</a>')&&
+ str_contains($archived,'<dd>Updated note</dd>')&&str_contains($archived,'>Rubrica</a>')&&
+ str_contains($archived,'Scarica appuntamento (.ics)')&&!str_contains($archived,'name="appointment_date"')&&
  !str_contains($archived,'Completa azienda e ruolo')&&!str_contains($archived,'Salva scheda')&&
  !str_contains($archived,'Scansiona'),
  'An archived stand contact must show its saved data and address book link without editing or scanning controls.');

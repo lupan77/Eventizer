@@ -17,6 +17,11 @@ if(isset($argv[1])){
  $db->exec('SET search_path TO amv_web, pg_catalog');
  $admin=one("SELECT id,version FROM users WHERE email='slug-admin@example.test'");
  $_SESSION=['uid'=>$admin['id'],'version'=>$admin['version']];
+ if($argv[2]==='--duplicate'){
+  $_GET['e']=$argv[1];
+  management('admin-duplicate',true);
+  exit;
+ }
  $_POST=['slug'=>$argv[2],'title'=>'Slug test','locality'=>'Treviso','start'=>'2030-03-02T12:00','end'=>'2030-03-02T18:00',
   'capacity'=>'10','pin_limit'=>'5','published'=>'1'];
  try{saveEventEditor((int)$argv[1]);}
@@ -130,6 +135,15 @@ checkLifecycle(one('SELECT 1 FROM users WHERE id=?',[$uid])!==null&&
 
 query("INSERT INTO users(name,email,admin) VALUES('Slug admin','slug-admin@example.test',true)");
 $pastId=(int)$past['id'];
+$staffCount=static fn(int $event): int=>(int)one("SELECT count(*) AS n FROM people WHERE event_id=?
+ AND email='slug-admin@example.test' AND registered AND eligible AND badge_kind='staff'",[$event])['n'];
+checkLifecycle(saveLifecycleEvent($pastId,'--duplicate')==='','Duplicating the past event must succeed.');
+$copy=(int)one("SELECT id FROM events WHERE title='Past (copia)' AND NOT published")['id'];
+checkLifecycle($copy>0&&$staffCount($copy)===0,'Duplicating a past event must not create historical Staff registrations.');
+checkLifecycle(saveLifecycleEvent($copy,'past-copy')===''&&$staffCount($copy)===1&&$staffCount($pastId)===0,
+ 'Saving future dates on the copy must enroll the active admin only on the copy.');
+checkLifecycle(saveLifecycleEvent($copy,'past-copy')===''&&$staffCount($copy)===1,
+ 'Saving again must not duplicate the Staff registration.');
 checkLifecycle(saveLifecycleEvent(0,'past')==='slug','An assigned slug must be rejected by the editor.');
 checkLifecycle(saveLifecycleEvent($pastId,'past-updated')===''&&
  (int)one("SELECT event_id FROM event_slugs_history WHERE slug='past'")['event_id']===$pastId,
