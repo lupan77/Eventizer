@@ -6,6 +6,7 @@ const SPONSOR_EXPORTS=[
  'contacts'=>'CSV dei contatti dello stand','registrants'=>'CSV degli iscritti','present'=>'CSV dei soli presenti',
 ];
 const SPONSOR_FOLLOW_UP=['pending'=>'Da ricontattare','in_progress'=>'In corso','completed'=>'Completato'];
+const STAND_APPOINTMENT_MODES=['in_person'=>'In presenza','online'=>'Online'];
 const SPONSOR_CONSENT='p.sharing AND p.eligible
  AND NOT EXISTS(SELECT 1 FROM portal_accounts a
   WHERE a.identity_email=lower(btrim(p.email)) AND NOT a.test_only AND a.email_unverified)';
@@ -49,7 +50,7 @@ function manageSponsors(int $e,bool $saving): void {
    '<p>'.(flag($s['active'])?'Stand attivo':'Stand disattivato').'</p>'.($archived?'':'<div class=row>'.
    a('admin-sponsor-edit','Modifica sponsor',['e'=>$e,'s'=>$s['id']],'button secondary').
    ($globalAdmin?a('admin-sponsors','Utenti associati ('.$s['members'].')',['e'=>$e,'s'=>$s['id']],'button secondary'):'').'</div>').'</section>';
- page('Sponsor',$html.($archived?'':'<section class=surface><h2>Nuovo sponsor</h2>'.sponsorEditorForm($e,null).'</section>').'</div>');
+ page('Sponsor',$html.($archived||!$globalAdmin?'':'<section class=surface><h2>Nuovo sponsor</h2>'.sponsorEditorForm($e,null).'</section>').'</div>');
 }
 
 function sponsorForAdmin(int $eventId,int $id): array {
@@ -93,13 +94,12 @@ function editSponsor(int $eventId,bool $saving): void {
 }
 
 function saveSponsor(array $event,?array $sponsor): never {
+ if(!$sponsor)admin();
  $globalAdmin=flag(me()['admin']);
  if(!$globalAdmin&&(isset($_POST['registrants_export'])||isset($_POST['full_export'])||isset($_POST['publish_export'])))admin();
  $name=field('name',480);
  if($name===''||mb_strlen($name)>120)throw new DomainException('Inserisci un nome di massimo 120 caratteri.');
- $logo=($_FILES['sponsor_logo']['error']??UPLOAD_ERR_NO_FILE)===UPLOAD_ERR_NO_FILE?null:brandImageUpload('sponsor_logo');
- $remove=isset($_POST['remove_logo']);
- if($logo!==null&&$remove)throw new DomainException('Scegli se rimuovere o sostituire il logo.');
+ [$logo,$remove]=sponsorLogoInput();
  $eventId=(int)$event['id'];
  [$id,$assignable]=atomic(function()use($eventId,$sponsor,$name,$logo,$remove,$globalAdmin){
   $current=one('SELECT test_only,('.ROLE_ASSIGNABLE_EVENT.') AS assignable FROM events e WHERE id=? AND NOT archived FOR UPDATE',[$eventId]);
@@ -125,6 +125,13 @@ function saveSponsor(array $event,?array $sponsor): never {
  $associateUsers=!$sponsor&&$globalAdmin&&$assignable;
  flash($sponsor?'Sponsor aggiornato.':($associateUsers?'Sponsor creato. Ora puoi associare gli utenti.':'Sponsor creato.'));
  amvRedirect($associateUsers?'admin-sponsors':'admin-sponsor-edit',['e'=>$eventId,'s'=>$id]);
+}
+
+function sponsorLogoInput(): array {
+ $logo=($_FILES['sponsor_logo']['error']??UPLOAD_ERR_NO_FILE)===UPLOAD_ERR_NO_FILE?null:brandImageUpload('sponsor_logo');
+ $remove=isset($_POST['remove_logo']);
+ if($logo!==null&&$remove)throw new DomainException('Scegli se rimuovere o sostituire il logo.');
+ return [$logo,$remove];
 }
 
 function outputSponsorLogo(int $eventId,int $sponsorId): never {
@@ -242,6 +249,7 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
 function stand(string $r,bool $p): void {
  $sid=id('s');$s=sponsor($sid);$eid=(int)$s['event_id'];
  $params=['e'=>$eid,'s'=>$sid];
+ $GLOBALS['stand_navigation']=$params;
  $archived=flag($s['archived']);
  if($archived&&$p)error(409,'L’evento è archiviato. Lo stand è in sola lettura.');
  if($r==='stand-logo'){if($p)error(405,'Operazione non disponibile.');outputSponsorLogo($eid,$sid);}
@@ -251,6 +259,13 @@ function stand(string $r,bool $p): void {
  }
  if($r==='stand-contact'){
   standContact($s,$params,$p);return;
+ }
+ if($r==='stand-config'){
+  standConfiguration($s,$params,$p);return;
+ }
+ if($r==='stand-appointment'){
+  if($p)error(405,'Operazione non disponibile.');
+  downloadStandAppointment($s,$params,id('person'));
  }
  $published=$s['export_until']&&strtotime($s['export_until'])>time()&&eventCompleted($s);
  $available=['contacts'=>true,'registrants'=>$published&&flag($s['registrants_export']),'present'=>$published&&flag($s['full_export'])];
@@ -295,7 +310,136 @@ function stand(string $r,bool $p): void {
   'riepilogo'=>standSummary($params),
   default=>standScanner($params,'Apri fotocamera'),
  };
- page('Area sponsor',$title.($archived?'<p class=muted>Evento archiviato · Sola lettura</p>':'').standTabs($params,$tab,$archived).$content);
+ page('Area sponsor',$title.standWebsiteLink($s['website']).
+  ($archived?'<p class=muted>Evento archiviato · Sola lettura</p>':'').standTabs($params,$tab,$archived).$content);
+}
+
+function standWebsite(string $value): string {
+ if($value!==''&&(!filter_var($value,FILTER_VALIDATE_URL)||!in_array(strtolower(parse_url($value,PHP_URL_SCHEME)??''),['http','https'],true)
+  ||parse_url($value,PHP_URL_USER)!==null))
+  throw new DomainException('Inserisci un indirizzo completo del sito web (https:// o http://).');
+ return $value;
+}
+
+function standWebsiteLink(string $website): string {
+ return $website===''?'':'<p><a rel="noreferrer" href="'.h($website).'">Sito web dello sponsor</a></p>';
+}
+
+function standCandidateQuery(): string {
+ return "SELECT p.id,p.first_name,p.last_name,lower(btrim(p.email)) AS email,u.id AS user_id,
+  u.password_hash IS NULL AS needs_password
+  FROM people p
+  LEFT JOIN users u ON u.identity_email=lower(btrim(p.email)) AND NOT u.test_only
+  WHERE p.event_id=? AND p.eligible AND p.registration_kind='sponsor'
+  AND ((u.id IS NOT NULL AND u.active) OR (u.id IS NULL AND EXISTS(
+   SELECT 1 FROM portal_accounts a WHERE a.identity_email=lower(btrim(p.email)) AND NOT a.test_only AND NOT a.email_unverified
+  )))
+  AND NOT EXISTS(SELECT 1 FROM users other WHERE other.identity_email=u.identity_email AND NOT other.test_only AND other.id<>u.id)
+  AND NOT EXISTS(SELECT 1 FROM sponsor_users m WHERE m.sponsor_id=? AND m.user_id=u.id)";
+}
+
+function addStandMember(array $params,int $person,int $actor): bool {
+ return atomic(function()use($params,$person,$actor){
+  query('SELECT pg_advisory_xact_lock(68170425)');
+  $email=one('SELECT lower(btrim(email)) AS email FROM people WHERE event_id=? AND id=?',[$params['e'],$person])['email']??null;
+  if($email===null)throw new DomainException('Utente sponsor non disponibile per questo evento.');
+  query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$email]);
+  if(!one('SELECT 1 FROM sponsors s JOIN events e ON e.id=s.event_id
+   JOIN sponsor_users m ON m.sponsor_id=s.id AND m.user_id=?
+   JOIN users u ON u.id=m.user_id AND u.active AND NOT u.test_only
+   WHERE e.id=? AND s.id=? AND s.active AND e.sponsors_open AND '.ROLE_ASSIGNABLE_EVENT.' FOR UPDATE OF s,e',
+   [$actor,$params['e'],$params['s']]))
+   throw new DomainException('Non puoi aggiungere utenti a questo stand.');
+  $candidate=one(standCandidateQuery().' AND p.id=? AND lower(btrim(p.email))=? FOR SHARE OF p',
+   [$params['e'],$params['s'],$person,$email]);
+  if(!$candidate)throw new DomainException('Utente sponsor non disponibile o già associato.');
+  $needsPassword=flag($candidate['needs_password']);
+  if($needsPassword&&mailMode(participantMailSettings())!=='graph')
+   throw new DomainException('La prima password operativa richiede la verifica via email. Contatta l’amministratore.');
+  $uid=$candidate['user_id'];
+  if($uid===null){
+   $uid=one('INSERT INTO users(name,email) VALUES(?,?) RETURNING id',
+    [trim($candidate['first_name'].' '.$candidate['last_name']),$candidate['email']])['id'];
+   query('UPDATE portal_accounts SET password_version=password_version+1 WHERE identity_email=? AND NOT test_only',[$email]);
+  }
+  query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?)',[$uid,$params['s']]);
+  audit('accesso sponsor assegnato',$params['e'],$params['s']);
+  return $needsPassword;
+ });
+}
+
+function standConfiguration(array $stand,array $params,bool $saving): void {
+ $actor=(int)me()['id'];
+ if($saving){
+  $action=field('action');
+  if($action==='add-user'){
+   $person=filter_var(field('member',19),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+   if($person===false)throw new DomainException('Scegli un utente sponsor.');
+   $needsPassword=addStandMember($params,$person,$actor);
+   flash($needsPassword?'Utente associato. Dovrà impostare la prima password operativa per accedere.':'Utente associato.');
+  }elseif($action==='profile'){
+   $website=standWebsite(field('website',2048));
+   [$logo,$remove]=sponsorLogoInput();
+   atomic(function()use($params,$actor,$website,$logo,$remove){
+    query('SELECT pg_advisory_xact_lock(68170425)');
+    $current=one('SELECT 1 FROM sponsors s JOIN events e ON e.id=s.event_id
+     JOIN sponsor_users m ON m.sponsor_id=s.id AND m.user_id=?
+     JOIN users u ON u.id=m.user_id AND u.active AND NOT u.test_only
+     WHERE e.id=? AND s.id=? AND s.active AND e.sponsors_open AND NOT e.archived AND NOT e.test_only
+     FOR UPDATE OF s,e FOR SHARE OF u FOR KEY SHARE OF m',[$actor,$params['e'],$params['s']]);
+    if(!$current)throw new DomainException('Configurazione dello stand non disponibile.');
+    query("UPDATE sponsors SET website=?,logo=CASE WHEN ?=1 THEN NULL ELSE coalesce(decode(?,'base64'),logo) END WHERE id=?",
+     [$website,(int)$remove,$logo===null?null:base64_encode($logo),$params['s']]);
+    audit('profilo sponsor aggiornato',$params['e'],$params['s']);
+   });
+   flash('Configurazione aggiornata.');
+  }else error(405,'Operazione non disponibile.');
+  amvRedirect('stand-config',$params);
+ }
+ $archived=flag($stand['archived']);
+ $html=heading('Configurazione',$stand['name']).'<section class="surface setup"><h2>Profilo aziendale</h2>'.
+  (flag($stand['has_logo'])?sponsorMark($stand,'stand-logo',$params['e']):'');
+ if($archived)$html.=standWebsiteLink($stand['website']).'<p class=muted>Evento archiviato · Sola lettura</p>';
+ else{
+  $html.='<form method=post enctype="multipart/form-data" action="'.h(url('stand-config',$params)).'">'.
+   csrf().'<input type=hidden name=action value=profile>'.
+   '<label>Logo dell’azienda (facoltativo)<input type=file name=sponsor_logo accept="'.BRAND_IMAGE_ACCEPT.'"></label>'.
+   '<p class=muted>JPG, PNG, WebP o SVG statico fino a 2 MB.</p>'.
+   (flag($stand['has_logo'])?check('Rimuovi il logo attuale','remove_logo'):'').
+   in('Sito web dell’azienda (facoltativo)','website',$stand['website'],'url',false,'maxlength=2048 placeholder="https://"').
+   button('Salva profilo aziendale').'</form>';
+ }
+ $html.='</section><section class="surface setup"><h2>Utenti dello stand</h2><ul class=list>';
+ foreach(standTeam($params['s']) as $operator)
+  $html.='<li><div><strong>'.h($operator['name']).'</strong><small>'.h($operator['email']).'</small></div></li>';
+ $html.='</ul>';
+ $assignable=!$archived&&one('SELECT 1 FROM events e WHERE e.id=? AND '.ROLE_ASSIGNABLE_EVENT,[$params['e']]);
+ if($assignable){
+  $term=$_GET['q']??'';
+  if(!is_string($term)||!preg_match('//u',$term)||str_contains($term,"\0")||mb_strlen($term)>120)
+   throw new DomainException('Inserisci un termine di ricerca di massimo 120 caratteri.');
+  $term=trim($term);
+  $html.='<p class=muted>Puoi aggiungere solo utenti con categoria Sponsor per questo evento.</p><form method=get action="'.
+   h(url('stand-config',$params)).'">'.in('Cerca per nome o cognome','q',$term,'search',true,'maxlength=120').
+   button('Cerca','secondary').'</form>';
+  if($term!==''){
+   $matches=rows(standCandidateQuery()." AND EXISTS(SELECT 1 FROM (VALUES (concat_ws(' ',p.first_name,p.last_name)),
+    (concat_ws(' ',p.last_name,p.first_name))) AS names(label) WHERE strpos(lower(label),lower(?))>0)
+    ORDER BY lower(p.last_name),lower(p.first_name),p.id LIMIT 26",[$params['e'],$params['s'],$term]);
+   if(!$matches)$html.='<p class=muted>Nessun utente sponsor disponibile corrisponde alla ricerca.</p>';
+   else{
+    $html.='<ul class=list>';
+    foreach(array_slice($matches,0,25) as $candidate)
+     $html.='<li><div><strong>'.h($candidate['first_name'].' '.$candidate['last_name']).'</strong><small>'.
+      h($candidate['email']).'</small></div>'.post('stand-config',$params).
+      '<input type=hidden name=action value=add-user><input type=hidden name=member value="'.h($candidate['id']).'">'.
+      button('Aggiungi','secondary').'</form></li>';
+    $html.='</ul>';
+    if(count($matches)>25)$html.='<p class=muted>Troppi risultati. Specifica meglio il nome o il cognome.</p>';
+   }
+  }
+ }elseif(!$archived)$html.='<p class=muted>Puoi aggiungere utenti solo agli stand degli eventi attivi.</p>';
+ page('Configurazione',$html.'</section>');
 }
 
 function standTab(): string {
@@ -320,12 +464,50 @@ function standScanner(array $params,string $label): string {
   '<script defer src="'.h(asset('jsqr.js')).'"></script><script defer src="'.h(asset('scanner.js').'?v=3').'"></script></section>';
 }
 
-function saveStandCapture(array $params,int $person,string $code,int $operator,string $company,string $job): bool {
- return atomic(function()use($params,$person,$code,$operator,$company,$job){
-  $written=query('INSERT INTO contacts(event_id,sponsor_id,person_id,captured_by)
-   SELECT p.event_id,?,p.id,? FROM people p WHERE p.id=? AND p.event_id=? AND p.badge=? AND '.SPONSOR_SHAREABLE.'
+function standAppointment(string $date,string $time,string $mode): array {
+ if($date===''&&$time===''&&$mode==='')return [null,null];
+ $local=$date.' '.$time;
+ $start=preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}\z/',$local)?
+  DateTimeImmutable::createFromFormat('!Y-m-d H:i',$local,new DateTimeZone('Europe/Rome')):false;
+ if(!$start||$start->format('Y-m-d H:i')!==$local||str_starts_with($local,'0000-')||!isset(STAND_APPOINTMENT_MODES[$mode]))
+  throw new DomainException('Per l’appuntamento indica una data, un orario e una modalità validi.');
+ return [$start->format(DATE_ATOM),$mode];
+}
+
+function standAppointmentFields(): string {
+ return '<fieldset><legend>Appuntamento (facoltativo)</legend><div class=split>'.
+  in('Data','appointment_date','','date',false).in('Orario (ora italiana)','appointment_time','','time',false).
+  '</div><label>Modalità<select name=appointment_mode><option value="">Scegli una modalità</option>'.
+  '<option value=in_person>In presenza</option><option value=online>Online</option></select></label></fieldset>';
+}
+
+function standAppointmentSummary(array $contact,array $detail): string {
+ if($contact['appointment_at']===null)return '';
+ return '<h3>Appuntamento</h3><p>'.h(formatEventTime($contact['appointment_at']).' · '.
+  STAND_APPOINTMENT_MODES[$contact['appointment_mode']]).'</p><p>'.
+  a('stand-appointment','Scarica appuntamento (.ics)',$detail,'button secondary').'</p>';
+}
+
+function downloadStandAppointment(array $stand,array $params,int $person): never {
+ $contact=one('SELECT p.first_name,p.last_name,c.captured,c.appointment_at,c.appointment_mode'.
+  STAND_CONTACTS.' AND p.id=? AND c.appointment_at IS NOT NULL',[$params['s'],$params['e'],$person]);
+ if(!$contact)error(404,'Appuntamento non disponibile per questo stand.');
+ $uid=hash('sha256',$params['e'].'|'.$params['s'].'|'.$person.'|'.($_SERVER['SERVER_NAME']??'amv'));
+ outputCalendar(['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Eventizer//Portale Eventi//IT','BEGIN:VEVENT',
+  'UID:'.$uid.'@amv','DTSTAMP:'.calendarUtc($contact['captured']),'DTSTART:'.calendarUtc($contact['appointment_at']),
+  'SUMMARY:'.calendarText($stand['name'].' - '.$contact['first_name'].' '.$contact['last_name']),
+  'DESCRIPTION:'.calendarText($stand['title']),
+  'LOCATION:'.calendarText(STAND_APPOINTMENT_MODES[$contact['appointment_mode']]),'END:VEVENT','END:VCALENDAR'],
+  'appuntamento-eventizer.ics');
+}
+
+function saveStandCapture(array $params,int $person,string $code,int $operator,string $company,string $job,
+ ?string $appointmentAt=null,?string $appointmentMode=null): bool {
+ return atomic(function()use($params,$person,$code,$operator,$company,$job,$appointmentAt,$appointmentMode){
+  $written=query('INSERT INTO contacts(event_id,sponsor_id,person_id,captured_by,appointment_at,appointment_mode)
+   SELECT p.event_id,?,p.id,?,CAST(? AS timestamptz),? FROM people p WHERE p.id=? AND p.event_id=? AND p.badge=? AND '.SPONSOR_SHAREABLE.'
    FOR SHARE OF p ON CONFLICT (sponsor_id,person_id) DO NOTHING',
-   [$params['s'],$operator,$person,$params['e'],$code])->rowCount();
+   [$params['s'],$operator,$appointmentAt,$appointmentMode,$person,$params['e'],$code])->rowCount();
   if(!$written)return false;
   if($company!==''||$job!=='')completeStandProfile($params,$person,$company,$job);
   return true;
@@ -367,7 +549,9 @@ function standCapture(array $stand,array $params): void {
   amvRedirect('stand-contact',$detail);
  }
  if(isset($_POST['confirm'])){
-  $written=saveStandCapture($params,(int)$person['id'],$code,(int)me()['id'],field('company',160),field('job',160));
+  [$appointmentAt,$appointmentMode]=standAppointment(field('appointment_date',10),field('appointment_time',5),field('appointment_mode',12));
+  $written=saveStandCapture($params,(int)$person['id'],$code,(int)me()['id'],field('company',160),field('job',160),
+   $appointmentAt,$appointmentMode);
   if(!$written&&!one('SELECT 1'.STAND_CONTACTS.' AND p.id=?',[$params['s'],$params['e'],$person['id']]))
    error(404,'Contatto non più disponibile per questo stand.');
   flash($written?'Contatto registrato.':'Contatto già acquisito da questo stand.');
@@ -377,7 +561,7 @@ function standCapture(array $stand,array $params): void {
  page('Conferma contatto',heading('Conferma contatto',$stand['name']).'<section class=surface><p>'.
   h($person['first_name'].' '.$person['last_name']).'</p>'.($known===''?'':'<p>'.h($known).'</p>').post('stand-capture',$params).
   '<input type=hidden name=code value="'.h($code).'"><input type=hidden name=confirm value=1>'.
-  standProfileFields($person).
+  standProfileFields($person).standAppointmentFields().
   button('Registra contatto').'</form><p>'.a('stand','Torna alla rubrica',$params+['scheda'=>'rubrica']).'</p></section>');
 }
 
@@ -391,7 +575,7 @@ function standContact(array $stand,array $params,bool $saving): void {
  $keys=[$params['s'],$params['e'],$person];
  $contact=one("SELECT p.first_name,p.last_name,".STAND_COMPANY.' AS company,'.STAND_JOB." AS job,p.email,
   a.id AS account_id,nullif(btrim(a.company),'') AS profile_company,nullif(btrim(a.job),'') AS profile_job,
-  c.notes,c.revision,c.tags,c.follow_up,assignee.id AS assignee_id".
+  c.notes,c.revision,c.tags,c.follow_up,c.appointment_at,c.appointment_mode,assignee.id AS assignee_id".
   STAND_CONTACTS.' AND p.id=?',$keys)??error(404,'Contatto non disponibile per questo stand.');
  $detail=$params+['person'=>$person];
  if($saving){
@@ -449,13 +633,15 @@ function standContact(array $stand,array $params,bool $saving): void {
    '<section class=surface><h2>Scheda contatto</h2><p>'.h(implode(' · ',array_filter([$contact['company'],$contact['job'],$contact['email']]))).
    '</p><dl><dt>Stato</dt><dd>'.h(SPONSOR_FOLLOW_UP[$contact['follow_up']]).'</dd>'.
    '<dt>Assegnatario</dt><dd>'.h($assignee?:'Non assegnato').'</dd><dt>Tag</dt><dd>'.h($contact['tags']).
-   '</dd><dt>Nota privata dello stand</dt><dd>'.nl2br(h($contact['notes']),false).'</dd></dl></section>');
+   '</dd><dt>Nota privata dello stand</dt><dd>'.nl2br(h($contact['notes']),false).'</dd></dl>'.
+   standAppointmentSummary($contact,$detail).'</section>');
   return;
  }
  $fields=standProfileFields($contact);
  $html=heading($name,$stand['name']).standTabs($params,'rubrica').'<div class=stand-workspace>'.
   '<section class=surface><h2>Scheda contatto</h2><p>'.
   h(implode(' · ',array_filter([$contact['company'],$contact['job'],$contact['email']]))).'</p>'.
+  standAppointmentSummary($contact,$detail).
   ($fields===''?'':'<details><summary>Completa azienda e ruolo</summary>'.post('stand-contact',$detail).
    '<input type=hidden name=action value=complete-profile>'.$fields.button('Salva dati del profilo').'</form></details>').
   post('stand-contact',$detail).'<input type=hidden name=revision value="'.h($contact['revision']).'">'.

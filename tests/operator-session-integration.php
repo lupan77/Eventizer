@@ -4,6 +4,7 @@ if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 require __DIR__.'/../app/base.php';
 require __DIR__.'/../app/migrations.php';
+require __DIR__.'/../app/mail-transport.php';
 
 function expectOperator(bool $condition,string $message): void {
  if(!$condition)throw new RuntimeException($message);
@@ -11,7 +12,7 @@ function expectOperator(bool $condition,string $message): void {
 
 $config=getenv('EVENTIZER_TEST_OPERATOR_CONFIG');
 expectOperator(is_string($config),'Set EVENTIZER_TEST_OPERATOR_CONFIG to JSON connection settings for an empty PostgreSQL database.');
-expectOperator(!file_exists(STATE),'Run from a disposable checkout without storage/config.php.');
+expectOperator(!file_exists(STATE)&&!file_exists(PARTICIPANT_MAIL),'Run from a disposable checkout without local configuration.');
 $cfg=json_decode($config,true,flags:JSON_THROW_ON_ERROR);
 $cfg['complete']=true;$cfg['secret']=bin2hex(random_bytes(32));
 $db=db($cfg);
@@ -34,7 +35,7 @@ $badge=str_repeat('a',32);
 query("INSERT INTO people(event_id,first_name,last_name,email,badge,registered) VALUES(1,'Test','Participant','person@example.test',?,true)",[$badge]);
 query('DROP TABLE operator_tokens');
 query('UPDATE portal_schema_version SET version=8');
-expectOperator(migratePortalSchema()&&!migratePortalSchema(),'The v8 to v9 migration must be repeatable.');
+expectOperator(migratePortalSchema()&&!migratePortalSchema(),'The migration from v8 must be repeatable.');
 expectOperator((int)one('SELECT count(*) AS n FROM users')['n']===3&&
  flag(one('SELECT registered FROM people WHERE badge=?',[$badge])['registered']),'Migration must preserve accounts and registrations.');
 
@@ -47,6 +48,7 @@ try{
  $address=stream_socket_get_name($socket,false);
  fclose($socket);
  expectOperator(file_put_contents(STATE,'<?php return '.var_export($cfg,true).';',LOCK_EX)!==false,'Cannot write test config.');
+ expectOperator(file_put_contents(PARTICIPANT_MAIL,"<?php return ['mode'=>'graph'];",LOCK_EX)!==false,'Cannot write test mail mode.');
  chmod(STATE,0600);
  $args=[PHP_BINARY];
  if($ini=php_ini_loaded_file())$args=[...$args,'-c',$ini];
@@ -182,6 +184,26 @@ try{
  $removeSession();
  expectOperator($request('/sponsor/event/stand/2')[0]===200&&$request('/sponsor/other-event/sessione?s=3')[0]===401&&
   $request('/index.php?r=stand&e=1&s=3')[0]===403,'Sponsor restoration must not cross event boundaries.');
+ $configPath='/sponsor/event/stand/2/configurazione';
+ $sponsorConfig=$request($configPath);
+ $sponsorEvents=$request('/sponsor');
+ expectOperator($sponsorConfig[0]===200&&str_contains($sponsorConfig[1],'Eventi Sponsor')&&
+  str_contains($sponsorConfig[1],'Stand dell’evento')&&str_contains($sponsorConfig[1],'Configurazione')&&
+  $sponsorEvents[0]===200&&str_contains($sponsorEvents[1],'/sponsor/event')&&!str_contains($sponsorEvents[1],'/sponsor/other-event')&&
+  $request('/sponsor/other-event/stand/3/configurazione')[0]===303,
+  'The sponsor navigation and configuration must remain limited to the scoped event.');
+ expectOperator($request($configPath,['csrf'=>$csrf($sponsorConfig),'action'=>'profile','website'=>'javascript:alert(1)'])[0]===400&&
+  $request($configPath,['csrf'=>$csrf($sponsorConfig),'action'=>'profile','website'=>'https://sponsor.example.test'])[0]===303&&
+  str_contains($request('/sponsor/event/stand/2')[1],'href="https://sponsor.example.test"')&&
+  one('SELECT website FROM sponsors WHERE id=1')['website']==='',
+  'The website must accept HTTP(S) only and be saved on the configured stand.');
+ $profile=one("INSERT INTO portal_accounts(email) VALUES('new-sponsor@example.test') RETURNING id");
+ $newSponsor=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,registration_kind,portal_account_id)
+  VALUES(1,'New','Sponsor','new-sponsor@example.test',?,true,'sponsor',?) RETURNING id",[str_repeat('f',32),$profile['id']]);
+ expectOperator($request($configPath,['csrf'=>$csrf($sponsorConfig),'action'=>'add-user','member'=>$newSponsor['id']])[0]===303&&
+  one("SELECT u.password_hash,u.admin FROM users u JOIN sponsor_users m ON m.user_id=u.id
+   WHERE u.email='new-sponsor@example.test' AND m.sponsor_id=2")===['password_hash'=>null,'admin'=>false],
+  'A verified sponsor profile can receive stand access with first-password setup and without admin privileges.');
  query('DELETE FROM sponsor_users WHERE user_id=3 AND sponsor_id=2');
  expectOperator($request('/sponsor/event/sessione?s=2')[0]===401&&$request('/sponsor/event/sessione?s=1')[0]===200,
   'Revoking a stand must block its session even if another stand remains assigned.');
@@ -212,6 +234,7 @@ try{
 }finally{
  if(is_resource($server)){proc_terminate($server);proc_close($server);}
  if(is_file(STATE))unlink(STATE);
+ if(is_file(PARTICIPANT_MAIL))unlink(PARTICIPANT_MAIL);
  foreach(new FilesystemIterator($sessionDir) as $entry)unlink($entry->getPathname());
  rmdir($sessionDir);
 }

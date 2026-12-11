@@ -53,19 +53,21 @@ function portalAreaNavigation(?array $staff): string {
    ['desk-queue','Coda badge',$event],
   ]:(standard()?[['desk-index','Postazioni']]:[]))),
   'sponsor'=>standard()?array_values(array_filter([
-   ['sponsor-index','Eventi sponsor'],
+   ['sponsor-index','Eventi Sponsor'],
    $event?['sponsor-event','Stand dell’evento',$event]:null,
+   isset($GLOBALS['stand_navigation'])?['stand-config','Configurazione',$GLOBALS['stand_navigation']]:null,
   ])):[],
   default=>[],
  };
  if(isset($_SESSION['operator_scope']))
-  $items=array_values(array_filter($items,fn($item)=>!in_array($item[0],['desk-index','sponsor-index'],true)));
+  $items=array_values(array_filter($items,fn($item)=>$item[0]!=='desk-index'));
  if(!$items)return '';
  $labels=['admin'=>'Amministrazione','desk'=>'Desk','sponsor'=>'Sponsor'];
  $html='<div class=area-subnav><nav class=wrap aria-label="Navigazione '.h($labels[$area]).'">';
  foreach($items as $item){
   [$destination,$label]=$item;
   $active=$route===$destination||($destination==='desk-fast'&&$route==='desk-scan')||
+   ($destination==='sponsor-event'&&isset($GLOBALS['stand_navigation'])&&$route!=='stand-config')||
    ($destination==='admin-backup'&&str_starts_with($route,'admin-backup-'))||
    ($destination==='admin-campaigns'&&(str_starts_with($route,'admin-campaign')||$route==='admin-mail'))||
    ($destination==='desk-queue'&&in_array($route,['desk-batches','badge'],true));

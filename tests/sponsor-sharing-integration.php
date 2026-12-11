@@ -3,7 +3,7 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 foreach(['base','routes','migrations','access','account-schema','events','event-registration','event-services',
- 'event-operations','participant-profile','tickets','mail-transport','sponsor','appearance','navigation','public','pwa','seo'] as $file)
+ 'event-operations','participant-profile','tickets','mail-transport','manage','sponsor','brand-images','appearance','navigation','public','pwa','seo'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
 function checkSponsorSharing(bool $condition,string $message): void {
@@ -19,7 +19,8 @@ if(isset($argv[1])){
  $staff=one("SELECT id,version FROM users WHERE email='operator@example.test'");
  $_SESSION=['uid'=>$staff['id'],'version'=>$staff['version']];
  $route=$argv[1];
- $_GET=['s'=>$argv[2],'person'=>$argv[3],'tipo'=>$argv[4]];
+ $_GET=['s'=>$argv[2],'person'=>$argv[3],'e'=>(string)one('SELECT event_id FROM sponsors WHERE id=?',[$argv[2]])['event_id']];
+ $_GET[$route==='stand-config'?'q':'tipo']=$argv[4];
  $saving=$argv[5]==='POST';
  if($saving)$_POST=['action'=>'complete-profile','company'=>'New company','job'=>'Replacement'];
  stand($route,$saving);
@@ -81,6 +82,13 @@ $scan=function(array $params,string $code): string {
 $before=$scan($firstStand,$code);
 checkSponsorSharing(str_contains($before,'name="company"')&&str_contains($before,'name="job"'),
  'Both inputs must be offered when the global profile is empty, even when the registration has a role.');
+checkSponsorSharing(str_contains($before,'name="appointment_date"')&&str_contains($before,'name=appointment_mode'),
+ 'The capture confirmation must offer an optional appointment.');
+foreach([['2027-02-29','14:30','online'],['2027-03-28','02:30','online'],['2027-07-14','','online'],
+ ['2027-07-14','14:30','phone']] as $invalid){
+ try{standAppointment(...$invalid);throw new RuntimeException('An invalid or incomplete appointment was accepted.');}
+ catch(DomainException){}
+}
 checkSponsorSharing(saveStandCapture($firstStand,$person,$code,$operator,'First company','Profile role'),
  'The first capture must succeed.');
 checkSponsorSharing(one('SELECT company,job FROM portal_accounts WHERE id=?',[$account])===['company'=>'First company','job'=>'Profile role']&&
@@ -121,7 +129,8 @@ checkSponsorSharing(!saveStandCapture($firstStand,$person,$code,$operator,'Block
 checkSponsorSharing(one('SELECT company,job FROM portal_accounts WHERE id=?',[$account])===['company'=>'','job'=>''],
  'A blocked capture must never update the profile.');
 query('UPDATE portal_accounts SET email_unverified=false WHERE id=?',[$account]);
-checkSponsorSharing(saveStandCapture($firstStand,$person,$code,$operator,'','New role'),
+[$start,$mode]=standAppointment('2027-07-14','14:30','online');
+checkSponsorSharing(saveStandCapture($firstStand,$person,$code,$operator,'','New role',$start,$mode),
  'After sharing becomes available, a stand may submit only the role.');
 checkSponsorSharing(one('SELECT company,job FROM portal_accounts WHERE id=?',[$account])===['company'=>'','job'=>'New role'],
  'The role must be saved even when the optional company is omitted.');
@@ -130,9 +139,49 @@ checkSponsorSharing(str_contains($partial,'name="company"')&&!str_contains($part
  'Only the remaining empty profile field must be offered to the next stand.');
 
 query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?)',[$operator,$firstStand['s']]);
+$ics=runSponsorRequest('stand-appointment',$firstStand['s'],$person);
+checkSponsorSharing(str_contains($ics,"DTSTART:20270714T123000Z\r\n")&&str_contains($ics,"LOCATION:Online\r\n")&&
+ !str_contains($ics,'blocked@example.test'),'The appointment download must use UTC, include its mode and omit email.');
+checkSponsorSharing(str_contains(runSponsorRequest('stand-appointment',$secondStand['s'],$person),'Accesso a questo stand non abilitato.'),
+ 'The appointment must not be available to another stand.');
+query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?)',[$operator,$secondStand['s']]);
+checkSponsorSharing(str_contains(runSponsorRequest('stand-appointment',$secondStand['s'],$person),'Appuntamento non disponibile'),
+ 'An operator assigned to both stands must only find the appointment in the stand that saved it.');
+query('DELETE FROM sponsor_users WHERE user_id=? AND sponsor_id=?',[$operator,$secondStand['s']]);
+
+$otherEvent=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at,published,sponsors_open)
+ VALUES('Other conference','other-conference','Venue','Description',now(),now()+interval '1 day',true,true) RETURNING id")['id'];
+foreach([['Candidate','sponsor',$event],['Attendee','participant',$event],['External','sponsor',$otherEvent],
+ ['Recategorized','sponsor',$event],['Unverified','sponsor',$event],['Eligible profile','sponsor',$event]] as [$label,$kind,$eid]){
+ $candidateEmail=strtolower(str_replace(' ','-',$label)).'@example.test';
+ $candidatePerson=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,registration_kind)
+  VALUES(?,'Team',?,?,?,true,?) RETURNING id",[$eid,$label,$candidateEmail,bin2hex(random_bytes(16)),$kind])['id'];
+ $candidateIds[$label]=$candidatePerson;
+ if(in_array($label,['Unverified','Eligible profile'],true)){
+  query('INSERT INTO portal_accounts(email,email_unverified) VALUES(?,?)',[$candidateEmail,(int)($label==='Unverified')]);
+ }else{
+  query("INSERT INTO users(name,email,password_hash) VALUES(?,?,'unused')",[$label,$candidateEmail]);
+ }
+}
+$config=runSponsorRequest('stand-config',$firstStand['s'],$person,'TEAM');
+checkSponsorSharing(str_contains($config,'Team Candidate')&&str_contains($config,'Team Eligible profile')&&
+ !str_contains($config,'Team Attendee')&&!str_contains($config,'Team External')&&!str_contains($config,'Team Unverified'),
+ 'Stand search must be case insensitive and limited to eligible sponsor identities at the same event.');
+query("UPDATE people SET registration_kind='participant' WHERE id=?",[$candidateIds['Recategorized']]);
+foreach([[$firstStand,'Recategorized'],[$firstStand,'External'],[$secondStand,'Candidate']] as [$target,$label]){
+ try{addStandMember($target,$candidateIds[$label],$operator);throw new RuntimeException('An out-of-scope association succeeded.');}
+ catch(DomainException){}
+}
+checkSponsorSharing(!addStandMember($firstStand,$candidateIds['Candidate'],$operator)&&
+ one("SELECT 1 FROM sponsor_users m JOIN users u ON u.id=m.user_id WHERE m.sponsor_id=? AND u.email='candidate@example.test'",[$firstStand['s']]),
+ 'An active sponsor operator may add an eligible colleague who already has operating credentials.');
+checkSponsorSharing(!str_contains(runSponsorRequest('stand-config',$firstStand['s'],$person,'TEAM'),'Team Candidate'),
+ 'An associated member must no longer appear in the candidate search.');
 $detail=runSponsorRequest('stand-contact',$firstStand['s'],$person);
 checkSponsorSharing(str_contains($detail,'Completa azienda e ruolo')&&str_contains($detail,'name="company"')&&
  !str_contains($detail,'name="job"'),'The existing contact must offer only the remaining empty profile field.');
+checkSponsorSharing(str_contains($detail,'Scarica appuntamento (.ics)')&&str_contains($detail,'14:30'),
+ 'The saved appointment and download must appear in the acquired contact.');
 checkSponsorSharing(!completeStandProfile($secondStand,$person,'Other stand company',''),
  'A stand without an acquired contact must not be able to complete its profile.');
 query("UPDATE contacts SET notes='Saved note',revision=3 WHERE sponsor_id=? AND person_id=?",[$firstStand['s'],$person]);
@@ -169,5 +218,7 @@ checkSponsorSharing(str_contains(runSponsorRequest('stand-contact',$firstStand['
 query('UPDATE people SET sharing=false WHERE id=?',[$person]);
 checkSponsorSharing(!completeStandProfile($firstStand,$person,'Revoked company',''),
  'A stand must not complete a contact after sharing is revoked.');
+checkSponsorSharing(str_contains(runSponsorRequest('stand-appointment',$firstStand['s'],$person),'Appuntamento non disponibile'),
+ 'Revoking sharing must also stop appointment downloads.');
 
 echo "Sponsor sharing integration checks passed.\n";

@@ -138,7 +138,8 @@ function sponsorArea(string $route,bool $isPost): void {
    return;
   }
   $events=[];
-  foreach(assignedStands((int)$user['id']) as $stand)$events[$stand['event_id']]=$stand;
+  foreach(assignedStands((int)$user['id'],(int)($_SESSION['operator_scope'][1]??0)) as $stand)
+   $events[$stand['event_id']]=$stand;
   $html=heading('Area sponsor').'<div class=cards>';
   foreach($events as $stand){
    routeEvent(['id'=>$stand['event_id'],'slug'=>$stand['slug']]);
