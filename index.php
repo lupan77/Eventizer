@@ -69,6 +69,7 @@ try{
   error(413,'Il caricamento supera il limite PHP post_max_size. Correggi il limite sul server, poi torna all’installazione e seleziona di nuovo l’archivio.');
  $csrf=$_SESSION[csrfSessionKey()]??null;
  if($isPost && (!is_string($_POST['csrf']??null) || !is_string($csrf) || !hash_equals($csrf,$_POST['csrf']))){
+  if($area==='public'&&$route==='participant-logout')amvRedirect('participant-logout');
   http_response_code(400);
   header('Content-Type: text/plain; charset=UTF-8');
   exit('Modulo scaduto. Ricarica la pagina.');

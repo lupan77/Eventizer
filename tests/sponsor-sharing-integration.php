@@ -158,6 +158,16 @@ query("UPDATE sponsors SET logo=decode('PHN2Zy8+','base64') WHERE id=?",[$firstS
 $standPage=runSponsorRequest('stand',$firstStand['s'],0);
 checkSponsorSharing((bool)preg_match('/<h1[^>]*stand-logo-card[^>]*><img[^>]*alt="First stand"><\/h1>.*<h2 id=stand-scan-title>Scansiona badge/s',$standPage),
  'The logo card must keep the stand name accessible as the heading and show above the scanner.');
+$site='https://example.test/stand?x=1&y=2';
+query('UPDATE sponsors SET website=? WHERE id=?',[$site,$firstStand['s']]);
+$standPage=runSponsorRequest('stand',$firstStand['s'],0);
+$brandLink='<a href="'.h($site).'" rel=noreferrer>';
+checkSponsorSharing(str_contains($standPage,'stand-logo-card">'.$brandLink.'<img class=sponsor-logo')&&
+ !str_contains($standPage,'Sito web dello sponsor'),'A stand website must be linked from the logo rather than a separate text link.');
+query('UPDATE sponsors SET logo=NULL WHERE id=?',[$firstStand['s']]);
+checkSponsorSharing(str_contains(runSponsorRequest('stand',$firstStand['s'],0),'<h1>'.$brandLink.'First stand</a></h1>'),
+ 'Without a logo, the sponsor name must link to the website.');
+query("UPDATE sponsors SET website='' WHERE id=?",[$firstStand['s']]);
 $ics=runSponsorRequest('stand-appointment',$firstStand['s'],$person);
 checkSponsorSharing(str_contains($ics,"DTSTART:20270714T123000Z\r\n")&&str_contains($ics,"LOCATION:Online\r\n")&&
  !str_contains($ics,'blocked@example.test'),'The appointment download must use UTC, include its mode and omit email.');

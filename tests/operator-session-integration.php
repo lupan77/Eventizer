@@ -294,6 +294,22 @@ try{
   one("SELECT 1 FROM portal_accounts WHERE id=? AND NOT email_unverified AND verified_at>clock_timestamp()-interval '1 minute'",
    [$account['id']])!==null,'Verifying a password account by code must replace the old verification timestamp.');
 
+ $logout='/esci';
+ $home='/i-miei-eventi';
+ $expired='stale-form-token';
+ $standalone=$request($home);
+ expectOperator($redirectsTo($request($logout,['csrf'=>$expired]),$logout)&&$request($home)[0]===200,
+  'An invalid logout token must lead to a fresh confirmation without ending the active session.');
+ $confirmation=$request($logout);
+ expectOperator(str_contains($confirmation[1],'Conferma uscita')&&$request($home)[0]===200,
+  'Opening the logout confirmation must not change the active session.');
+ expectOperator($redirectsTo($request($logout,['csrf'=>$csrf($confirmation)]),'/')&&
+  $redirectsTo($request($home),'/accedi'),'A fresh logout form must end the session.');
+ expectOperator($redirectsTo($request($logout,['csrf'=>$csrf($standalone)]),$logout)&&
+  $redirectsTo($request($logout),'/'),'Submitting an old logout form after logout must return to the homepage.');
+ expectOperator($request('/accedi/profilo',['csrf'=>$expired])[0]===400,
+  'Stale tokens on other POST requests must still be rejected.');
+
  if(getenv('EVENTIZER_TEST_BROWSER')==='1'){
   $browserBadges=[str_repeat('d',32),str_repeat('e',32),str_repeat('9',32)];
   foreach($browserBadges as $browserBadge)

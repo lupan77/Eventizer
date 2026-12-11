@@ -378,8 +378,8 @@ function stand(string $r,bool $p): void {
   if($allowed)$downloads.='<p>'.a('stand-csv','Scarica '.SPONSOR_EXPORTS[$kind],['e'=>$eid,'s'=>$sid,'tipo'=>$kind],
    $kind==='contacts'?'button':'button secondary').'</p>';
  }
- $title=flag($s['has_logo'])?'<div class=page-head><p>'.h($s['title']).'</p><h1 class="surface setup stand-logo-card"><img class=sponsor-logo src="'.
-  h(url('stand-logo',['e'=>$eid,'s'=>$sid])).'" alt="'.h($s['name']).'"></h1></div>':heading($s['name'],$s['title']);
+ $title='<div class=page-head><p>'.h($s['title']).'</p><h1'.(flag($s['has_logo'])?' class="surface setup stand-logo-card"':'').'>'.
+  standBrand($s,$params).'</h1></div>';
  $tab=standTab();
  if($archived&&$tab==='scansiona')$tab='rubrica';
  $content=match($tab){
@@ -387,7 +387,7 @@ function stand(string $r,bool $p): void {
   'riepilogo'=>standSummary($params),
   default=>standScanner($params,'Apri fotocamera'),
  };
- page('Area sponsor',$title.standWebsiteLink($s['website']).
+ page('Area sponsor',$title.
   ($archived?'<p class=muted>Evento archiviato · Sola lettura</p>':'').standTabs($params,$tab,$archived).$content);
 }
 
@@ -398,8 +398,10 @@ function standWebsite(string $value): string {
  return $value;
 }
 
-function standWebsiteLink(string $website): string {
- return $website===''?'':'<p><a rel="noreferrer" href="'.h($website).'">Sito web dello sponsor</a></p>';
+function standBrand(array $stand,array $params): string {
+ $name=h($stand['name']);
+ $mark=flag($stand['has_logo'])?'<img class=sponsor-logo src="'.h(url('stand-logo',$params)).'" alt="'.$name.'">':$name;
+ return $stand['website']===''?$mark:'<a href="'.h($stand['website']).'" rel=noreferrer>'.$mark.'</a>';
 }
 
 function standCandidateQuery(): string {
@@ -522,8 +524,8 @@ function standConfiguration(array $stand,array $params,bool $saving): void {
   if($partial){echo standMemberResults($params,$term);return;}
  }
  $html=heading('Configurazione',$stand['name']).'<section class="surface setup"><h2>Profilo aziendale</h2>'.
-  (flag($stand['has_logo'])?sponsorMark($stand,'stand-logo',$params['e']):'');
- if($archived)$html.=standWebsiteLink($stand['website']).'<p class=muted>Evento archiviato · Sola lettura</p>';
+  (flag($stand['has_logo'])||$stand['website']!==''?'<h3>'.standBrand($stand,$params).'</h3>':'');
+ if($archived)$html.='<p class=muted>Evento archiviato · Sola lettura</p>';
  else{
   $html.='<form method=post enctype="multipart/form-data" action="'.h(url('stand-config',$params)).'">'.
    csrf().'<input type=hidden name=action value=profile>'.
