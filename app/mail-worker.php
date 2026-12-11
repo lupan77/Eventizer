@@ -23,14 +23,13 @@ try{
  if(!flag(one('SELECT pg_try_advisory_lock(68170431) AS acquired')['acquired']))exit;
  requirePortalSchema();
  expireQueuedMail();
- $eventError=null;
  try{
-  queueEventOperations();
+  $eventErrors=queueEventOperations();
  }catch(Throwable $exception){
-  $eventError='Preparazione di lista d’attesa e promemoria non riuscita: '.
-   ($exception instanceof DomainException?$exception->getMessage():$exception::class.'.');
-  fwrite(STDERR,'AMV: '.$eventError."\n");
+  $eventErrors=['Preparazione di lista d’attesa e promemoria non riuscita: '.
+   ($exception instanceof DomainException?$exception->getMessage():$exception::class.'.')];
  }
+ foreach($eventErrors as $detail)fwrite(STDERR,'AMV: '.$detail."\n");
  $deadline=microtime(true)+53;
  $count=0;
  while($count<100&&microtime(true)<$deadline){
@@ -49,8 +48,9 @@ try{
   if(in_array($campaign,['accepted','failed','queued','uncertain'],true)&&microtime(true)+2.5<$deadline)usleep(2500000);
  }
  if($count)fwrite(STDOUT,"Email elaborate: ".$count."\n");
- if($eventError!==null){
-  recordMailWorkerError($eventError);
+ if($eventErrors){
+  recordMailWorkerError(count($eventErrors)===1?$eventErrors[0]:
+   $eventErrors[0].' Altri errori di preparazione: '.(count($eventErrors)-1).'. Controlla i log del worker.');
   exit(1);
  }
  setupWrite(['at'=>date(DATE_ATOM)],MAIL_WORKER_SUCCESS);

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
-foreach(['base','routes','events','migrations','mail-transport','event-operations'] as $file)
+foreach(['base','routes','events','migrations','mail-transport','event-operations','event-services'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
 function checkReminderWindow(bool $condition,string $message): void {
@@ -41,4 +41,22 @@ $addPerson($expired,'second@example.test');
 queueEventOperations();
 checkReminderWindow($countReminders($expired)===0,'A new registration must not revive an expired reminder.');
 checkReminderWindow($countReminders($recent)===1,'A second pass must not duplicate a reminder within the catch-up window.');
+
+$broken=$addEvent('broken-waitlist','1 day');
+$healthy=$addEvent('healthy-waitlist','2 days');
+$due=$addEvent('due-reminder','6 days 12 hours');
+$addPerson($due,'due@example.test');
+$account=one("INSERT INTO portal_accounts(email) VALUES('waiting@example.test') RETURNING id")['id'];
+query('UPDATE events SET waitlist_enabled=true,capacity=100 WHERE id IN (?,?)',[$broken,$healthy]);
+query('INSERT INTO event_waitlist(event_id,account_id) VALUES(?,?),(?,?)',[$broken,$account,$healthy,$account]);
+$db->exec("CREATE FUNCTION test_broken_waitlist() RETURNS trigger LANGUAGE plpgsql AS \$\$
+ BEGIN IF NEW.event_id=$broken THEN RAISE EXCEPTION 'test waitlist failure'; END IF; RETURN NEW; END;
+ \$\$; CREATE TRIGGER test_broken_waitlist BEFORE UPDATE ON event_waitlist
+ FOR EACH ROW EXECUTE FUNCTION test_broken_waitlist()");
+$errors=queueEventOperations();
+checkReminderWindow(count($errors)===1&&str_contains($errors[0],'evento #'.$broken.':'),
+ 'Preparation must report the failing event: '.implode('; ',$errors));
+checkReminderWindow(waitlistEntry($broken,(int)$account)['offer_until']===null&&
+ flag(waitlistEntry($healthy,(int)$account)['offered'])&&$countReminders($due)===1,
+ 'A failing waitlist must not prevent later offers or reminders.');
 echo "Event reminder window integration checks passed.\n";
