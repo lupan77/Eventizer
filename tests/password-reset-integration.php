@@ -9,6 +9,7 @@ require __DIR__.'/../app/participants.php';
 require __DIR__.'/../app/mail-transport.php';
 require __DIR__.'/../app/email-codes.php';
 require __DIR__.'/../app/password-reset.php';
+require __DIR__.'/../app/admin-mfa.php';
 
 function checkReset(bool $condition,string $message): void {
  if(!$condition)throw new RuntimeException($message);
@@ -29,7 +30,11 @@ $admin='global-admin@example.test';
 $oldPassword='OldPassword1!';
 $oldHash=password_hash($oldPassword,PASSWORD_DEFAULT);
 query('INSERT INTO portal_accounts(email,password_hash) VALUES(?,?),(?,?)',[$address,$oldHash,$admin,$oldHash]);
-query("INSERT INTO users(name,email,password_hash,admin) VALUES('Global admin',?,?,true)",[$admin,$oldHash]);
+$adminUser=one("INSERT INTO users(name,email,password_hash,admin) VALUES('Global admin',?,?,true) RETURNING id,version",[$admin,$oldHash]);
+$adminSecret=random_bytes(20);
+$adminTotp=adminMfaTotp($adminSecret,intdiv(time(),30));
+checkReset(count(verifyAdminMfa((int)$adminUser['id'],(int)$adminUser['version'],$adminTotp,$adminSecret,'')??[])===8,
+ 'The admin fixture must have an enrolled authenticator.');
 $account=portalAccount($address,false);
 
 $sessions=sys_get_temp_dir().'/eventizer-reset-'.bin2hex(random_bytes(8));
@@ -92,6 +97,8 @@ try{
  $adminMatches=staffPasswordMatches($admin,$_POST['password']);
  checkReset(count($adminMatches)===1&&flag($adminMatches[0]['admin'])&&staffPasswordMatches($admin,$oldPassword)===[],
   'Only the new password must work for the global admin, without changing the role.');
+ checkReset(openAdminMfaSecret((int)$adminUser['id'],adminMfaState((int)$adminUser['id'])['secret'])===$adminSecret,
+  'An email password reset must not clear or replace the enrolled authenticator.');
  checkReset(!updatePasswordFromCode($adminReset,$oldHash)&&password_verify($oldPassword,portalAccount($admin,false)['password_hash']),
   'Admin reset must be single-use and leave the separate participant password unchanged.');
 

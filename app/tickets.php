@@ -10,8 +10,12 @@ function badgeCode(string $value): ?string {
 
 function ticketPng(string $badge): string {
  if(badgeCode($badge)===null)throw new DomainException('Codice biglietto non valido.');
+ return qrPng($badge);
+}
+
+function qrPng(string $data): string {
  require_once __DIR__.'/third-party/qrcode-generator/qrcode.php';
- $qr=QRCode::getMinimumQRCode($badge,QR_ERROR_CORRECT_LEVEL_M);
+ $qr=QRCode::getMinimumQRCode($data,QR_ERROR_CORRECT_LEVEL_M);
  $modules=$qr->getModuleCount();
  $scale=8;
  $margin=4*$scale;

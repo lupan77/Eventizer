@@ -16,7 +16,7 @@ $db=new PDO($dsn,null,null,[PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::
 if(isset($argv[1])){
  $db->exec('SET search_path TO amv_web, pg_catalog');
  $admin=one("SELECT id,version FROM users WHERE email='slug-admin@example.test'");
- $_SESSION=['uid'=>$admin['id'],'version'=>$admin['version']];
+ $_SESSION=['uid'=>$admin['id'],'version'=>$admin['version'],'admin_mfa_verified'=>true];
  if($argv[2]==='--duplicate'){
   $_GET['e']=$argv[1];
   management('admin-duplicate',true);
@@ -61,7 +61,7 @@ checkLifecycle(eventRegistrationStatus($completed)==='closed'&&str_contains(card
  'Manual completion must close registration and replace the card date without rewriting event dates.');
 
 $staff=one("INSERT INTO users(name,email) VALUES('Operator','operator@example.test') RETURNING id,version");
-$_SESSION=['uid'=>$staff['id'],'version'=>$staff['version']];
+$_SESSION=['uid'=>$staff['id'],'version'=>$staff['version'],'admin_mfa_verified'=>true];
 $uid=(int)$staff['id'];
 $account=one("INSERT INTO portal_accounts(email) VALUES('participant@example.test') RETURNING id,email");
 $person=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,checked_in,sharing,portal_account_id)

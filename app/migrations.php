@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=12;
+const PORTAL_SCHEMA_VERSION=13;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -24,6 +24,7 @@ function migratePortalSchema(): bool {
   $version=portalSchemaVersion();
   if($version===PORTAL_SCHEMA_VERSION)return false;
   if($version>PORTAL_SCHEMA_VERSION)throw new DomainException('Lo schema appartiene a una versione più recente del portale.');
+  if(!extension_loaded('openssl'))throw new DomainException('Abilita OpenSSL in PHP per la verifica in due passaggi.');
   ensureAccountSchema();
   ensureEventSchema();
   ensureMailQueue();
@@ -104,6 +105,21 @@ function migratePortalSchema(): bool {
     require_once __DIR__.'/event-registration-roles.php';
     if($version<11)syncAdminEventRegistrations();
     if(!$hadRoleCategories)backfillEventRoleCategories();
+   }
+   if($version<13){
+    query('SELECT pg_advisory_xact_lock(68170425)');
+    query('CREATE TABLE IF NOT EXISTS admin_mfa (
+     user_id bigint PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+     secret text,
+     last_counter bigint,
+     recovery_hashes jsonb NOT NULL DEFAULT \'[]\',
+     reset_hash text,
+     reset_expires timestamptz,
+     CHECK ((secret IS NOT NULL AND last_counter IS NOT NULL AND reset_hash IS NULL AND reset_expires IS NULL)
+         OR (secret IS NULL AND last_counter IS NULL AND reset_hash IS NOT NULL AND reset_expires IS NOT NULL))
+    )');
+    query('DELETE FROM operator_tokens WHERE user_id IN (SELECT id FROM users WHERE admin)');
+    query('UPDATE users SET version=version+1 WHERE admin');
    }
    query('INSERT INTO portal_schema_version(singleton,version) VALUES(true,?)
     ON CONFLICT(singleton) DO UPDATE SET version=excluded.version',[PORTAL_SCHEMA_VERSION]);

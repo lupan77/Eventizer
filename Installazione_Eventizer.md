@@ -52,7 +52,7 @@ Il pacchetto contiene PHP, stili e script. La configurazione e le tabelle sono g
 
 ## Server applicativo e indirizzi del portale
 
-- PHP 8.3 o 8.4 con `PDO PostgreSQL` (`pdo_pgsql`), sessioni PHP, `DOM` e `mbstring` per l’editor, `cURL` per le integrazioni HTTPS e `OpenSSL` per il servizio email. Su Ubuntu 24.04 con PHP di sistema i pacchetti comprendono `php-fpm`, `php-pgsql` e `php-curl`.
+- PHP 8.3 o 8.4 con `PDO PostgreSQL` (`pdo_pgsql`), sessioni PHP, `DOM` e `mbstring` per l’editor, `cURL` per le integrazioni HTTPS e `OpenSSL` per la 2FA amministrativa e il servizio email. Su Ubuntu 24.04 con PHP di sistema i pacchetti comprendono `php-fpm`, `php-pgsql` e `php-curl`.
 - Su Red Hat Enterprise Linux con PHP dai repository standard, installa il driver con `sudo dnf install -y php-pgsql php-xml php-mbstring`, poi ricarica PHP-FPM con `sudo systemctl reload php-fpm`. Verifica il modulo con `sudo /usr/sbin/php-fpm -m | grep -x pdo_pgsql`. Se sono installate più versioni, usa il pacchetto e il servizio della versione che serve il portale.
 - Il server web deve servire PHP e indicare a PHP che la richiesta è HTTPS. Su Nginx, verifica che il blocco FastCGI passi `HTTPS` (per esempio con `fastcgi_param HTTPS $https;` se il parametro non è già incluso).
 - La cartella `storage/` deve essere scrivibile dall’utente di PHP-FPM. Limita la scrittura a quella cartella. Per copertine fino a 4 MB, adegua i limiti di caricamento di PHP e del server web se sono inferiori.
@@ -152,6 +152,16 @@ Il recupero via email per partecipanti, operatori e amministratori della piattaf
 
 ### Recupero di emergenza dell'amministratore
 
+Lo schema 13 rende obbligatoria la verifica in due passaggi per gli amministratori della piattaforma e invalida le loro sessioni esistenti. Esegui `php app/migrate.php` prima di riaprire il portale. Al primo accesso con la password, ogni amministratore deve scansionare il QR (in Microsoft Authenticator, **Altro account**), confermare il codice e salvare offline i codici di recupero. Tieni sincronizzato l’orologio del server. I login operativi degli admin non si riaprono con il solo cookie Desk o Sponsor; l’accesso tramite PIN rimane limitato al Desk.
+
+Se perdi il telefono, accedi con la password e un codice di recupero monouso. Per sostituire il fattore, o se non hai più codici di recupero, chi gestisce il server può eseguire questo comando dopo aver verificato l’identità dell’amministratore:
+
+```bash
+php app/reset-admin-mfa.php admin@example.org
+```
+
+Il comando opera solo da CLI: revoca il fattore, i codici di recupero e le sessioni operative dell’admin. Consegna il **codice di riattivazione** restituito dal comando direttamente all’interessato, senza salvarlo nei log. Scade dopo 15 minuti ed è monouso. L’admin accede con la propria password, usa il codice di riattivazione e conferma un codice generato dalla nuova app prima di riottenere l’accesso al pannello. Se il codice scade, riesegui il comando. Un ripristino da backup può riportare i fattori e i codici allo stato dell’archivio: se il backup precede un reset di sicurezza, ripetilo prima di riaprire il portale.
+
 Se nessun amministratore riesce ad accedere, chi gestisce il server può reimpostare localmente la password di un amministratore globale attivo. Dalla directory di Eventizer, in una shell Bash, esegui il comando con un utente autorizzato a leggere `storage/config.php` e a usare la connessione PostgreSQL dell'applicazione. Sostituisci l'indirizzo di esempio con quello dell'amministratore. La password non è visibile mentre la digiti e non viene passata sulla riga di comando.
 
 ```bash
@@ -161,7 +171,7 @@ printf '%s\n' "$EVENTIZER_NEW_PASSWORD" | php app/reset-admin-password.php admin
 unset EVENTIZER_NEW_PASSWORD
 ```
 
-Il comando non crea account e non cambia ruoli o permessi. Dopo il messaggio di conferma, accedi da `/amministrazione/accedi` con la nuova password.
+Il comando non crea account, non cambia ruoli o permessi e non reimposta la 2FA. Dopo il messaggio di conferma, accedi da `/amministrazione/accedi` con la nuova password e il secondo fattore.
 
 ## Configura Microsoft 365 / Exchange Online
 

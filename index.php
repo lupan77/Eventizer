@@ -11,6 +11,7 @@ require __DIR__.'/app/backup.php';
 require __DIR__.'/app/backup-restore.php';
 require __DIR__.'/app/admin-backup.php';
 require __DIR__.'/app/access.php';
+require __DIR__.'/app/admin-mfa.php';
 require __DIR__.'/app/operator-session.php';
 require __DIR__.'/app/manage.php';
 require __DIR__.'/app/admin-roster.php';
@@ -103,6 +104,7 @@ try{
   staffLogin($route,$isPost,$route==='desk-account'?id('e'):0);
   exit;
  }
+ if($route==='admin-mfa'){adminMfaPage($isPost);exit;}
  if($route==='areas'&&!$isPost){staffAreas();exit;}
  if($area==='admin'){management($route,$isPost);exit;}
  if($area==='desk'){

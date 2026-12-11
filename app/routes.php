@@ -28,6 +28,7 @@ const AMV_ROUTES = [
  'participant-address-book-logo'=>'/i-miei-eventi/{event}/rubrica/{s}/logo',
  'setup'=>'/installazione',
  'admin'=>'/amministrazione', 'admin-login'=>'/amministrazione/accedi', 'admin-mail'=>'/amministrazione/email-iscritti',
+ 'admin-mfa'=>'/amministrazione/verifica',
  'admin-assigned-events'=>'/area-operativa/eventi',
  'admin-mail-inbox'=>'/amministrazione/email-iscritti/test', 'admin-mail-certificate'=>'/amministrazione/email-iscritti/certificato',
  'admin-campaigns'=>'/amministrazione/comunicazioni', 'admin-campaign'=>'/amministrazione/comunicazioni/messaggio',

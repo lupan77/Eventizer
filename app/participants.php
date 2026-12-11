@@ -60,7 +60,7 @@ function setParticipantSession(array $account,?array $operator=null): void {
   'password_version'=>(int)$account['password_version']];
 }
 
-function signInPortalOperator(array $staff): void {
+function signInPortalOperator(array $staff,bool $adminMfaVerified=false): void {
  $email=strtolower(trim($staff['email']));
  $account=atomic(function()use($email,$staff){
   query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$email]);
@@ -69,7 +69,7 @@ function signInPortalOperator(array $staff): void {
   saveParticipantProfile($email,false,operatingName($staff['name']));
   return portalAccount($email,false)??error(404,'Profilo non disponibile.');
  });
- signIn($staff);
+ signIn($staff,['admin_mfa_verified'=>$adminMfaVerified]);
  setParticipantSession($account,['id'=>(int)$staff['id'],'version'=>(int)$staff['version']]);
 }
 
@@ -304,6 +304,8 @@ function participantStaffAccess(bool $isPost): void {
    if(operatingPasswordPending($address))startOperatingPasswordSetup($address);
    foreach(staffPasswordMatches($address,$password) as $staff){
     resetStaffAttempts($address);
+    if(flag($staff['admin']))beginAdminMfa($staff,['route'=>'participant-staff','event'=>$eventId,
+     'destination'=>$destination,'invite'=>$invite]);
     signInPortalOperator($staff);
     revokeOperatorToken();
     continueParticipantSignIn($eventId,$destination,$invite);

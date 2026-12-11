@@ -19,7 +19,7 @@ if(isset($argv[1])){
  $db->exec('SET search_path TO amv_web, pg_catalog');
  $route=$argv[1];
  $staff=one('SELECT id,version FROM users WHERE email=?',[$route==='admin-users'?'admin@example.test':'operator@example.test']);
- $_SESSION=['uid'=>$staff['id'],'version'=>$staff['version']];
+ $_SESSION=['uid'=>$staff['id'],'version'=>$staff['version'],'admin_mfa_verified'=>true];
  if($route==='admin-users'){
   $area='admin';
   $_GET=['q'=>$argv[4]];

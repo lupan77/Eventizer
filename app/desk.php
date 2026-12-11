@@ -84,7 +84,7 @@ function reception(string $r,bool $p): void {
     $event=one("SELECT desk_open,archived,test_only,pin_epoch,pin_limit,CASE WHEN pin_window>clock_timestamp()-interval '2 minutes' THEN pin_fails ELSE 0 END AS fails FROM events WHERE id=? FOR UPDATE",[$id]);
     if(!$event||!flag($event['desk_open'])||flag($event['archived'])||flag($event['test_only']))return ['error'=>'Desk disabilitato.','status'=>403];
     if($event['fails']>=$event['pin_limit'])return ['error'=>'Troppi tentativi. Riprova tra due minuti.','status'=>429];
-    $user=one('SELECT u.id,u.version,u.test_only,d.version AS desk_version FROM users u JOIN desks d ON d.user_id=u.id
+    $user=one('SELECT u.id,u.version,u.admin,u.test_only,d.version AS desk_version FROM users u JOIN desks d ON d.user_id=u.id
      WHERE d.event_id=? AND d.pin_hash=? AND u.active AND NOT u.test_only',
      [$id,hash_hmac('sha256',$id.':'.$pin,$cfg['secret'])]);
     if(!$user){

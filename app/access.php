@@ -52,6 +52,31 @@ function resetStaffAttempts(string $mail): void {
  query('DELETE FROM login_limits WHERE key=?',[hash('sha256','staff|'.($_SERVER['REMOTE_ADDR']??'').'|'.$mail)]);
 }
 
+function staffRouteAllowed(array $user,string $route,?array $event): bool {
+ return match($route){
+  'admin-login'=>flag($user['admin']),
+  'desk-account'=>$event&&flag($event['desk_open'])&&!flag($event['archived'])&&deskAssignmentAllows($user,$event,[]),
+  'sponsor-event'=>$event&&flag($event['sponsors_open'])&&!flag($event['archived'])&&
+   assignedStands((int)$user['id'],(int)$event['id'])!==[],
+  'login'=>true,
+  default=>false,
+ };
+}
+
+function finishStaffLogin(array $user,array $context,bool $adminMfaVerified=false): never {
+ ['route'=>$route,'event'=>$eventId,'destination'=>$destination,'stand'=>$standId]=$context;
+ $params=$eventId?['e'=>$eventId]:[];
+ if(in_array($route,['desk-account','sponsor-event'],true)){
+  startOperatorSession($user,$route==='desk-account'?'desk':'sponsor',$eventId,adminMfaVerified:$adminMfaVerified);
+  if($standId&&(int)(sponsorAssignment((int)$user['id'],$standId)['event_id']??0)===$eventId)
+   amvRedirect('stand',$params+['s'=>$standId]);
+ }else{
+  signInPortalOperator($user,$adminMfaVerified);
+  revokeOperatorToken();
+ }
+ amvRedirect($destination,$params);
+}
+
 function staffLogin(string $route,bool $isPost,int $eventId=0): void {
  $event=$eventId?event($eventId):null;
  if($route==='sponsor-event'&&(!$event||!flag($event['sponsors_open'])||flag($event['archived'])))error(404,'Area sponsor non disponibile.');
@@ -68,23 +93,11 @@ function staffLogin(string $route,bool $isPost,int $eventId=0): void {
  if($isPost){
   $mail=email();
   foreach(staffPasswordMatches($mail,inputPassword('password')) as $user){
-   $permitted=match($route){
-    'admin-login'=>flag($user['admin']),
-    'desk-account'=>deskAssignmentAllows($user,$event,[]),
-    'sponsor-event'=>assignedStands((int)$user['id'],$eventId)!==[],
-    default=>true,
-   };
-   if(!$permitted)continue;
+   if(!staffRouteAllowed($user,$route,$event))continue;
    resetStaffAttempts($mail);
-   if(in_array($route,['desk-account','sponsor-event'],true)){
-    startOperatorSession($user,$route==='desk-account'?'desk':'sponsor',$eventId);
-    if($standId&&(int)(sponsorAssignment((int)$user['id'],$standId)['event_id']??0)===$eventId)
-     amvRedirect('stand',$params+['s'=>$standId]);
-   }else{
-    signInPortalOperator($user);
-    revokeOperatorToken();
-   }
-   amvRedirect($destination,$params);
+   $context=['route'=>$route,'event'=>$eventId,'destination'=>$destination,'stand'=>$standId];
+   if(flag($user['admin']))beginAdminMfa($user,$context);
+   finishStaffLogin($user,$context);
   }
   http_response_code(403);
   $message='<p class=alert role=alert>Credenziali non valide o accesso non abilitato.</p>';
