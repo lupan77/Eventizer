@@ -513,7 +513,7 @@ function standTab(): string {
 }
 
 function standTabs(array $params,string $active,bool $archived=false): string {
- $html='<nav class=section-tabs aria-label="Sezioni dello stand">';
+ $html='<nav class="section-tabs stand-tabs" aria-label="Sezioni dello stand">';
  $tabs=($archived?[]:['scansiona'=>'Scansiona'])+['rubrica'=>'Rubrica','riepilogo'=>'Riepilogo'];
  foreach($tabs as $tab=>$label)
   $html.='<a href="'.h(url('stand',$params+['scheda'=>$tab])).'"'.($tab===$active?' aria-current=page':'').'>'.h($label).'</a>';

@@ -133,13 +133,17 @@ query("UPDATE events SET sessionize_id='source',agenda=? WHERE id=?",
  [json_encode(['sessions'=>[['id'=>'demo','startsAt'=>'2027-04-09T09:30:00','title'=>'Sessione di esempio']]],JSON_THROW_ON_ERROR),$private]);
 $details=publicSponsorRequest($detailsPath,200,$attendee);
 checkPublicSponsors(str_contains($details,'href="'.$detailsPath.'/agenda?vista=programma">Agenda</a>')&&
- str_contains($details,'Riepilogo iscrizione')&&!str_contains($details,'Sessione di esempio')&&!str_contains($details,'id=agenda'),
+ str_contains($details,'Riepilogo iscrizione')&&!str_contains($details,'Sessione di esempio')&&!str_contains($details,'id=agenda')&&
+ !str_contains($details,'>Sessioni salvate</a>'),
  'Details must link to the full programme without embedding the agenda.');
 $programme=publicSponsorRequest($detailsPath.'/agenda?vista=programma',200,$attendee);
-checkPublicSponsors(str_contains($programme,'aria-current=page>Agenda</a>')&&str_contains($programme,'Sessione di esempio')&&
+checkPublicSponsors(str_contains($programme,'aria-current=page>Agenda</a><a href="'.$detailsPath.'/agenda">Sessioni salvate</a>')&&
+ str_contains($programme,'Sessione di esempio')&&
  str_contains($programme,'Salva nella mia agenda'),'The Agenda tab must show the synchronized programme and preserve session saving.');
 publicSponsorRequest($detailsPath.'/agenda?vista=programma',303,$attendee,['session'=>'demo','operation'=>'save']);
-checkPublicSponsors(str_contains(publicSponsorRequest($detailsPath.'/agenda',200,$attendee),'Rimuovi dalla mia agenda'),
+$saved=publicSponsorRequest($detailsPath.'/agenda',200,$attendee);
+checkPublicSponsors(str_contains($saved,'href="'.$detailsPath.'/agenda?vista=programma">Agenda</a><a href="'.
+ $detailsPath.'/agenda" aria-current=page>Sessioni salvate</a>')&&str_contains($saved,'Rimuovi dalla mia agenda'),
  'A session saved from the programme must appear in the saved sessions view.');
 $book=publicSponsorRequest($bookPath,200,$attendee);
 checkPublicSponsors(str_contains($book,'aria-current=page>Rubrica</a>')&&str_contains($book,'class=event-sponsor-grid')&&
