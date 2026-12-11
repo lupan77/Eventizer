@@ -93,7 +93,7 @@ function participantCancel(int $eventId,array $account,bool $isPost): void {
 function pendingStaffEvent(string $identity): ?array {
  [$owner,$args]=participantBookingOwner($identity);
  $events=rows("SELECT DISTINCT e.id,e.start_at,e.registration_fields FROM events e JOIN people p ON p.event_id=e.id
-  WHERE p.eligible AND p.registered AND p.staff_questions_pending AND p.badge_kind='staff'
+  WHERE p.eligible AND p.registered AND p.staff_questions_pending
    AND NOT e.archived AND NOT e.test_only AND NOT e.manually_completed AND e.end_at>CURRENT_TIMESTAMP AND $owner
   ORDER BY e.start_at,e.id",$args);
  foreach($events as $event)if(visibleRegistrationFields($event,'staff'))return $event;
@@ -109,7 +109,7 @@ function saveStaffRegistrationAnswers(int $eventId,string $identity): void {
   [$owner,$args]=participantBookingOwner($identity);
   if(!query("UPDATE people p SET staff_questions_pending=false,
    registration_answers=jsonb_strip_nulls(registration_answers || CAST(? AS jsonb))
-   WHERE p.event_id=? AND p.eligible AND p.registered AND p.staff_questions_pending AND p.badge_kind='staff' AND $owner",
+   WHERE p.event_id=? AND p.eligible AND p.registered AND p.staff_questions_pending AND $owner",
    [$answers,$eventId,...$args])->rowCount())
    throw new DomainException('Le domande di iscrizione sono già state completate o non sono più disponibili.');
  });

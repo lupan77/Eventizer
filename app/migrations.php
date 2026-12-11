@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=11;
+const PORTAL_SCHEMA_VERSION=12;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -84,10 +84,26 @@ function migratePortalSchema(): bool {
     query('SELECT pg_advisory_xact_lock(68170425)');
     query("ALTER TABLE people ADD COLUMN IF NOT EXISTS admin_staff boolean NOT NULL DEFAULT false,
      ADD COLUMN IF NOT EXISTS admin_auto_enrolled boolean NOT NULL DEFAULT false,
-     ADD COLUMN IF NOT EXISTS staff_questions_pending boolean NOT NULL DEFAULT false,
-     ADD COLUMN IF NOT EXISTS badge_kind text GENERATED ALWAYS AS (CASE WHEN admin_staff THEN 'staff' ELSE registration_kind END) STORED");
+     ADD COLUMN IF NOT EXISTS staff_questions_pending boolean NOT NULL DEFAULT false");
+   }
+   if($version<12){
+    query('SELECT pg_advisory_xact_lock(68170425)');
+    $hadRoleCategories=one("SELECT 1 FROM pg_attribute WHERE attrelid='people'::regclass AND attname='assigned_staff' AND NOT attisdropped");
+    if(!$hadRoleCategories){
+     query("ALTER TABLE people DROP COLUMN IF EXISTS badge_kind,
+      ADD COLUMN assigned_staff boolean NOT NULL DEFAULT false,
+      ADD COLUMN operational_staff boolean NOT NULL DEFAULT false,
+      ADD COLUMN assigned_sponsor boolean NOT NULL DEFAULT false,
+      ADD COLUMN badge_kind text GENERATED ALWAYS AS (CASE
+       WHEN admin_staff THEN 'staff'
+       WHEN registration_kind='speaker' THEN 'speaker'
+       WHEN assigned_staff OR operational_staff OR registration_kind='staff' THEN 'staff'
+       WHEN assigned_sponsor OR registration_kind='sponsor' THEN 'sponsor'
+       ELSE 'participant' END) STORED");
+    }
     require_once __DIR__.'/event-registration-roles.php';
-    syncAdminEventRegistrations();
+    if($version<11)syncAdminEventRegistrations();
+    if(!$hadRoleCategories)backfillEventRoleCategories();
    }
    query('INSERT INTO portal_schema_version(singleton,version) VALUES(true,?)
     ON CONFLICT(singleton) DO UPDATE SET version=excluded.version',[PORTAL_SCHEMA_VERSION]);

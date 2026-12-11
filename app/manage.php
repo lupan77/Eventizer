@@ -97,14 +97,14 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   deleteGlobalUser((int)$target['id'],(int)me()['id']);
  }
  $events=$test?[]:rows('SELECT e.id,e.title,e.start_at FROM events e WHERE '.ROLE_ASSIGNABLE_EVENT.' ORDER BY e.start_at,e.id');
- $stands=$test?[]:rows('SELECT s.id,s.name,e.title FROM sponsors s JOIN events e ON e.id=s.event_id
+ $stands=$test?[]:rows('SELECT s.id,s.name,s.event_id,e.title FROM sponsors s JOIN events e ON e.id=s.event_id
   WHERE '.ROLE_ASSIGNABLE_EVENT.' ORDER BY e.start_at,e.id,s.name,s.id');
  $assignedDesk=$uid?array_column(rows('SELECT event_id,pin_hash FROM desks WHERE user_id=?',[$uid]),'pin_hash','event_id'):[];
  $assignedStand=$uid?array_column(rows('SELECT sponsor_id FROM sponsor_users WHERE user_id=?',[$uid]),'sponsor_id','sponsor_id'):[];
  $assignedOrganizer=$uid?array_column(rows('SELECT event_id FROM event_organizers WHERE user_id=?',[$uid]),'event_id','event_id'):[];
  $assignedStaff=$targetEmail!==null&&!$test&&!flag($u['admin']??false)?array_column(rows("SELECT DISTINCT p.event_id FROM people p
   JOIN events e ON e.id=p.event_id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
-  WHERE ".eventRegistrationIdentity()."=? AND p.registered AND p.eligible AND p.registration_kind='staff' AND ".ROLE_ASSIGNABLE_EVENT,
+  WHERE ".eventRegistrationIdentity()."=? AND p.registered AND p.eligible AND (p.assigned_staff OR p.registration_kind='staff') AND ".ROLE_ASSIGNABLE_EVENT,
   [$targetEmail]),'event_id','event_id'):[];
  $assignmentId=id('assegna');
  $assignment=null;
@@ -184,6 +184,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
    if($isAdmin&&$active)syncAdminEventRegistrations(userId:$uid);
    elseif(flag($current['admin']??false)&&flag($current['active']??false))
     revokeAdminEventRegistrations($identityEmail);
+   saveOperationalStaffEvents($staff,$organizerIds+$deskIds,$events,$isAdmin&&$active);
    if(!$isAdmin)saveStaffEventAssignments($staff,$staffIds,$assignedStaff);
    foreach($events as $e){
     $id=(int)$e['id'];
@@ -199,7 +200,13 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
    }
    foreach($stands as $s){
     $id=(int)$s['id'];
-    if(isset($standIds[$id]))query('INSERT INTO sponsor_users VALUES(?,?) ON CONFLICT DO NOTHING',[$uid,$id]);
+    if(isset($standIds[$id])){
+     if(query('INSERT INTO sponsor_users VALUES(?,?) ON CONFLICT DO NOTHING',[$uid,$id])->rowCount()){
+      $event=one('SELECT e.* FROM events e WHERE id=? AND '.ROLE_ASSIGNABLE_EVENT.' FOR UPDATE',[$s['event_id']]);
+      if(!$event)throw new DomainException('L’evento dello stand non è più disponibile.');
+      registerEventRole($event,$staff,'sponsor');
+     }
+    }
     else query('DELETE FROM sponsor_users WHERE user_id=? AND sponsor_id=?',[$uid,$id]);
    }
    audit('utente salvato');

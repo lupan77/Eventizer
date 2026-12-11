@@ -183,7 +183,7 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
   if($match[1]!=='user')error(400,'Utente non disponibile.');
   $changed=atomic(function()use($action,$id,$eid,$sid,$testAdmin){
    query('SELECT pg_advisory_xact_lock(68170425)');
-   $current=one('SELECT e.test_only,('.ROLE_ASSIGNABLE_EVENT.') AS assignable FROM sponsors s JOIN events e ON e.id=s.event_id
+   $current=one('SELECT e.*,('.ROLE_ASSIGNABLE_EVENT.') AS assignable FROM sponsors s JOIN events e ON e.id=s.event_id
     WHERE s.id=? AND e.id=? AND NOT e.archived FOR UPDATE OF s,e',[$sid,$eid]);
    if(!$current||($testAdmin&&!flag($current['test_only'])))
     throw new DomainException('Sponsor non disponibile.');
@@ -191,10 +191,11 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
     AND u.id=m.user_id AND (NOT CAST(? AS boolean) OR u.test_only)',[$sid,$id,$testAdmin])->rowCount();
    else{
     if(!flag($current['assignable']))throw new DomainException('Non è possibile assegnare utenti a uno stand di un evento non attivo.');
-    $operator=one('SELECT id FROM users WHERE id=? AND active AND (NOT test_only OR CAST(? AS boolean))
+    $operator=one('SELECT name,identity_email FROM users WHERE id=? AND active AND (NOT test_only OR CAST(? AS boolean))
      AND (NOT CAST(? AS boolean) OR test_only)',[$id,(int)flag($current['test_only']),$testAdmin]);
     if(!$operator)throw new DomainException('L’utente non ha un accesso operativo attivo per questo evento.');
     $changed=query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?) ON CONFLICT DO NOTHING',[$id,$sid])->rowCount();
+    if($changed)registerEventRole($current,$operator,'sponsor');
    }
    if($changed){
     query('UPDATE users SET version=version+1 WHERE id=?',[$id]);
@@ -330,7 +331,7 @@ function standCandidateQuery(): string {
   u.password_hash IS NULL AS needs_password
   FROM people p
   LEFT JOIN users u ON u.identity_email=lower(btrim(p.email)) AND NOT u.test_only
-  WHERE p.event_id=? AND p.eligible AND p.badge_kind='sponsor'
+  WHERE p.event_id=? AND p.eligible AND (p.registration_kind='sponsor' OR p.assigned_sponsor)
   AND ((u.id IS NOT NULL AND u.active) OR (u.id IS NULL AND EXISTS(
    SELECT 1 FROM portal_accounts a WHERE a.identity_email=lower(btrim(p.email)) AND NOT a.test_only AND NOT a.email_unverified
   )))
