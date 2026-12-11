@@ -23,7 +23,14 @@ try{
  if(!flag(one('SELECT pg_try_advisory_lock(68170431) AS acquired')['acquired']))exit;
  requirePortalSchema();
  expireQueuedMail();
- queueEventOperations();
+ $eventError=null;
+ try{
+  queueEventOperations();
+ }catch(Throwable $exception){
+  $eventError='Preparazione di lista d’attesa e promemoria non riuscita: '.
+   ($exception instanceof DomainException?$exception->getMessage():$exception::class.'.');
+  fwrite(STDERR,'AMV: '.$eventError."\n");
+ }
  $deadline=microtime(true)+53;
  $count=0;
  while($count<100&&microtime(true)<$deadline){
@@ -41,8 +48,12 @@ try{
   $count++;
   if(in_array($campaign,['accepted','failed','queued','uncertain'],true)&&microtime(true)+2.5<$deadline)usleep(2500000);
  }
- setupWrite(['at'=>date(DATE_ATOM)],MAIL_WORKER_SUCCESS);
  if($count)fwrite(STDOUT,"Email elaborate: ".$count."\n");
+ if($eventError!==null){
+  recordMailWorkerError($eventError);
+  exit(1);
+ }
+ setupWrite(['at'=>date(DATE_ATOM)],MAIL_WORKER_SUCCESS);
 }catch(Throwable $exception){
  $detail=$exception instanceof DomainException?$exception->getMessage():
   'Elaborazione della coda email non riuscita ('.$exception::class.').';
