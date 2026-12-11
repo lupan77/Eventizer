@@ -7,6 +7,8 @@ const SPONSOR_EXPORTS=[
 ];
 const SPONSOR_FOLLOW_UP=['pending'=>'Da ricontattare','in_progress'=>'In corso','completed'=>'Completato'];
 const STAND_APPOINTMENT_MODES=['in_person'=>'In presenza','online'=>'Online'];
+const SPONSOR_HISTORY='EXISTS(SELECT 1 FROM contacts c WHERE c.sponsor_id=s.id AND c.event_id=s.event_id)
+ OR EXISTS(SELECT 1 FROM sponsor_downloads d WHERE d.sponsor_id=s.id AND d.event_id=s.event_id)';
 const SPONSOR_CONSENT='p.sharing AND p.eligible
  AND NOT EXISTS(SELECT 1 FROM portal_accounts a
   WHERE a.identity_email=lower(btrim(p.email)) AND NOT a.test_only AND a.email_unverified)';
@@ -27,6 +29,7 @@ function manageSponsors(int $e,bool $saving): void {
  $sponsor=$sid?sponsorForAdmin($e,$sid):null;
  $action=$saving?field('action'):'';
  $globalAdmin=flag(me()['admin']);
+ if($saving&&$sponsor&&in_array($action,['enable','disable','delete'],true))changeSponsorStatus($e,$sid,$action);
  if($sponsor&&(!$saving||in_array($action,['add-user','remove-user'],true))){
   admin();
   manageSponsorUsers($event,$sponsor,$saving);
@@ -43,19 +46,52 @@ function manageSponsors(int $e,bool $saving): void {
  if($saving)error(405,'Operazione non disponibile.');
  $html=heading('Sponsor',$event['title']).'<div class=toolbar>'.a('admin-event','Torna all’evento',['e'=>$e]).
   ($globalAdmin?a('admin-users','Assegna utenti e ruoli'):'').a('admin-sponsor-log','Registro download CSV',['e'=>$e]).'</div><div class=cards>';
- foreach(rows('SELECT id,name,active,logo IS NOT NULL AS has_logo,
-  (SELECT count(*) FROM sponsor_users su WHERE su.sponsor_id=s.id) AS members
-  FROM sponsors s WHERE event_id=? ORDER BY name',[$e]) as $s)
+ foreach(rows('SELECT s.id,s.name,s.active,s.logo IS NOT NULL AS has_logo,
+  (SELECT count(*) FROM sponsor_users su WHERE su.sponsor_id=s.id) AS members,('.SPONSOR_HISTORY.') AS has_history
+  FROM sponsors s WHERE s.event_id=? ORDER BY s.name',[$e]) as $s){
+  $params=['e'=>$e,'s'=>$s['id']];
+  $active=flag($s['active']);
+  $history=flag($s['has_history']);
   $html.='<section class=surface>'.sponsorMark($s,'admin-sponsor-logo',$e).
-   '<p>'.(flag($s['active'])?'Stand attivo':'Stand disattivato').'</p>'.($archived?'':'<div class=row>'.
-   a('admin-sponsor-edit','Modifica sponsor',['e'=>$e,'s'=>$s['id']],'button secondary').
-   ($globalAdmin?a('admin-sponsors','Utenti associati ('.$s['members'].')',['e'=>$e,'s'=>$s['id']],'button secondary'):'').'</div>').'</section>';
+   '<p>'.($active?'Stand attivo':'Stand disattivato').'</p>'.($archived?'':'<div class=row>'.
+   a('admin-sponsor-edit','Modifica sponsor',$params,'button secondary').
+   ($globalAdmin?a('admin-sponsors','Utenti associati ('.$s['members'].')',$params,'button secondary'):'').
+   post('admin-sponsors',$params).'<input type=hidden name=action value="'.($active?'disable':'enable').'">'.
+   button($active?'Disattiva sponsor':'Riattiva sponsor','secondary').'</form>'.
+   ($globalAdmin&&!$history?a('admin-sponsor-edit','Elimina sponsor',$params+['elimina'=>1],'button danger'):'').'</div>'.
+   ($globalAdmin&&$history?'<p class=muted>Lo sponsor ha contatti o download registrati: puoi disattivarlo, ma non eliminarlo.</p>':'')).'</section>';
+ }
  page('Sponsor',$html.($archived||!$globalAdmin?'':'<section class=surface><h2>Nuovo sponsor</h2>'.sponsorEditorForm($e,null).'</section>').'</div>');
 }
 
 function sponsorForAdmin(int $eventId,int $id): array {
- return one('SELECT id,name,website,active,full_export,registrants_export,export_until,logo IS NOT NULL AS has_logo
-  FROM sponsors WHERE event_id=? AND id=?',[$eventId,$id])??error(404,'Sponsor non disponibile.');
+ return one('SELECT s.id,s.name,s.website,s.active,s.full_export,s.registrants_export,s.export_until,s.logo IS NOT NULL AS has_logo,
+  ('.SPONSOR_HISTORY.') AS has_history FROM sponsors s WHERE s.event_id=? AND s.id=?',
+  [$eventId,$id])??error(404,'Sponsor non disponibile.');
+}
+
+function changeSponsorStatus(int $eventId,int $sponsorId,string $action): never {
+ if($action==='delete')admin();
+ atomic(function()use($eventId,$sponsorId,$action){
+  if(!one('SELECT id FROM events WHERE id=? AND NOT archived FOR UPDATE',[$eventId]))
+   throw new DomainException('Evento non disponibile o archiviato.');
+  $sponsor=one('SELECT active FROM sponsors WHERE event_id=? AND id=? FOR UPDATE',[$eventId,$sponsorId])??
+   throw new DomainException('Sponsor non disponibile.');
+  if($action==='delete'){
+   // Check after locking the sponsor so concurrent inserts referencing it cannot bypass the history check.
+   if(flag(sponsorForAdmin($eventId,$sponsorId)['has_history']))
+    throw new DomainException('Lo sponsor ha contatti o download registrati e non può essere eliminato.');
+   query('DELETE FROM sponsors WHERE event_id=? AND id=?',[$eventId,$sponsorId]);
+   audit('sponsor eliminato',$eventId,$sponsorId);
+   return;
+  }
+  $active=$action==='enable';
+  if($active===flag($sponsor['active']))return;
+  query('UPDATE sponsors SET active=? WHERE event_id=? AND id=?',[(int)$active,$eventId,$sponsorId]);
+  audit($active?'sponsor riattivato':'sponsor disattivato',$eventId,$sponsorId);
+ });
+ flash(match($action){'delete'=>'Sponsor eliminato.','enable'=>'Sponsor riattivato.',default=>'Sponsor disattivato.'});
+ amvRedirect('admin-sponsors',['e'=>$eventId]);
 }
 
 function sponsorMark(array $sponsor,string $route,int $eventId): string {
@@ -88,6 +124,16 @@ function editSponsor(int $eventId,bool $saving): void {
  $sponsor=sponsorForAdmin($eventId,id('s'));
  if($saving)saveSponsor($event,$sponsor);
  $params=['e'=>$eventId,'s'=>$sponsor['id']];
+ if(id('elimina')){
+  admin();
+  if(flag($sponsor['has_history']))error(409,'Lo sponsor ha contatti o download registrati e non può essere eliminato.');
+  page('Elimina sponsor',heading('Elimina sponsor',$event['title']).'<section class="surface setup">'.
+   '<p class=alert>L’eliminazione di <strong>'.h($sponsor['name']).'</strong> è definitiva. '.
+   'Le associazioni allo stand saranno rimosse; gli account e le iscrizioni all’evento restano invariati.</p>'.
+   post('admin-sponsors',$params).'<input type=hidden name=action value=delete><div class=row>'.
+   a('admin-sponsors','Annulla',['e'=>$eventId],'button secondary').button('Elimina definitivamente','danger').'</div></form></section>');
+  return;
+ }
  $body=heading('Modifica sponsor',$event['title']).'<div class=toolbar>'.a('admin-sponsors','Torna agli sponsor',['e'=>$eventId]).
   (flag(me()['admin'])?a('admin-sponsors','Utenti associati',$params,'button secondary'):'').'</div><section class="surface setup">'.
   sponsorMark($sponsor,'admin-sponsor-logo',$eventId).sponsorEditorForm($eventId,$sponsor).'</section>';
@@ -119,7 +165,8 @@ function saveSponsor(array $event,?array $sponsor): never {
      export_until=CASE WHEN ?=1 THEN clock_timestamp()+interval '7 days' ELSE export_until END";
     array_push($params,(int)isset($_POST['full_export']),(int)isset($_POST['registrants_export']),(int)isset($_POST['publish_export']));
    }
-   query($update.' WHERE id=? AND event_id=?',array_merge($params,[$id,$eventId]));
+   if(query($update.' WHERE id=? AND event_id=?',array_merge($params,[$id,$eventId]))->rowCount()!==1)
+    throw new DomainException('Sponsor non disponibile.');
   }
   audit($sponsor?'sponsor aggiornato':'sponsor creato',$eventId,$id);
   return [$id,flag($current['assignable'])];
