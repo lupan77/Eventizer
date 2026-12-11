@@ -329,19 +329,19 @@ if(search){
     });
 }
 
-const memberSearch=document.querySelector("#stand-member-search");
-if(memberSearch){
-    const input=memberSearch.elements.q;
-    const retry=memberSearch.querySelector("button");
-    const status=document.querySelector("#stand-member-status");
-    const results=document.querySelector("#stand-member-results");
+for(const form of document.querySelectorAll("[data-inline-search]")){
+    const input=form.elements.q;
+    const retry=form.querySelector("button");
+    const status=document.getElementById(`${form.id}-status`);
+    const resultId=input.getAttribute("aria-controls");
+    const results=document.getElementById(resultId);
     let timer,controller;
     const announce=(message,visible=false)=>{
         status.className=visible?"muted":"sr-only";
         status.textContent=message;
     };
     const updateConfirmation=()=>{
-        const confirm=results.querySelector("button");
+        const confirm=results.querySelector("form button");
         if(confirm)confirm.disabled=!results.querySelector("input[name=member]:checked");
     };
     updateConfirmation();
@@ -349,25 +349,25 @@ if(memberSearch){
     const refresh=async term=>{
         const current=new AbortController();
         controller=current;
-        const endpoint=new URL(memberSearch.action);
+        const endpoint=new URL(form.action);
         endpoint.searchParams.set("q",term);
         endpoint.searchParams.set("partial","1");
         try{
             const response=await fetch(endpoint,{signal:current.signal,cache:"no-store"});
             if(!response.ok||response.redirected)throw Error();
-            const fragment=new DOMParser().parseFromString(await response.text(),"text/html").querySelector("#stand-member-results");
+            const fragment=new DOMParser().parseFromString(await response.text(),"text/html").getElementById(resultId);
             if(current.signal.aborted)return;
             if(!fragment)throw Error();
             results.replaceChildren(...fragment.childNodes);
             updateConfirmation();
-            announce(results.querySelector("[data-member-message]")?.textContent ?? "Risultati disponibili. Seleziona un utente sponsor.");
+            announce(results.querySelector("[data-search-message]")?.textContent ?? "Risultati disponibili.");
         }catch{
             if(current.signal.aborted)return;
             announce("Ricerca non riuscita. Premi Cerca per riprovare.",true);
             retry.hidden=false;
         }
     };
-    const searchMembers=delay=>{
+    const scheduleSearch=delay=>{
         clearTimeout(timer);
         controller?.abort();
         results.replaceChildren();
@@ -378,10 +378,10 @@ if(memberSearch){
         timer=setTimeout(()=>refresh(term),delay);
     };
     retry.hidden=true;
-    input.addEventListener("input",()=>searchMembers(200));
-    memberSearch.addEventListener("submit",event=>{
+    input.addEventListener("input",()=>scheduleSearch(200));
+    form.addEventListener("submit",event=>{
         event.preventDefault();
-        searchMembers(0);
+        scheduleSearch(0);
     });
 }
 

@@ -3,7 +3,7 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 foreach(['base','routes','access','account-schema','migrations','event-registration','events','event-operations','event-services',
- 'mail-transport','mail-queue','tickets','participants','participant-profile','participant-booking','manage','admin-roster',
+ 'mail-transport','mail-queue','tickets','participants','participant-profile','participant-booking','participant-activation','manage','admin-roster',
  'navigation','appearance','public','pwa','seo'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
@@ -23,6 +23,14 @@ if(isset($argv[1])){
  if($argv[1]==='category'){
   $_POST=['registration_kind'=>'speaker'];
   updateEventPersonCategory((int)$argv[2],(int)$argv[3]);
+ }elseif($argv[1]==='directory'){
+  $route='admin-users';
+  $_GET=['q'=>$argv[2]];
+  if(isset($argv[3]))$_GET['partial']='1';
+  management($route,false);
+ }elseif($argv[1]==='manage'){
+  $_GET=['i'=>$argv[2]];
+  management($route,false);
  }else{
   $_GET=['a'=>$argv[2]];
   $_POST=['action'=>'staff-events','staff_events'=>array_slice($argv,3)];
@@ -62,6 +70,20 @@ try{cancelEventBookings($existing,[(int)$adminBooking['id']]);throw new RuntimeE
 catch(DomainException){}
 
 $profile=one("INSERT INTO portal_accounts(email,first_name,last_name) VALUES('staff@example.test','New','Member') RETURNING *");
+$identity=one('SELECT id FROM portal_identities WHERE email=?',[$profile['email']])['id'];
+$directory=rolesRequest('directory','');
+checkRoles(str_contains($directory,'Cerca per nome, cognome o email')&&!str_contains($directory,'staff@example.test'),
+ 'The user directory must show the search field and no accounts until the user types.');
+$result=rolesRequest('directory','MEMBER NEW','partial');
+checkRoles(str_starts_with($result,'<div id=admin-user-results>')&&str_contains($result,'staff@example.test')&&
+ !str_contains($result,'admin@example.test')&&!str_contains($result,'Iscrizioni e presenze per evento'),
+ 'Searching by name must be case-insensitive, return only matching accounts and omit non-result sections in the fragment.');
+checkRoles(str_contains(rolesRequest('directory','staff@example.test'),'staff@example.test')&&
+ str_contains(rolesRequest('directory','not-found@example.test','partial'),'Nessun account'),
+ 'Email search must work with and without JavaScript and report unmatched queries.');
+$editor=rolesRequest('manage',(string)$identity);
+checkRoles(str_contains($editor,'Ruolo staff per evento')&&str_contains($editor,'Second event · '.formatEventTime($other['start_at'])),
+ 'The Manage link must render the user form and date labels for active Staff events.');
 $sponsorPerson=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered,registration_kind)
  VALUES(?,'New','Member',?,?,?,true,'sponsor') RETURNING id",[$existing,$profile['email'],bin2hex(random_bytes(16)),$profile['id']])['id'];
 query("INSERT INTO users(name,email) VALUES('Operator','operator@example.test')");
