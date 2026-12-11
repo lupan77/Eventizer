@@ -277,11 +277,13 @@ if(siteSearch){
 }
 
 const search=document.querySelector("#desk-search");
+const mobileScan=document.querySelector("[data-mobile-scan]")?.dataset.mobileScan;
+const operatorMobile=(search||mobileScan)&&matchMedia("(max-width: 760px), (hover: none) and (pointer: coarse)").matches;
+if(mobileScan&&!location.hash&&operatorMobile){
+    location.replace(mobileScan);
+}
 if(search){
-    const mobile=matchMedia("(max-width: 760px), (hover: none) and (pointer: coarse)").matches;
-    if(search.dataset.mobileScan&&!location.hash&&mobile){
-        location.replace(search.dataset.mobileScan);
-    }else if(!mobile&&matchMedia("(pointer: fine)").matches&&!location.search&&!location.hash){
+    if(!operatorMobile&&matchMedia("(pointer: fine)").matches&&!location.search&&!location.hash){
         document.querySelector(".desk-reader #badge-code")?.focus({preventScroll:true});
     }
     let timer,controller;
