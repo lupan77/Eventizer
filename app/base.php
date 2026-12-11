@@ -177,12 +177,12 @@ function error(int $code,string $m): never {
  page('Operazione non completata','<div class="surface alert" role=alert>'.h($m).'</div>'.a($route,$section,$params));exit;
 }
 function portalStylesheet(): string {
- return '<link rel=stylesheet href="'.h(asset('portal-v2.css').'?v=54').'">';
+ return '<link rel=stylesheet href="'.h(asset('portal-v2.css').'?v=55').'">';
 }
 function portalEditorAssets(): string {
  $extra=!empty($GLOBALS['campaign_assets'])?
   '<link rel=stylesheet href="'.h(asset('campaigns.css').'?v=5').'"><script defer src="'.h(asset('campaigns.js').'?v=7').'"></script>':'';
- if(!empty($GLOBALS['event_assets']))$extra.='<link rel=stylesheet href="'.h(asset('events.css').'?v=15').'"><script defer src="'.h(asset('events.js').'?v=3').'"></script>';
+ if(!empty($GLOBALS['event_assets']))$extra.='<link rel=stylesheet href="'.h(asset('events.css').'?v=16').'"><script defer src="'.h(asset('events.js').'?v=3').'"></script>';
  return $extra;
 }
 function page(string $title,string $body,array $meta=[]): void {
