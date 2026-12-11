@@ -123,7 +123,7 @@ function participantEvents(string $address,int $eventId=0,bool $history=false): 
  return rows("SELECT e.*,bool_or(p.checked_in IS NOT NULL) AS attended,bool_or(p.sharing) AS sharing_enabled,
   (SELECT hash FROM event_social_images WHERE event_id=e.id) AS social_image_hash,
   bool_or(p.sharing AND p.sharing_registrants) AS sharing_registrants_enabled,
-  bool_or(p.admin_staff) AS admin_staff,bool_or(p.staff_questions_pending AND p.badge_kind='staff') AS staff_questions_pending,
+  bool_or(p.admin_staff) AS admin_staff,bool_or(p.staff_questions_pending) AS staff_questions_pending,
   (array_agg(p.badge_kind ORDER BY p.admin_staff DESC,(p.portal_account_id IS NOT NULL) DESC,p.id))[1] AS registration_kind
   FROM events e JOIN people p ON p.event_id=e.id
   WHERE p.eligible AND p.registered AND NOT e.archived AND ".$scope.$where."

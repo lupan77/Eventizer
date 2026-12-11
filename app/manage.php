@@ -97,14 +97,14 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   deleteGlobalUser((int)$target['id'],(int)me()['id']);
  }
  $events=$test?[]:rows('SELECT e.id,e.title,e.start_at FROM events e WHERE '.ROLE_ASSIGNABLE_EVENT.' ORDER BY e.start_at,e.id');
- $stands=$test?[]:rows('SELECT s.id,s.name,e.title FROM sponsors s JOIN events e ON e.id=s.event_id
+ $stands=$test?[]:rows('SELECT s.id,s.name,s.event_id,e.title FROM sponsors s JOIN events e ON e.id=s.event_id
   WHERE '.ROLE_ASSIGNABLE_EVENT.' ORDER BY e.start_at,e.id,s.name,s.id');
  $assignedDesk=$uid?array_column(rows('SELECT event_id,pin_hash FROM desks WHERE user_id=?',[$uid]),'pin_hash','event_id'):[];
  $assignedStand=$uid?array_column(rows('SELECT sponsor_id FROM sponsor_users WHERE user_id=?',[$uid]),'sponsor_id','sponsor_id'):[];
  $assignedOrganizer=$uid?array_column(rows('SELECT event_id FROM event_organizers WHERE user_id=?',[$uid]),'event_id','event_id'):[];
  $assignedStaff=$targetEmail!==null&&!$test&&!flag($u['admin']??false)?array_column(rows("SELECT DISTINCT p.event_id FROM people p
   JOIN events e ON e.id=p.event_id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
-  WHERE ".eventRegistrationIdentity()."=? AND p.registered AND p.eligible AND p.registration_kind='staff' AND ".ROLE_ASSIGNABLE_EVENT,
+  WHERE ".eventRegistrationIdentity()."=? AND p.registered AND p.eligible AND (p.assigned_staff OR p.registration_kind='staff') AND ".ROLE_ASSIGNABLE_EVENT,
   [$targetEmail]),'event_id','event_id'):[];
  $assignmentId=id('assegna');
  $assignment=null;
@@ -117,23 +117,9 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
  }
  if($saving){
   if($test)error(403,'Le abilitazioni di prova non possono essere riattivate.');
-  if(field('action')==='staff-events'){
-   if(!$targetEmail)error(404,'Utente non disponibile.');
-   $staffIds=roleAssignmentIds('staff_events',$events);
-   if($staffName==='')$staffName=field('staff_name',210);
-   if($staffIds&&$staffName==='')throw new DomainException('Inserisci il nome per il badge Staff.');
-   atomic(function()use($targetEmail,$staffIds,$assignedStaff,$staffName){
-    query('SELECT pg_advisory_xact_lock(68170425)');
-    if(one('SELECT 1 FROM users WHERE identity_email=? AND admin AND NOT test_only',[$targetEmail]))
-     throw new DomainException('Gli amministratori sono già Staff in tutti gli eventi.');
-    saveStaffEventAssignments(['name'=>$staffName,'identity_email'=>$targetEmail],$staffIds,$assignedStaff);
-    audit('assegnazioni Staff salvate');
-   });
-   flash('Assegnazioni Staff salvate.');
-   amvRedirect('admin-user',$params);
-  }
-  if($account&&field('action')==='enrol')enrolPortalAccount($account,$params);
-  if(field('action')==='reset-participant-password'){
+  $action=field('action');
+  if($account&&$action==='enrol')enrolPortalAccount($account,$params);
+  if($action==='reset-participant-password'){
    if(!$account||empty($account['password_hash']))error(404,'Password del partecipante non disponibile.');
    $hash=makePassword('password');
    atomic(function()use($account,$hash){
@@ -145,6 +131,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
    flash('Password del partecipante aggiornata.');
    amvRedirect('admin-user',$params);
   }
+  if($action!=='')error(405,'Operazione non disponibile.');
   $email=$u['email']??$account['identity_email']??email();
   if(!$uid&&!$account){
    $duplicate=one('SELECT id FROM portal_identities WHERE email=?',[$email]);
@@ -161,14 +148,21 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   $hash=$password!==''?makePassword('password'):null;
   $isAdmin=isset($_POST['admin']);$active=isset($_POST['active']);
   $organizerIds=roleAssignmentIds('organizer_events',$events);
-  $staffIds=$targetEmail===null?roleAssignmentIds('staff_events',$events):[];
+  $staffIds=roleAssignmentIds('staff_events',$events);
   $deskIds=roleAssignmentIds('desks',$events);
   $standIds=roleAssignmentIds('stands',$stands);
   $pins=is_array($_POST['pins']??null)?$_POST['pins']:[];
-  atomic(function()use(&$uid,$name,$email,$hash,$isAdmin,$active,$events,$stands,$deskIds,$standIds,$pins,$cfg,$test,$organizerIds,$staffIds){
+  $saveOperator=$uid||!$account||$active||$isAdmin||$hash!==null||$organizerIds||$deskIds||$standIds;
+  atomic(function()use(&$uid,$name,$email,$hash,$isAdmin,$active,$events,$stands,$deskIds,$standIds,$pins,$cfg,$test,$organizerIds,$staffIds,$assignedStaff,$saveOperator){
    $identityEmail=strtolower(trim($email));
+   $staff=['name'=>$name,'identity_email'=>$identityEmail];
    query('SELECT pg_advisory_xact_lock(68170425)');
    query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$identityEmail]);
+   if(!$saveOperator){
+    saveStaffEventAssignments($staff,$staffIds,$assignedStaff);
+    audit('utente salvato');
+    return;
+   }
    $current=$uid?(one('SELECT admin,active,password_hash FROM users WHERE id=? FOR UPDATE',[$uid])??
     throw new DomainException('Utente non più disponibile.')):null;
    $activating=$active&&(!$current||!flag($current['active']));
@@ -190,7 +184,8 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
    if($isAdmin&&$active)syncAdminEventRegistrations(userId:$uid);
    elseif(flag($current['admin']??false)&&flag($current['active']??false))
     revokeAdminEventRegistrations($identityEmail);
-   if(!$isAdmin&&$staffIds)saveStaffEventAssignments(['name'=>$name,'identity_email'=>$identityEmail],$staffIds,[]);
+   saveOperationalStaffEvents($staff,$organizerIds+$deskIds,$events,$isAdmin&&$active);
+   if(!$isAdmin)saveStaffEventAssignments($staff,$staffIds,$assignedStaff);
    foreach($events as $e){
     $id=(int)$e['id'];
     if(isset($organizerIds[$id]))
@@ -205,7 +200,13 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
    }
    foreach($stands as $s){
     $id=(int)$s['id'];
-    if(isset($standIds[$id]))query('INSERT INTO sponsor_users VALUES(?,?) ON CONFLICT DO NOTHING',[$uid,$id]);
+    if(isset($standIds[$id])){
+     if(query('INSERT INTO sponsor_users VALUES(?,?) ON CONFLICT DO NOTHING',[$uid,$id])->rowCount()){
+      $event=one('SELECT e.* FROM events e WHERE id=? AND '.ROLE_ASSIGNABLE_EVENT.' FOR UPDATE',[$s['event_id']]);
+      if(!$event)throw new DomainException('L’evento dello stand non è più disponibile.');
+      registerEventRole($event,$staff,'sponsor');
+     }
+    }
     else query('DELETE FROM sponsor_users WHERE user_id=? AND sponsor_id=?',[$uid,$id]);
    }
    audit('utente salvato');
@@ -245,9 +246,6 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   post('admin-user',$params).'<input type=hidden name=action value=reset-participant-password>'.
   newPasswordInput().button('Reimposta password del partecipante').'</form></section>';
  $admin=flag($u['admin']??false);
- $separateStaffForm=$targetEmail!==null&&!$admin;
- if($separateStaffForm)$body.='<form id=staff-event-assignments method=post action="'.h(url('admin-user',$params)).'">'.
-  csrf().'<input type=hidden name=action value=staff-events></form>';
  $body.='<section class=surface>'.($account?'<h2>Ruoli operativi</h2>':'').
  ($assignment&&!$uid?'<p>Salva per abilitare l’accesso allo sponsor <strong>'.h($assignment['name']).'</strong>.</p>':'').
  post('admin-user',$params).'<div class=split>'.
@@ -256,7 +254,8 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
  newPasswordInput('Nuova password operativa, facoltativa',false).
  (($u['password_hash']??null)===null?'<p class=muted>Con Exchange Online attivo, puoi lasciare il campo vuoto: '.
   'l’utente sceglierà la propria password al prossimo accesso, dopo aver verificato l’email.</p>':'').
- check('Account attivo','active',!$u||flag($u['active'])).check('Amministratore della piattaforma','admin',flag($u['admin']??false)).
+ check('Account operativo attivo','active',$u?flag($u['active']):(!$account||$assignment!==null)).
+ check('Amministratore della piattaforma','admin',$admin).
  '<p class=muted>Per i ruoli operativi sono disponibili solo gli eventi in corso o futuri.</p>';
  $organizerChoices=$staffChoices=$deskChoices=$standChoices='';
  foreach($events as $e){
@@ -264,7 +263,6 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   $organizerChoices.='<label class=toggle><input type=checkbox name="organizer_events[]" value="'.$i.'" '.
    (isset($assignedOrganizer[$i])?'checked':'').'>'.h($e['title']).'</label>';
   if(!$admin)$staffChoices.='<label class=toggle><input type=checkbox name="staff_events[]" value="'.$i.'" '.
-   ($separateStaffForm?'form=staff-event-assignments ':'').
    (isset($assignedStaff[$i])?'checked':'').'>'.h($e['title'].' · '.formatEventTime($e['start_at'])).'</label>';
   $deskChoices.='<div data-role-desk><label class=toggle><input type=checkbox name="desks[]" value="'.$i.'" '.
    (array_key_exists($i,$assignedDesk)?'checked':'').'>'.h($e['title']).'</label>'.
@@ -280,10 +278,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   '</fieldset><fieldset><legend>Ruolo staff per evento</legend>'.
   ($admin?'<p class=muted>Gli amministratori sono già iscritti come Staff a tutti gli eventi.</p>':
    '<p class=muted>Assegna il badge Staff e iscrive chi non è ancora iscritto. Non concede accessi operativi.</p>'.
-   roleAssignmentMenu('Seleziona eventi Staff',$staffChoices,'Nessun evento attivo disponibile.').
-   ($separateStaffForm&&$staffChoices!==''&&$staffName===''?
-    in('Nome per il badge','staff_name','','text',false,'form=staff-event-assignments maxlength=210'):'').
-   ($separateStaffForm&&$staffChoices!==''?'<p><button form=staff-event-assignments>Salva assegnazioni Staff</button></p>':'')).
+   roleAssignmentMenu('Seleziona eventi Staff',$staffChoices,'Nessun evento attivo disponibile.')).
   '</fieldset></div><div class=split><fieldset><legend>Ruolo desk per evento</legend>'.
   roleAssignmentMenu('Seleziona eventi Desk',$deskChoices,'Nessun evento attivo disponibile.').
   '</fieldset><fieldset><legend>Ruolo sponsor per stand</legend>'.

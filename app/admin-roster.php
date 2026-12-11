@@ -43,7 +43,8 @@ function adminRosterSql(bool $present,bool $report=false): string {
   ELSE 'Assente' END AS status,p.arrival,CASE WHEN p.registered AND NOT p.eligible THEN p.cancelled_at END AS cancellation":'';
  return "SELECT * FROM (
   SELECT DISTINCT ON ($identity) p.first_name,p.last_name,coalesce(a.identity_email,lower(btrim(p.email))) AS email,
-   p.company,p.job,coalesce(a.linkedin,legacy.linkedin,'') AS linkedin,e.title AS event_name,p.id,p.badge_kind AS registration_kind,p.admin_staff,
+   p.company,p.job,coalesce(a.linkedin,legacy.linkedin,'') AS linkedin,e.title AS event_name,p.id,p.badge_kind AS registration_kind,
+   p.registration_kind AS base_registration_kind,p.admin_staff,
    p.registration_answers,p.badge$status
   FROM $people p JOIN events e ON e.id=p.event_id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
   LEFT JOIN LATERAL (

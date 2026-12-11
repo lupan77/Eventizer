@@ -7,6 +7,20 @@ function eventRegistrationIdentity(): string {
 }
 
 function registerEventStaff(array $event,array $user,bool $automatic): void {
+ registerEventRole($event,$user,$automatic?'admin':'staff');
+}
+
+function eventRolePersonPredicate(): string {
+ return 'id IN (SELECT p.id FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
+  WHERE p.event_id=? AND '.eventRegistrationIdentity().'=?)';
+}
+
+function registerEventRole(array $event,array $user,string $role,bool $notify=true): void {
+ $column=match($role){
+  'admin'=>'admin_staff','staff'=>'assigned_staff','desk-organizer'=>'operational_staff','sponsor'=>'assigned_sponsor'
+ };
+ $questions=in_array($role,['staff','desk-organizer'],true);
+ $automatic=$role==='admin';
  $address=$user['identity_email'];
  $identity=eventRegistrationIdentity();
  $registrations=rows("SELECT p.id,p.registered,p.eligible FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
@@ -19,7 +33,7 @@ function registerEventStaff(array $event,array $user,bool $automatic): void {
    $person=one("UPDATE people SET registered=true,eligible=true,cancelled_at=NULL,
     badge=CASE WHEN cancelled_at IS NOT NULL AND checked_in IS NULL THEN ? ELSE badge END,
     staff_questions_pending=?,admin_auto_enrolled=? WHERE id=? RETURNING *",
-    [bin2hex(random_bytes(16)),(int)!$automatic,(int)$automatic,$person['id']]);
+    [bin2hex(random_bytes(16)),(int)$questions,(int)$automatic,$person['id']]);
   }else{
    $account=one('SELECT id,first_name,last_name,company,job FROM portal_accounts
     WHERE identity_email=? AND NOT test_only AND NOT email_unverified',[$address]);
@@ -28,17 +42,14 @@ function registerEventStaff(array $event,array $user,bool $automatic): void {
     registered,staff_questions_pending,admin_auto_enrolled) VALUES(?,?,?,?,?,?,?,?,true,?,?) RETURNING *',
     [$event['id'],($account['first_name']??'')?:($names[0]??''),($account['last_name']??'')?:($names[1]??''),
      $address,$account['company']??'',$account['job']??'',bin2hex(random_bytes(16)),$account['id']??null,
-     (int)!$automatic,(int)$automatic]);
+     (int)$questions,(int)$automatic]);
   }
  }
- query("UPDATE people SET ".($automatic?'admin_staff=true':"registration_kind='staff'")."
-  WHERE event_id=? AND id IN (SELECT p.id FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
-  WHERE p.event_id=? AND $identity=? AND ".($automatic?'NOT p.admin_staff':"p.registration_kind<>'staff'").")",
-  [$event['id'],$event['id'],$address]);
+ query("UPDATE people SET $column=true WHERE NOT $column AND ".eventRolePersonPredicate(),[$event['id'],$address]);
  if(!$registered){
   query('DELETE FROM event_waitlist WHERE event_id=? AND account_id IN
    (SELECT id FROM portal_accounts WHERE identity_email=? AND NOT test_only)',[$event['id'],$address]);
-  if(!$automatic)
+  if(!$automatic&&$notify)
    queueRegistrationNotice($event,['email'=>$address,'first_name'=>$person['first_name'],'last_name'=>$person['last_name']],$person['badge']);
  }
 }
@@ -71,11 +82,43 @@ function saveStaffEventAssignments(array $user,array $selected,array $previous):
   $event=one('SELECT e.* FROM events e WHERE id=? AND '.ROLE_ASSIGNABLE_EVENT.' FOR UPDATE',[$id]);
   if(!$event)throw new DomainException('Un evento Staff non è più disponibile.');
   if(isset($selected[$id]))registerEventStaff($event,$user,false);
-  else{
-   $identity=eventRegistrationIdentity();
-   query("UPDATE people SET registration_kind='participant',staff_questions_pending=false WHERE registration_kind='staff'
-    AND id IN (SELECT p.id FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
-     WHERE p.event_id=? AND $identity=?)",[$id,$user['identity_email']]);
+  else query("UPDATE people SET assigned_staff=false,registration_kind=CASE WHEN registration_kind='staff' THEN 'participant' ELSE registration_kind END,
+    staff_questions_pending=staff_questions_pending AND operational_staff WHERE ".eventRolePersonPredicate(),[$id,$user['identity_email']]);
+ }
+}
+
+function saveOperationalStaffEvents(array $user,array $selected,array $events,bool $admin): void {
+ $identity=eventRegistrationIdentity();
+ $existing=array_column(rows("SELECT DISTINCT p.event_id FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
+  WHERE p.operational_staff AND $identity=?",[$user['identity_email']]),'event_id','event_id');
+ foreach($events as $option){
+  $id=(int)$option['id'];
+  if(isset($selected[$id])){
+   if($admin)continue;
+   $event=one('SELECT e.* FROM events e WHERE id=? AND '.ROLE_ASSIGNABLE_EVENT.' FOR UPDATE',[$id]);
+   if(!$event)throw new DomainException('Un evento operativo non è più disponibile.');
+   registerEventRole($event,$user,'desk-organizer');
+  }elseif(isset($existing[$id])){
+   query("UPDATE people SET operational_staff=false,
+    staff_questions_pending=staff_questions_pending AND (assigned_staff OR registration_kind='staff')
+    WHERE ".eventRolePersonPredicate(),[$id,$user['identity_email']]);
   }
+ }
+}
+
+function backfillEventRoleCategories(): void {
+ $assignments=rows("SELECT user_id,event_id,'desk-organizer' AS role FROM desks
+  UNION SELECT user_id,event_id,'desk-organizer' FROM event_organizers
+  UNION SELECT m.user_id,s.event_id,'sponsor' FROM sponsor_users m JOIN sponsors s ON s.id=m.sponsor_id
+  ORDER BY event_id,user_id,role");
+ foreach($assignments as $assignment){
+  $user=one('SELECT name,identity_email,admin FROM users WHERE id=? AND NOT test_only',[$assignment['user_id']]);
+  if(!$user)continue;
+  $event=one('SELECT * FROM events WHERE id=? AND NOT test_only',[$assignment['event_id']]);
+  if(!$event)continue;
+  if(eventCompleted($event)||flag($event['archived'])||flag($user['admin'])){
+   $column=$assignment['role']==='sponsor'?'assigned_sponsor':'operational_staff';
+   query("UPDATE people SET $column=true WHERE NOT $column AND ".eventRolePersonPredicate(),[$event['id'],$user['identity_email']]);
+  }else registerEventRole($event,$user,$assignment['role'],false);
  }
 }

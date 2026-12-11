@@ -73,10 +73,11 @@ function registrationBadgeLabel(string $kind): string {
 function eventPersonCategoryForm(string $route,array $params,array $person,string $extra=''): string {
  $options='';
  foreach(EVENT_REGISTRATION_KINDS as $kind=>$label)
-  $options.='<option value="'.h($kind).'"'.($person['registration_kind']===$kind?' selected':'').'>'.h(registrationBadgeLabel($kind)).'</option>';
+  $options.='<option value="'.h($kind).'"'.(($person['base_registration_kind']??$person['registration_kind'])===$kind?' selected':'').'>'.h(registrationBadgeLabel($kind)).'</option>';
  return '<details><summary>Modifica categoria</summary>'.post($route,$params+['person'=>$person['id']]).
   '<input type=hidden name=action value=category>'.$extra.
-  '<label>Categoria badge<select name=registration_kind required>'.$options.'</select></label>'.
+  '<label>Categoria di iscrizione<select name=registration_kind required>'.$options.'</select></label>'.
+  '<p class=muted>Il badge mostra la categoria con priorità più alta, incluse quelle assegnate dai ruoli.</p>'.
   button('Salva categoria','secondary').'</form></details>';
 }
 
@@ -98,7 +99,8 @@ function updateEventPersonCategory(int $eventId,int $personId): void {
   throw new DomainException('Partecipante non disponibile.');
  if(one('SELECT 1 FROM people p WHERE p.admin_staff AND '.eventPersonPredicate(),[$eventId,$eventId,$eventId,$personId]))
   throw new DomainException('Gli amministratori hanno sempre il badge Staff.');
- query("UPDATE people p SET registration_kind=?,staff_questions_pending=staff_questions_pending AND ?='staff' WHERE ".
+ query("UPDATE people p SET registration_kind=?,staff_questions_pending=staff_questions_pending AND
+  (assigned_staff OR operational_staff OR ?='staff') WHERE ".
   eventPersonPredicate(),[$kind,$kind,$eventId,$eventId,$eventId,$personId]);
  audit('categoria badge modificata',$eventId);
 }

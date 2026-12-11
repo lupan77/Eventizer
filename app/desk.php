@@ -234,7 +234,7 @@ function deskView(array $e,int $id): void {
  $searching=$archived||$q!==''||$filters!==[];
  $total=$searching?(int)one('SELECT count(*) AS n'.$roster.$where,$queryParams)['n']:0;
  $pages=max(1,(int)ceil($total/$size));$page=min($pages,$page);$offset=($page-1)*$size;
- $list=$total?rows('SELECT id,first_name,last_name,email,company,job,badge_kind AS registration_kind,admin_staff,checked_in,badge_pdf,delivered,sharing,eligible'.
+ $list=$total?rows('SELECT id,first_name,last_name,email,company,job,badge_kind AS registration_kind,registration_kind AS base_registration_kind,admin_staff,checked_in,badge_pdf,delivered,sharing,eligible'.
   $roster.$where.' ORDER BY last_name,first_name,id LIMIT '.$size.' OFFSET '.$offset,$queryParams):[];
  $results='<section id=desk-results class=surface><div class=section-head><h2 id=desk-results-heading tabindex=-1>Partecipanti</h2>'.
   ($searching?'<span class=pill data-desk-result-count>'.$total.($total===1?' risultato':' risultati').'</span>':'').'</div>';

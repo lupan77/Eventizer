@@ -4,7 +4,7 @@ if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 foreach(['base','routes','access','account-schema','migrations','event-registration','events','event-operations','event-services',
  'mail-transport','mail-queue','tickets','participants','participant-profile','participant-booking','participant-activation','manage','admin-roster',
- 'navigation','appearance','public','pwa','seo'] as $file)
+ 'sponsor','navigation','appearance','public','pwa','seo'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
 function checkRoles(bool $condition,string $message): void {
@@ -31,9 +31,17 @@ if(isset($argv[1])){
  }elseif($argv[1]==='manage'){
   $_GET=['i'=>$argv[2]];
   management($route,false);
+ }elseif($argv[1]==='stand-admin'){
+  $route='admin-sponsors';
+  $_GET=['e'=>$argv[2],'s'=>$argv[3]];
+  $_POST=['action'=>'add-user','member'=>'user:'.$argv[4]];
+  management($route,true);
  }else{
   $_GET=['a'=>$argv[2]];
-  $_POST=['action'=>'staff-events','staff_events'=>array_slice($argv,3)];
+  $_POST=['fullname'=>'New Member','staff_events'=>$argv[1]==='staff'||$argv[1]==='combined'?array_slice($argv,3,1):[]];
+  if($argv[1]==='combined')$_POST+=['active'=>'1','organizer_events'=>[$argv[4]]];
+  if($argv[1]==='desk-sponsor')$_POST+=['active'=>'1','desks'=>[$argv[3]],'stands'=>[$argv[4]]];
+  if($argv[1]==='sponsor')$_POST+=['active'=>'1','stands'=>[$argv[3]]];
   management($route,true);
  }
  exit;
@@ -82,8 +90,10 @@ checkRoles(str_contains(rolesRequest('directory','staff@example.test'),'staff@ex
  str_contains(rolesRequest('directory','not-found@example.test','partial'),'Nessun account'),
  'Email search must work with and without JavaScript and report unmatched queries.');
 $editor=rolesRequest('manage',(string)$identity);
-checkRoles(str_contains($editor,'Ruolo staff per evento')&&str_contains($editor,'Second event · '.formatEventTime($other['start_at'])),
- 'The Manage link must render the user form and date labels for active Staff events.');
+checkRoles(str_contains($editor,'Ruolo staff per evento')&&str_contains($editor,'Second event · '.formatEventTime($other['start_at']))&&
+ str_contains($editor,'name="staff_events[]"')&&substr_count($editor,'>Salva utente<')===1&&
+ !str_contains($editor,'Salva assegnazioni Staff')&&!str_contains($editor,'staff-event-assignments'),
+ 'The Manage form must show the Staff options under the same save button as the operational roles.');
 $sponsorPerson=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered,registration_kind)
  VALUES(?,'New','Member',?,?,?,true,'sponsor') RETURNING id",[$existing,$profile['email'],bin2hex(random_bytes(16)),$profile['id']])['id'];
 query("INSERT INTO users(name,email) VALUES('Operator','operator@example.test')");
@@ -112,6 +122,46 @@ rolesRequest('staff',(string)$profile['id']);
 checkRoles(one('SELECT badge_kind FROM people WHERE id=? AND registered AND eligible',[$staff['id']])['badge_kind']==='participant'&&
  one('SELECT badge_kind FROM people WHERE id=?',[$sponsorPerson])['badge_kind']==='sponsor',
  'Revoking the Staff category must not cancel registration or affect the category at a different event.');
+$combinedProfile=(int)one("INSERT INTO portal_accounts(email) VALUES('combined@example.test') RETURNING id")['id'];
+$combinedOperator=(int)one("INSERT INTO users(name,email,password_hash) VALUES('Combined Profile','combined@example.test','unused') RETURNING id")['id'];
+rolesRequest('combined',(string)$combinedProfile,(string)$otherId,(string)$existing);
+checkRoles(one("SELECT 1 FROM people WHERE portal_account_id=? AND event_id=? AND registered AND badge_kind='staff'",
+ [$combinedProfile,$otherId])!==null&&
+ one('SELECT 1 FROM event_organizers WHERE user_id=? AND event_id=?',[$combinedOperator,$existing])!==null&&
+ one("SELECT 1 FROM people WHERE portal_account_id=? AND event_id=? AND registered AND badge_kind='staff'",
+ [$combinedProfile,$existing])!==null,
+ 'A single save must persist both the explicit Staff registration and the automatic Staff registration from Organizer.');
+
+$stand=(int)one("INSERT INTO sponsors(event_id,name) VALUES(?,'Stand') RETURNING id",[$otherId])['id'];
+$roleProfile=(int)one("INSERT INTO portal_accounts(email) VALUES('roles@example.test') RETURNING id")['id'];
+query("INSERT INTO users(name,email,password_hash) VALUES('Role Profile','roles@example.test','unused')");
+rolesRequest('desk-sponsor',(string)$roleProfile,(string)$otherId,(string)$stand);
+$rolePerson=one('SELECT id,registered,badge_kind,assigned_sponsor,staff_questions_pending FROM people WHERE portal_account_id=? AND event_id=?',
+ [$roleProfile,$otherId]);
+checkRoles(flag($rolePerson['registered'])&&$rolePerson['badge_kind']==='staff'&&flag($rolePerson['assigned_sponsor'])&&
+ flag($rolePerson['staff_questions_pending'])&&
+ (int)one("SELECT count(*) AS n FROM mail_outbox WHERE kind='registration' AND recipient='roles@example.test'")['n']===1,
+ 'Desk alone must assign Staff and a questionnaire; overlapping Sponsor must not send a second confirmation or take precedence.');
+query("UPDATE people SET registration_kind='speaker' WHERE id=?",[$rolePerson['id']]);
+checkRoles(one('SELECT badge_kind FROM people WHERE id=?',[$rolePerson['id']])['badge_kind']==='speaker',
+ 'Speaker must take precedence over Staff and Sponsor.');
+query("UPDATE people SET registration_kind='participant' WHERE id=?",[$rolePerson['id']]);
+rolesRequest('staff',(string)$roleProfile);
+checkRoles(one('SELECT badge_kind FROM people WHERE id=?',[$rolePerson['id']])['badge_kind']==='sponsor',
+ 'Removing both operational assignments and the stand must leave the Sponsor category.');
+
+$sponsorProfile=(int)one("INSERT INTO portal_accounts(email) VALUES('sponsor-only@example.test') RETURNING id")['id'];
+query("INSERT INTO users(name,email,password_hash) VALUES('Sponsor Profile','sponsor-only@example.test','unused')");
+rolesRequest('sponsor',(string)$sponsorProfile,(string)$stand);
+checkRoles(one("SELECT 1 FROM people WHERE portal_account_id=? AND event_id=? AND registered AND badge_kind='sponsor'",
+ [$sponsorProfile,$otherId])!==null&&
+ one("SELECT 1 FROM mail_outbox WHERE kind='registration' AND recipient='sponsor-only@example.test'")!==null,
+ 'Assigning a stand alone must register the user as Sponsor and enqueue a confirmation.');
+$directOperator=(int)one("INSERT INTO users(name,email,password_hash) VALUES('Direct Sponsor','direct@example.test','unused') RETURNING id")['id'];
+rolesRequest('stand-admin',(string)$otherId,(string)$stand,(string)$directOperator);
+checkRoles(one("SELECT 1 FROM people WHERE event_id=? AND email='direct@example.test' AND registered AND badge_kind='sponsor'",
+ [$otherId])!==null&&one("SELECT 1 FROM mail_outbox WHERE kind='registration' AND recipient='direct@example.test'")!==null,
+ 'Adding an operator from administrative stand membership must also register Sponsor and enqueue confirmation.');
 
 query("INSERT INTO event_registration_links(event_id,kind,token) VALUES(?,'speaker','QU5AB')",[$otherId]);
 $invitee=one("INSERT INTO portal_accounts(email) VALUES('speaker@example.test') RETURNING *");
