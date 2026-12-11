@@ -444,7 +444,7 @@ function participantPortal(string $route,bool $isPost): void {
    participantEventList($items).eventWaitlistSummary($identity).'</div>');
   return;
  }
- if(in_array($route,['participant-cancel','participant-sharing','participant-ticket','participant-ticket-view','participant-wallet','participant-agenda','participant-feedback','participant-ticket-resend','participant-staff-questions'],true)){
+ if(in_array($route,['participant-cancel','participant-sharing','participant-ticket','participant-ticket-view','participant-wallet','participant-agenda','participant-address-book','participant-address-book-logo','participant-feedback','participant-ticket-resend','participant-staff-questions'],true)){
   $eventId=id('e');
   $event=$eventId?participantEvents($identity,$eventId)[0]??null:null;
   if($route==='participant-staff-questions'){
@@ -476,6 +476,16 @@ function participantPortal(string $route,bool $isPost): void {
    serveWalletTicket($event,$booking['badge'],field('wallet',12));
   }
   if($route==='participant-agenda'){participantAgenda($event,$account,$isPost);return;}
+  if(in_array($route,['participant-address-book','participant-address-book-logo'],true)){
+   if($isPost)error(405,'Operazione non disponibile.');
+   if($route==='participant-address-book-logo'){
+    $sponsorId=id('s');
+    if(!$sponsorId||!participantContactSponsors($eventId,$identity,$sponsorId))error(404,'Logo non disponibile.');
+    outputSponsorLogo($eventId,$sponsorId);
+   }
+   participantAddressBook($event,$identity);
+   return;
+  }
   if($route==='participant-feedback'){participantFeedback($event,$account,$isPost);return;}
   if($route==='participant-ticket'){
    if($isPost)error(405,'Operazione non disponibile.');

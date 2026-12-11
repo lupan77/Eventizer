@@ -38,11 +38,18 @@ if(isset($argv[1])){
  }elseif($argv[1]==='manage'){
   $_GET=['i'=>$argv[2]];
   management($route,false);
- }elseif($argv[1]==='stand-admin'){
+ }elseif(in_array($argv[1],['stand-admin','stand-admin-view'],true)){
   $route='admin-sponsors';
   $_GET=['e'=>$argv[2],'s'=>$argv[3]];
-  $_POST=['action'=>'add-user','member'=>'user:'.$argv[4]];
-  management($route,true);
+  if($argv[1]==='stand-admin'){
+   register_shutdown_function(static function(){echo $_SESSION['version'];});
+   $_POST=['action'=>$argv[5]??'add-user','member'=>'user:'.$argv[4]];
+   management($route,true);
+  }else{
+   $_SESSION['version']=(int)$argv[4];
+   $GLOBALS['portalSchemaReady']=true;
+   management($route,false);
+  }
  }else{
   $_GET=['a'=>$argv[2]];
   $_POST=['fullname'=>'New Member','staff_events'=>$argv[1]==='staff'||$argv[1]==='combined'?array_slice($argv,3,1):[]];
@@ -179,10 +186,33 @@ checkRoles(one("SELECT 1 FROM people WHERE portal_account_id=? AND event_id=? AN
  one("SELECT 1 FROM mail_outbox WHERE kind='registration' AND recipient='sponsor-only@example.test'")!==null,
  'Assigning a stand alone must register the user as Sponsor and enqueue a confirmation.');
 $directOperator=(int)one("INSERT INTO users(name,email,password_hash) VALUES('Direct Sponsor','direct@example.test','unused') RETURNING id")['id'];
-rolesRequest('stand-admin',(string)$otherId,(string)$stand,(string)$directOperator);
+$eventArg=(string)$otherId;$standArg=(string)$stand;
+$adminVersion=(string)one('SELECT version FROM users WHERE id=?',[$admin])['version'];
+checkRoles(rolesRequest('stand-admin',$eventArg,$standArg,(string)$directOperator)===$adminVersion,
+ 'Assigning another operator must not change the administrator session version.');
 checkRoles(one("SELECT 1 FROM people WHERE event_id=? AND email='direct@example.test' AND registered AND badge_kind='sponsor'",
  [$otherId])!==null&&one("SELECT 1 FROM mail_outbox WHERE kind='registration' AND recipient='direct@example.test'")!==null,
  'Adding an operator from administrative stand membership must also register Sponsor and enqueue confirmation.');
+$sessionVersion=rolesRequest('stand-admin',$eventArg,$standArg,(string)$admin);
+checkRoles($sessionVersion===(string)((int)$adminVersion+1)&&activeStaff($admin,(int)$adminVersion)===null,
+ 'Self-assignment must refresh the current admin session while invalidating older sessions.');
+$standView=fn(string $version)=>rolesRequest('stand-admin-view',$eventArg,$standArg,$version);
+$closedView=$standView($sessionVersion);
+$sponsorLink='href="'.h(url('sponsor-index')).'">Sponsor</a>';
+checkRoles(str_contains($closedView,'Abilita Area Sponsor')&&!str_contains($closedView,$sponsorLink),
+ 'A closed sponsor area must explain how to enable it rather than show the operational menu.');
+query('UPDATE events SET sponsors_open=true WHERE id=?',[$otherId]);
+query('UPDATE sponsors SET active=false WHERE id=?',[$stand]);
+$inactiveView=$standView($sessionVersion);
+checkRoles(str_contains($inactiveView,'Stand abilitato')&&!str_contains($inactiveView,$sponsorLink),
+ 'An inactive stand must explain how to enable it without showing the operational menu.');
+query('UPDATE sponsors SET active=true WHERE id=?',[$stand]);
+checkRoles(str_contains($standView($sessionVersion),$sponsorLink),
+ 'The existing admin session must show the Sponsor menu once the assigned stand and area are enabled.');
+$removedVersion=rolesRequest('stand-admin',$eventArg,$standArg,(string)$admin,'remove-user');
+$removedView=$standView($removedVersion);
+checkRoles(str_contains($removedView,'Utenti associati')&&!str_contains($removedView,$sponsorLink),
+ 'Self-removal must remove the Sponsor menu without logging out the administrator.');
 
 query("INSERT INTO event_registration_links(event_id,kind,token) VALUES(?,'speaker','QU5AB')",[$otherId]);
 $invitee=one("INSERT INTO portal_accounts(email) VALUES('speaker@example.test') RETURNING *");

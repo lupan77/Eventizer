@@ -193,9 +193,17 @@ function agendaSavedConflict(array $sessions,array $saved): bool {
  return false;
 }
 
+function participantAgendaAvailable(array $event): bool {
+ if(!$event['agenda']||$event['sessionize_id']==='')return false;
+ $data=json_decode($event['agenda'],true);
+ foreach(sessionizeList($data['sessions']??null) as $session)
+  if(agendaTime($session['startsAt']??null)!==null)return true;
+ return false;
+}
+
 function participantAgenda(array $event,array $account,bool $isPost): void {
  $id=(int)$event['id'];
- if(!$event['agenda']||$event['sessionize_id']==='')error(404,'Agenda non disponibile.');
+ if(!participantAgendaAvailable($event))error(404,'Agenda non disponibile.');
  $params=['e'=>$id];
  $onlySaved=($_GET['vista']??null)!=='programma';
  if(!$onlySaved)$params['vista']='programma';
@@ -223,11 +231,10 @@ function participantAgenda(array $event,array $account,bool $isPost): void {
   amvRedirect('participant-agenda',$params);
  }
  $saved=array_fill_keys(array_column(rows('SELECT session_id FROM event_personal_agenda WHERE event_id=? AND account_id=? AND source=?',$keys),'session_id'),true);
- $body=heading('La mia agenda',$event['title']).'<div class=toolbar>'.
-  a('participant-event','Torna all’iscrizione',['e'=>$id]).
+ $body='<article class="participant-area booking-detail">'.participantEventHeader($event,'participant-agenda').'<div class=toolbar>'.
   a('participant-agenda',$onlySaved?'Esplora il programma':'Vedi le sessioni salvate',['e'=>$id]+($onlySaved?['vista'=>'programma']:[]),'button secondary').
   '</div>'.
   (agendaSavedConflict($sessions,$saved)?'<p class=notice>Alcune sessioni salvate si sovrappongono. Controlla gli orari delle tue scelte.</p>':'').
-  renderAgenda($event,true,['saved'=>$saved,'only_saved'=>$onlySaved,'params'=>$params]);
- page('La mia agenda',$body);
+  renderAgenda($event,true,['saved'=>$saved,'only_saved'=>$onlySaved,'params'=>$params]).'</article>';
+ page('La mia agenda',$body,['noindex'=>true]);
 }

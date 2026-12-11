@@ -54,7 +54,7 @@ function manageSponsors(int $e,bool $saving): void {
 }
 
 function sponsorForAdmin(int $eventId,int $id): array {
- return one('SELECT id,name,active,full_export,registrants_export,export_until,logo IS NOT NULL AS has_logo
+ return one('SELECT id,name,website,active,full_export,registrants_export,export_until,logo IS NOT NULL AS has_logo
   FROM sponsors WHERE event_id=? AND id=?',[$eventId,$id])??error(404,'Sponsor non disponibile.');
 }
 
@@ -68,6 +68,7 @@ function sponsorEditorForm(int $eventId,?array $sponsor): string {
  $params=['e'=>$eventId]+($sponsor?['s'=>$sponsor['id']]:[]);
  $body='<form method=post enctype="multipart/form-data" action="'.h(url($sponsor?'admin-sponsor-edit':'admin-sponsors',$params)).'">'.
   csrf().'<input type=hidden name=action value=save>'.in('Nome sponsor','name',$sponsor['name']??'','text',true,'maxlength=120').
+  in('Sito web (facoltativo)','website',$sponsor['website']??'','url',false,'maxlength=2048 placeholder="https://"').
   '<label>Logo dello sponsor (facoltativo)<input type=file name=sponsor_logo accept="'.BRAND_IMAGE_ACCEPT.'"></label>'.
   '<p class=muted>JPG, PNG, WebP o SVG statico fino a 2 MB.</p>';
  if($sponsor&&flag($sponsor['has_logo']))$body.=check('Rimuovi il logo attuale','remove_logo');
@@ -99,19 +100,20 @@ function saveSponsor(array $event,?array $sponsor): never {
  if(!$globalAdmin&&(isset($_POST['registrants_export'])||isset($_POST['full_export'])||isset($_POST['publish_export'])))admin();
  $name=field('name',480);
  if($name===''||mb_strlen($name)>120)throw new DomainException('Inserisci un nome di massimo 120 caratteri.');
+ $website=isset($_POST['website'])?standWebsite(field('website',2048)):null;
  [$logo,$remove]=sponsorLogoInput();
  $eventId=(int)$event['id'];
- [$id,$assignable]=atomic(function()use($eventId,$sponsor,$name,$logo,$remove,$globalAdmin){
+ [$id,$assignable]=atomic(function()use($eventId,$sponsor,$name,$website,$logo,$remove,$globalAdmin){
   $current=one('SELECT test_only,('.ROLE_ASSIGNABLE_EVENT.') AS assignable FROM events e WHERE id=? AND NOT archived FOR UPDATE',[$eventId]);
   if(!$current||(flag(me()['test_only'])&&!flag($current['test_only'])))throw new DomainException('Evento non disponibile.');
   if(!$sponsor){
-   $created=one("INSERT INTO sponsors(event_id,name,logo) VALUES(?,?,decode(?,'base64')) RETURNING id",
-    [$eventId,$name,$logo===null?null:base64_encode($logo)]);
+   $created=one("INSERT INTO sponsors(event_id,name,website,logo) VALUES(?,?,?,decode(?,'base64')) RETURNING id",
+    [$eventId,$name,$website??'',$logo===null?null:base64_encode($logo)]);
    $id=(int)$created['id'];
   }else{
    $id=(int)$sponsor['id'];
-   $update="UPDATE sponsors SET name=?,active=?,logo=CASE WHEN ?=1 THEN NULL ELSE coalesce(decode(?,'base64'),logo) END";
-   $params=[$name,(int)isset($_POST['active']),(int)$remove,$logo===null?null:base64_encode($logo)];
+   $update="UPDATE sponsors SET name=?,active=?,website=coalesce(?,website),logo=CASE WHEN ?=1 THEN NULL ELSE coalesce(decode(?,'base64'),logo) END";
+   $params=[$name,(int)isset($_POST['active']),$website,(int)$remove,$logo===null?null:base64_encode($logo)];
    if($globalAdmin){
     $update.=",full_export=?,registrants_export=?,
      export_until=CASE WHEN ?=1 THEN clock_timestamp()+interval '7 days' ELSE export_until END";
@@ -145,15 +147,19 @@ function renderEventSponsors(int $eventId): string {
   FROM sponsors WHERE event_id=? AND active ORDER BY lower(name),id',[$eventId]);
  $body='<section id=sponsor class="surface event-sponsors" aria-labelledby=event-sponsors-title><h2 id=event-sponsors-title>Sponsor</h2>';
  if(!$sponsors)return $body.'<p>Non ci sono ancora sponsor da mostrare.</p></section>';
- $body.='<ul class=event-sponsor-grid role=list>';
+ return $body.renderSponsorGrid($sponsors,$eventId,'event-sponsor-logo').'</section>';
+}
+
+function renderSponsorGrid(array $sponsors,int $eventId,string $logoRoute): string {
+ $body='<ul class=event-sponsor-grid role=list>';
  foreach($sponsors as $sponsor){
   $name=h($sponsor['name']);
-  $mark=flag($sponsor['has_logo'])?'<img src="'.h(url('event-sponsor-logo',['e'=>$eventId,'s'=>$sponsor['id']])).
+  $mark=flag($sponsor['has_logo'])?'<img src="'.h(url($logoRoute,['e'=>$eventId,'s'=>$sponsor['id']])).
    '" alt="'.$name.'" loading=lazy decoding=async>':$name;
   $body.='<li>'.($sponsor['website']===''?'<div class=event-sponsor-card>'.$mark.'</div>':
    '<a class=event-sponsor-card href="'.h($sponsor['website']).'" rel=noreferrer>'.$mark.'</a>').'</li>';
  }
- return $body.'</ul></section>';
+ return $body.'</ul>';
 }
 
 function sponsorDownloadLog(int $eventId): void {
@@ -198,7 +204,7 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
    amvRedirect('admin-user',['a'=>$profile['id'],'assegna'=>$sid]);
   }
   if($match[1]!=='user')error(400,'Utente non disponibile.');
-  $changed=atomic(function()use($action,$id,$eid,$sid,$testAdmin){
+  $version=atomic(function()use($action,$id,$eid,$sid,$testAdmin): ?int {
    query('SELECT pg_advisory_xact_lock(68170425)');
    $current=one('SELECT e.*,('.ROLE_ASSIGNABLE_EVENT.') AS assignable FROM sponsors s JOIN events e ON e.id=s.event_id
     WHERE s.id=? AND e.id=? AND NOT e.archived FOR UPDATE OF s,e',[$sid,$eid]);
@@ -214,13 +220,14 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
     $changed=query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?) ON CONFLICT DO NOTHING',[$id,$sid])->rowCount();
     if($changed)registerEventRole($current,$operator,'sponsor');
    }
-   if($changed){
-    query('UPDATE users SET version=version+1 WHERE id=?',[$id]);
-    audit($action==='remove-user'?'accesso sponsor rimosso':'accesso sponsor assegnato',$eid,$sid);
-   }
-   return $changed;
+   if(!$changed)return null;
+   $updated=one('UPDATE users SET version=version+1 WHERE id=? RETURNING version',[$id])??
+    throw new DomainException('Utente non più disponibile.');
+   audit($action==='remove-user'?'accesso sponsor rimosso':'accesso sponsor assegnato',$eid,$sid);
+   return (int)$updated['version'];
   });
-  flash($action==='remove-user'?'Associazione rimossa.':($changed?'Utente associato.':'L’utente era già associato.'));
+  if($id===(int)$_SESSION['uid']&&$version===(int)$_SESSION['version']+1)$_SESSION['version']=$version;
+  flash($action==='remove-user'?'Associazione rimossa.':($version!==null?'Utente associato.':'L’utente era già associato.'));
   amvRedirect('admin-sponsors',$params);
  }
  $assigned=rows('SELECT u.id,u.name,u.email,u.active FROM sponsor_users m JOIN users u ON u.id=m.user_id
@@ -259,8 +266,13 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
   $body.='</select></label>'.button('Associa utente').'</form></div>';
  }else $body.='<p class=muted>Nessun altro utente disponibile.</p>';
  $body.='<p class=sponsor-member-add>'.a('admin-users','Apri Utenti e ruoli').'</p>';
- if(!flag($event['sponsors_open'])||!flag($sponsor['active']))
-  $body.='<p class=muted>L’accesso richiede sia l’area sponsor dell’evento sia lo stand abilitati.</p>';
+ if(!flag($event['sponsors_open'])&&!$test)
+  $body.='<p class=muted>Lo stand non è accessibile dal menu Sponsor finché l’area operativa dell’evento è disabilitata. '.
+   'Nelle '.a('admin-event','impostazioni Sponsor dell’evento',['e'=>$eid,'scheda'=>'sponsor']).
+   ', seleziona <strong>Abilita Area Sponsor</strong> e salva.</p>';
+ if(!flag($sponsor['active']))
+  $body.='<p class=muted>Lo stand è disabilitato. Da '.a('admin-sponsor-edit','Modifica sponsor',$params).
+   ', seleziona <strong>Stand abilitato</strong> e salva.</p>';
  page('Utenti associati',$body.'</section>');
 }
 
@@ -319,7 +331,7 @@ function stand(string $r,bool $p): void {
   if($allowed)$downloads.='<p>'.a('stand-csv','Scarica '.SPONSOR_EXPORTS[$kind],['e'=>$eid,'s'=>$sid,'tipo'=>$kind],
    $kind==='contacts'?'button':'button secondary').'</p>';
  }
- $title=flag($s['has_logo'])?'<div class="page-head sponsor-heading"><p>'.h($s['title']).'</p><h1><img class=sponsor-logo src="'.
+ $title=flag($s['has_logo'])?'<div class=page-head><p>'.h($s['title']).'</p><h1 class="surface setup stand-logo-card"><img class=sponsor-logo src="'.
   h(url('stand-logo',['e'=>$eid,'s'=>$sid])).'" alt="'.h($s['name']).'"></h1></div>':heading($s['name'],$s['title']);
  $tab=standTab();
  if($archived&&$tab==='scansiona')$tab='rubrica';

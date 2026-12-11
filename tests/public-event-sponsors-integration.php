@@ -3,7 +3,8 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 foreach(['base','routes','public','navigation','seo','appearance','pwa','participants','migrations','events','event-registration',
- 'event-services','event-operations','event-engagement','covers','agenda','sponsor','brand-images','account-schema'] as $file)
+ 'event-services','event-operations','event-engagement','covers','agenda','sponsor','brand-images','account-schema',
+ 'participant-booking','wallet','access','manage'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
 function checkPublicSponsors(bool $condition,string $message): void {
@@ -15,21 +16,33 @@ checkPublicSponsors(is_string($dsn)&&str_starts_with($dsn,'pgsql:'),'Set EVENTIZ
 $db=new PDO($dsn,null,null,[PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);
 $db->exec('SET search_path TO amv_web, pg_catalog');
 if(isset($argv[1])){
- $area='public';
- $_SERVER['REQUEST_METHOD']='GET';
+ $isPost=isset($argv[3]);
+ $_SERVER['REQUEST_METHOD']=$isPost?'POST':'GET';
  $_SERVER['REQUEST_URI']=$argv[1];
  parse_str(parse_url($argv[1],PHP_URL_QUERY)??'',$_GET);
+ if($isPost)$_POST=json_decode($argv[3],true,512,JSON_THROW_ON_ERROR);
  http_response_code(200);
  register_shutdown_function(static function(): void {fwrite(STDERR,(string)http_response_code());});
  [$route,$params]=requestRoute();
- checkPublicSponsors(routeArea($route)==='public','Sponsor pages must be public routes.');
+ $area=routeArea($route);
+ if($area==='admin'){
+  $actor=one("SELECT id,version FROM users WHERE email='admin@example.test'");
+  $_SESSION=['uid'=>$actor['id'],'version'=>$actor['version']];
+ }elseif(!empty($argv[2])){
+  setParticipantSession(one('SELECT * FROM portal_accounts WHERE identity_email=?',[$argv[2]]));
+ }
  bindRoute($params);
- catalog($route);
+ try{
+  if($area==='admin')management($route,$isPost);
+  elseif(str_starts_with($route,'participant-'))participantPortal($route,$isPost);
+  else catalog($route);
+ }catch(DomainException $ex){error(400,$ex->getMessage());}
  exit;
 }
 
-function publicSponsorRequest(string $path,int $status=200): string {
- $process=proc_open([PHP_BINARY,__FILE__,$path],[1=>['pipe','w'],2=>['pipe','w']],$pipes);
+function publicSponsorRequest(string $path,int $status=200,string $identity='',?array $post=null): string {
+ $process=proc_open([PHP_BINARY,__FILE__,$path,$identity,...($post===null?[]:[json_encode($post,JSON_THROW_ON_ERROR)])],
+  [1=>['pipe','w'],2=>['pipe','w']],$pipes);
  checkPublicSponsors(is_resource($process),'Starting the public sponsor request failed.');
  $body=stream_get_contents($pipes[1]);fclose($pipes[1]);
  $response=stream_get_contents($pipes[2]);fclose($pipes[2]);
@@ -81,4 +94,62 @@ foreach(['private','archived','test-only'] as $slug){
  publicSponsorRequest('/eventi/'.$slug.'/sponsor',404);
  publicSponsorRequest('/eventi/'.$slug.'/sponsor/'.$hiddenLogo.'/logo',404);
 }
+
+query("INSERT INTO users(name,email,admin,password_hash) VALUES('Admin','admin@example.test',true,'unused')");
+$private=$events['private'];
+$adminPath='/amministrazione/evento/sponsor?e='.$private;
+$website='https://example.test/stand?x=1&y=2';
+publicSponsorRequest($adminPath,303,post:['action'=>'save','name'=>'Stand contattato','website'=>$website]);
+$stand=one("SELECT id,website FROM sponsors WHERE event_id=? AND name='Stand contattato'",[$private]);
+checkPublicSponsors(($stand['website']??null)===$website,'Creating a sponsor must save its website.');
+$editPath='/amministrazione/evento/sponsor/modifica?e='.$private.'&s='.$stand['id'];
+checkPublicSponsors(str_contains(publicSponsorRequest($editPath),'value="'.h($website).'"'),
+ 'The existing sponsor website must appear in the editing form.');
+publicSponsorRequest($editPath,400,post:['action'=>'save','name'=>'Stand contattato','website'=>'javascript:alert(1)']);
+publicSponsorRequest($editPath,303,post:['action'=>'save','name'=>'Stand contattato','website'=>'','active'=>'1']);
+checkPublicSponsors(one('SELECT website FROM sponsors WHERE id=?',[$stand['id']])['website']==='',
+ 'An administrator must be able to clear the website.');
+query("UPDATE sponsors SET website=?,logo=decode(?,'base64') WHERE id=?",[$website,base64_encode($svg),$stand['id']]);
+$textStand=one("INSERT INTO sponsors(event_id,name) VALUES(?,'Solo nome') RETURNING id",[$private])['id'];
+
+$attendee='attendee@example.test';
+$other='other@example.test';
+$people=[];
+foreach([$attendee,$other] as $email){
+ $account=one("INSERT INTO portal_accounts(email) VALUES(?) RETURNING id",[$email]);
+ $people[$email]=one("INSERT INTO people(event_id,portal_account_id,email,first_name,last_name,badge,registered,checked_in)
+  VALUES(?,?,?,'Test','Participant',?,true,now()) RETURNING id",[$private,$account['id'],$email,bin2hex(random_bytes(16))])['id'];
+}
+foreach([$stand['id'],$textStand] as $id)
+ query('INSERT INTO contacts(event_id,sponsor_id,person_id) VALUES(?,?,?)',[$private,$id,$people[$attendee]]);
+$detailsPath='/i-miei-eventi/private';
+$bookPath=$detailsPath.'/rubrica';
+$logoPath=$bookPath.'/'.$stand['id'].'/logo';
+$details=publicSponsorRequest($detailsPath,200,$attendee);
+checkPublicSponsors(str_contains($details,'aria-current=page>Dettagli</a>')&&str_contains($details,'>Rubrica</a>')&&
+ !str_contains($details,'>Agenda</a>'),'Details must offer Rubrica but omit Agenda before a programme is synchronized.');
+publicSponsorRequest($detailsPath.'/agenda',404,$attendee);
+query("UPDATE events SET sessionize_id='source',agenda=? WHERE id=?",
+ [json_encode(['sessions'=>[['id'=>'demo','startsAt'=>'2027-04-09T09:30:00','title'=>'Sessione di esempio']]],JSON_THROW_ON_ERROR),$private]);
+$details=publicSponsorRequest($detailsPath,200,$attendee);
+checkPublicSponsors(str_contains($details,'href="'.$detailsPath.'/agenda?vista=programma">Agenda</a>')&&
+ str_contains($details,'Riepilogo iscrizione')&&!str_contains($details,'Sessione di esempio')&&!str_contains($details,'id=agenda'),
+ 'Details must link to the full programme without embedding the agenda.');
+$programme=publicSponsorRequest($detailsPath.'/agenda?vista=programma',200,$attendee);
+checkPublicSponsors(str_contains($programme,'aria-current=page>Agenda</a>')&&str_contains($programme,'Sessione di esempio')&&
+ str_contains($programme,'Salva nella mia agenda'),'The Agenda tab must show the synchronized programme and preserve session saving.');
+publicSponsorRequest($detailsPath.'/agenda?vista=programma',303,$attendee,['session'=>'demo','operation'=>'save']);
+checkPublicSponsors(str_contains(publicSponsorRequest($detailsPath.'/agenda',200,$attendee),'Rimuovi dalla mia agenda'),
+ 'A session saved from the programme must appear in the saved sessions view.');
+$book=publicSponsorRequest($bookPath,200,$attendee);
+checkPublicSponsors(str_contains($book,'aria-current=page>Rubrica</a>')&&str_contains($book,'class=event-sponsor-grid')&&
+ str_contains($book,'href="'.h($website).'"')&&str_contains($book,'src="'.$logoPath.'" alt="Stand contattato"')&&
+ str_contains($book,'<div class=event-sponsor-card>Solo nome</div>')&&!str_contains($book,'Hidden logo'),
+ 'Rubrica must use the sponsor grid and include only sponsors that captured this registration for this event.');
+checkPublicSponsors(publicSponsorRequest($logoPath,200,$attendee)===$svg,'The owner must be able to load their sponsor logo for a non-public event.');
+checkPublicSponsors(str_contains(publicSponsorRequest($bookPath,200,$other),'Nessuno sponsor ti ha ancora aggiunto'),
+ 'A different participant registered at the same event must see an empty address book.');
+publicSponsorRequest($logoPath,404,$other);
+publicSponsorRequest($logoPath,303);
+publicSponsorRequest('/i-miei-eventi/conference/rubrica',404,$attendee);
 echo "Public event sponsor integration checks passed.\n";
