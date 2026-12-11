@@ -105,7 +105,7 @@ function saveStaffRegistrationAnswers(int $eventId,string $identity): void {
   $current=one('SELECT * FROM events WHERE id=? AND NOT archived AND NOT test_only
    AND NOT manually_completed AND end_at>CURRENT_TIMESTAMP FOR UPDATE',[$eventId]);
   if(!$current)throw new DomainException('Le domande di iscrizione non sono più disponibili.');
-  $answers=submittedEventAnswers($current,'staff');
+  $answers=submittedEventAnswers($current,'staff',visibleOnly:true);
   [$owner,$args]=participantBookingOwner($identity);
   if(!query("UPDATE people p SET staff_questions_pending=false,
    registration_answers=jsonb_strip_nulls(registration_answers || CAST(? AS jsonb))

@@ -133,17 +133,18 @@ function eventRegistrationText(string $key,int $limit): string {
  return $text;
 }
 
-function submittedEventAnswers(array $event,string $kind): string {
+function submittedEventAnswers(array $event,string $kind,bool $visibleOnly=false): string {
  $fields=visibleRegistrationFields($event,$kind);
  if(!hash_equals(eventRegistrationFieldVersion($kind,$fields),field('registration_fields_version',64)))
   throw new DomainException('Le domande di iscrizione sono cambiate. Riapri il modulo prima di confermare.');
  $answers=[];
  for($i=1;$i<=EVENT_CUSTOM_FIELD_COUNT;$i++){
   $key='field_'.$i;
+  if($visibleOnly&&!isset($fields[$key]))continue;
   $answer=isset($fields[$key])?eventRegistrationText('registration_'.$key,1000):'';
   $answers[$key]=$answer===''?null:$answer;
  }
- return json_encode($answers,JSON_THROW_ON_ERROR);
+ return json_encode((object)$answers,JSON_THROW_ON_ERROR);
 }
 
 function eventRegistrationExtraFields(array $event,string $kind): string {

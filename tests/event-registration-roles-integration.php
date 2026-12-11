@@ -78,12 +78,14 @@ checkRoles(one('SELECT badge_kind FROM people WHERE id=?',[$sponsorPerson])['bad
  (int)pendingStaffEvent($profile['email'])['id']===$otherId&&pendingStaffEvent('operator@example.test')===null&&
  !str_contains(eventRegistrationExtraFields($other,'staff'),'Speaker question'),
  'Staff is per-event and only the invited user should be prompted with category-appropriate questions.');
+query("UPDATE people SET registration_answers='{\"field_2\":\"Previous answer\"}' WHERE id=?",[$staff['id']]);
 $_POST=['registration_fields_version'=>eventRegistrationFieldVersion('staff',visibleRegistrationFields($other,'staff')),
  'registration_field_1'=>'A response'];
 saveStaffRegistrationAnswers($otherId,$profile['email']);
 checkRoles(pendingStaffEvent($profile['email'])===null&&
- json_decode(one('SELECT registration_answers FROM people WHERE id=?',[$staff['id']])['registration_answers'],true)===['field_1'=>'A response'],
- 'Saving optional questions must persist the answers and stop the prompt.');
+ json_decode(one('SELECT registration_answers FROM people WHERE id=?',[$staff['id']])['registration_answers'],true)===
+ ['field_1'=>'A response','field_2'=>'Previous answer'],
+ 'Saving optional Staff questions must preserve answers to questions not shown on the form and stop the prompt.');
 rolesRequest('staff',(string)$profile['id']);
 checkRoles(one('SELECT badge_kind FROM people WHERE id=? AND registered AND eligible',[$staff['id']])['badge_kind']==='participant'&&
  one('SELECT badge_kind FROM people WHERE id=?',[$sponsorPerson])['badge_kind']==='sponsor',
