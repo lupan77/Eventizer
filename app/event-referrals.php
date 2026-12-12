@@ -65,8 +65,27 @@ function eventReferralRanking(int $eventId): array {
   WHERE c.event_id=? GROUP BY ref ORDER BY total DESC,ref',[$eventId]);
 }
 
-function adminEventReferral(int $eventId): void {
+function adminEventReferral(int $eventId,bool $isPost): void {
  $event=adminScopedEvent($eventId);
+ $params=['e'=>$eventId];
+ if($isPost){
+  if(($_POST['action']??null)!=='reset')error(400,'Conferma l’azzeramento delle statistiche Referral.');
+  atomic(function()use($eventId){
+   query('DELETE FROM event_referral_clicks WHERE event_id=?',[$eventId]);
+   audit('statistiche referral azzerate',$eventId);
+  });
+  flash('Statistiche Referral azzerate.');
+  amvRedirect('admin-event-referral',$params);
+ }
+ if(($_GET['azzera']??null)==='1'){
+  $title='Azzera statistiche Referral';
+  page($title,heading($title,$event['title']).'<section class="surface setup">'.
+   '<p>Verranno eliminati definitivamente i clic e le attribuzioni Referral di questo evento. '.
+   'Le iscrizioni all’evento non verranno modificate.</p>'.post('admin-event-referral',$params).
+   '<div class=row>'.a('admin-event-referral','Annulla',$params,'button secondary').
+   '<button class=danger name=action value=reset>Conferma azzeramento</button></div></form></section>');
+  return;
+ }
  $example=url('event-referral',['e'=>$eventId,'ref'=>'slug']);
  $ranking=eventReferralRanking($eventId);
  $body=heading('Referral',$event['title']).'<section class=surface>'.
@@ -82,5 +101,6 @@ function adminEventReferral(int $eventId): void {
    h($row['registrations']).'</td><td role=cell data-column=Totale>'.h($row['total']).'</td></tr>';
   $body.='</tbody></table></div>';
  }
- page('Referral',$body.'</section>');
+ page('Referral',$body.'</section><div class=profile-preference>'.
+  a('admin-event-referral','Azzera statistiche Referral',$params+['azzera'=>1]).'</div>');
 }

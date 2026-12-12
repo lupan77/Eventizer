@@ -27,7 +27,12 @@ if(isset($argv[1])){
   $_GET['e']=$argv[2];
   $actor=one('SELECT id,version FROM users WHERE email=?',[$argv[3]]);
   $_SESSION=['uid'=>$actor['id'],'version'=>$actor['version'],'admin_mfa_verified'=>true];
-  management($route,false);
+  $mode=$argv[4]??'ranking';
+  if($mode==='confirm')$_GET['azzera']='1';
+  $isPost=in_array($mode,['unconfirmed','reset'],true);
+  if($isPost)$_SERVER['REQUEST_METHOD']='POST';
+  if($mode==='reset')$_POST['action']='reset';
+  management($route,$isPost);
  }else{
   if($argv[1]==='session-click'){
    session_id($argv[6]);
@@ -126,4 +131,25 @@ try{
 }finally{
  session_destroy();
 }
+
+$otherRanking=eventReferralRanking($other);
+$idRanking=eventReferralRanking($id);
+$report=referralRequest('report',(string)$other,'admin@example.test');
+$resetUrl=url('admin-event-referral',['e'=>$other,'azzera'=>1]);
+checkReferral(str_contains($report,'</section><div class=profile-preference><a class="" href="'.h($resetUrl).
+ '">Azzera statistiche Referral</a>'),'The reset link must use the profile preference style below the report.');
+$confirm=referralRequest('report',(string)$other,'admin@example.test','confirm');
+checkReferral(str_contains($confirm,'name=csrf')&&str_contains($confirm,'name=action value=reset')&&str_contains($confirm,'>Annulla</a>'),
+ 'Opening the reset link must show a protected confirmation form with a cancel link.');
+referralRequest('report',(string)$other,'admin@example.test','unconfirmed');
+referralRequest('report',(string)$other,'outsider@example.test','reset');
+checkReferral(eventReferralRanking($other)===$otherRanking,'Viewing confirmation or submitting without confirmation or access must not reset the ranking.');
+referralRequest('report',(string)$other,'admin@example.test','reset');
+checkReferral(eventReferralRanking($other)===[]&&eventReferralRanking($id)===$idRanking,
+ 'A confirmed reset must clear only the selected event ranking.');
+checkReferral(one('SELECT id FROM people WHERE event_id=? AND portal_account_id=? AND registered',[$other,$account['id']])!==null,
+ 'Resetting the ranking must preserve event registrations.');
+referralRequest('click','/eventi/other/ref=nuovo','192.0.2.1',$first);
+checkReferral(eventReferralRanking($other)===[['ref'=>'nuovo','clicks'=>1,'registrations'=>0,'total'=>1]],
+ 'The first browser and network can score a new click after reset without crediting an existing registration.');
 echo "Event referral integration passed.\n";

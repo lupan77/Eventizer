@@ -648,7 +648,7 @@ function management(string $r,bool $p): void {
   return;
  case 'admin-social-preview':if($p)break;serveEventSocialImage($e,true);
  case 'admin-event-report':if($p)break;adminEventReport($e);return;
- case 'admin-event-referral':if($p)break;adminEventReferral($e);return;
+ case 'admin-event-referral':adminEventReferral($e,$p);return;
  case 'admin-desk-stations':if($p)break;adminDeskStations($e);return;
  case 'admin-cover-preview':if($p)break;serveEventCover(adminScopedEvent($e));
  case 'admin-agenda':agendaAdmin($e,$p);return;
