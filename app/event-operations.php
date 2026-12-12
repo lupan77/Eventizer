@@ -294,6 +294,13 @@ function deskLiveMarkup(int $id,array $count): string {
  return $html.'</dl><p class=muted role=status data-desk-live-error hidden>Stato in tempo reale non disponibile. Ricaricamento automatico in corso.</p>';
 }
 
+const EVENT_FEEDBACK_CATEGORIES=[
+ 'location_rating'=>'Location',
+ 'organization_rating'=>'Organizzazione',
+ 'sessions_rating'=>'Qualità sessioni',
+ 'catering_rating'=>'Catering e servizio',
+];
+
 function adminEventReport(int $id): void {
  $event=adminScopedEvent($id);
  if(id('csv')===3)exportAdminRoster($event,report:true);
@@ -314,9 +321,12 @@ function adminEventReport(int $id): void {
    count(*) FILTER(WHERE NOT expired AND offer_until>clock_timestamp()) AS posti_riservati
    FROM event_waitlist WHERE event_id=?',[$id]);
  }
- $feedback=one('SELECT count(*) AS risposte,round(avg(rating),2) AS media FROM event_feedback WHERE event_id=?',[$id]);
- if(id('csv')===2)csv('feedback-evento.csv',['Voto da 1 a 5','Commento'],
-  query('SELECT rating,comment FROM event_feedback WHERE event_id=? ORDER BY updated_at DESC,account_id',[$id]));
+ $categories=array_keys(EVENT_FEEDBACK_CATEGORIES);
+ $feedbackColumns='rating,comment,'.implode(',',$categories);
+ $categoryAverages=implode(',',array_map(fn($field)=>"round(avg($field),2) AS media_$field",$categories));
+ $feedback=one("SELECT count(*) AS risposte,round(avg(rating),2) AS media,$categoryAverages FROM event_feedback WHERE event_id=?",[$id]);
+ if(id('csv')===2)csv('feedback-evento.csv',['Voto da 1 a 5','Commento',...array_values(EVENT_FEEDBACK_CATEGORIES)],
+  query("SELECT $feedbackColumns FROM event_feedback WHERE event_id=? ORDER BY updated_at DESC,account_id",[$id]));
  if(id('csv')===1){
   $export=$counts+$feedback;
   csv('report-evento.csv',['Evento',...array_keys($export)],[[$event['title'],...array_values($export)]]);
@@ -324,6 +334,7 @@ function adminEventReport(int $id): void {
  $labels=['iscritti'=>'Iscritti confermati','presenti'=>'Presenti','annullati'=>'Iscrizioni annullate',
   'assenti'=>'Iscritti assenti','ingressi_desk'=>'Presenti non iscritti',
   'in_attesa'=>'In lista d’attesa','posti_riservati'=>'Posti riservati','risposte'=>'Risposte al questionario','media'=>'Valutazione media su 5'];
+ foreach(EVENT_FEEDBACK_CATEGORIES as $field=>$label)$labels['media_'.$field]=$label.' · media su 5';
  $body=heading('Report evento',$event['title']).'<div class=toolbar>'.a('admin-event','Torna all’evento',$params).
   a('admin-event-report','Esporta report CSV completo',$params+['csv'=>3],'button').
   a('admin-event-report','Esporta riepilogo CSV',$params+['csv'=>1],'button secondary').'</div>'.
@@ -335,8 +346,14 @@ function adminEventReport(int $id): void {
  if((int)$feedback['risposte']>0){
   $body.='<section class=surface><div class=section-head><h2>Feedback dei partecipanti</h2>'.
    a('admin-event-report','Esporta feedback CSV',$params+['csv'=>2],'button secondary').'</div><ul class=list>';
-  foreach(rows('SELECT rating,comment FROM event_feedback WHERE event_id=? ORDER BY updated_at DESC,account_id LIMIT 100',[$id]) as $reply)
-   $body.='<li><div><strong>'.h($reply['rating']).' / 5</strong><p class=description>'.h($reply['comment']).'</p></div></li>';
+  foreach(rows("SELECT $feedbackColumns FROM event_feedback WHERE event_id=? ORDER BY updated_at DESC,account_id LIMIT 100",[$id]) as $reply){
+   $details=[];
+   foreach(EVENT_FEEDBACK_CATEGORIES as $field=>$label)
+    if($reply[$field]!==null)$details[]=$label.': '.$reply[$field].' / 5';
+   $body.='<li><div><strong>'.h($reply['rating']).' / 5</strong>'.
+    ($details?'<p class=description>'.h(implode(' · ',$details)).'</p>':'').
+    '<p class=description>'.h($reply['comment']).'</p></div></li>';
+  }
   $body.='</ul></section>';
  }
  page('Report evento',$body);
@@ -346,31 +363,43 @@ function feedbackOpen(array $event): bool {
  return !flag($event['archived']??false)&&flag($event['feedback_enabled'])&&flag($event['attended'])&&eventCompleted($event);
 }
 
+function feedbackRatingField(string $field,string $label,?array $response): string {
+ $html='<label>'.h($label).'<select name="'.h($field).'" required><option value="">Scegli un voto da 1 a 5</option>';
+ for($i=1;$i<=5;$i++)$html.='<option'.((int)($response[$field]??0)===$i?' selected':'').'>'.$i.'</option>';
+ return $html.'</select></label>';
+}
+
 function participantFeedback(array $event,array $account,bool $isPost): void {
  if(!feedbackOpen($event))error(404,'Feedback non disponibile.');
  $params=['e'=>$event['id']];
  $keys=[$event['id'],$account['id']];
  if($isPost){
-  $rating=filter_var(field('rating',1),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>5]]);
-  if(!$rating)throw new DomainException('Seleziona un voto da 1 a 5.');
+  $ratings=[];
+  foreach(['rating'=>'Valutazione complessiva',...EVENT_FEEDBACK_CATEGORIES] as $field=>$label){
+   $value=field($field);
+   if(!preg_match('/\A[1-5]\z/',$value))throw new DomainException($label.': seleziona un voto da 1 a 5.');
+   $ratings[]=(int)$value;
+  }
   $comment=field('comment',8000);
   if(mb_strlen($comment)>2000)throw new DomainException('Il commento può contenere al massimo 2000 caratteri.');
-  atomic(function()use($keys,$rating,$comment,$account){
+  atomic(function()use($keys,$ratings,$comment,$account){
    $current=one('SELECT feedback_enabled,end_at,archived,manually_completed FROM events WHERE id=? FOR UPDATE',[$keys[0]]);
    $booking=participantBookingRows((int)$keys[0],$account,false,true)[0]??null;
    if(!$current||!feedbackOpen($current+['attended'=>$booking!==null]))throw new DomainException('Feedback non disponibile.');
-   query('INSERT INTO event_feedback(event_id,account_id,rating,comment) VALUES(?,?,?,?)
-    ON CONFLICT(event_id,account_id) DO UPDATE SET rating=excluded.rating,comment=excluded.comment,updated_at=clock_timestamp()',
-    [...$keys,$rating,$comment]);
+   query('INSERT INTO event_feedback(event_id,account_id,rating,location_rating,organization_rating,sessions_rating,catering_rating,comment)
+    VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(event_id,account_id) DO UPDATE SET rating=excluded.rating,
+    location_rating=excluded.location_rating,organization_rating=excluded.organization_rating,
+    sessions_rating=excluded.sessions_rating,catering_rating=excluded.catering_rating,
+    comment=excluded.comment,updated_at=clock_timestamp()', [...$keys,...$ratings,$comment]);
   });
   flash('Grazie, abbiamo salvato il tuo feedback.');
   amvRedirect('participant-feedback',$params);
  }
- $response=one('SELECT rating,comment FROM event_feedback WHERE event_id=? AND account_id=?',$keys);
- $options='<option value="">Scegli un voto</option>';
- for($i=1;$i<=5;$i++)$options.='<option'.((int)($response['rating']??0)===$i?' selected':'').'>'.$i.'</option>';
+ $response=one('SELECT * FROM event_feedback WHERE event_id=? AND account_id=?',$keys);
+ $fields=feedbackRatingField('rating','Come valuti l’evento?',$response);
+ foreach(EVENT_FEEDBACK_CATEGORIES as $field=>$label)$fields.=feedbackRatingField($field,$label,$response);
  page('Feedback',heading('Feedback',$event['title']).'<section class="surface setup">'.
-  post('participant-feedback',$params).'<label>Come valuti l’evento?<select name=rating required>'.$options.'</select></label>'.
+  post('participant-feedback',$params).$fields.
   '<label>Commento facoltativo<textarea name=comment maxlength=2000 rows=5>'.h($response['comment']??'').'</textarea></label>'.
   button($response?'Aggiorna feedback':'Invia feedback').'</form><p>'.a('participant-event','Torna all’iscrizione',$params).'</p></section>');
 }
