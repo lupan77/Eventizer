@@ -541,7 +541,7 @@ function management(string $r,bool $p): void {
   'admin-event','admin-cover','admin-registration-links','admin-sponsors','admin-sponsor-edit',
   'admin-sponsor-logo','admin-sponsor-log','admin-event-preview','admin-event-waitlist','admin-ticket-resend','admin-reminder-test',
   'admin-registrations','admin-participants','admin-cancelled','admin-registrations-csv','admin-attendance','admin-social-preview',
-  'admin-event-report','admin-event-referral','admin-desk-stations','admin-cover-preview','admin-agenda','admin-complete',
+  'admin-event-report','admin-event-referral','admin-desk-stations','admin-event-live','admin-cover-preview','admin-agenda','admin-complete',
  ];
  if(!$globalAdmin){
   if($r==='admin-assigned-events'||($e&&in_array($r,$eventRoutes,true))){
@@ -650,6 +650,7 @@ function management(string $r,bool $p): void {
  case 'admin-event-report':if($p)break;adminEventReport($e);return;
  case 'admin-event-referral':adminEventReferral($e,$p);return;
  case 'admin-desk-stations':if($p)break;adminDeskStations($e);return;
+ case 'admin-event-live':if($p)break;adminEventLive($e);return;
  case 'admin-cover-preview':if($p)break;serveEventCover(adminScopedEvent($e));
  case 'admin-agenda':agendaAdmin($e,$p);return;
  case 'admin-gamification':if($e){adminGamification($e,$p);return;}break;

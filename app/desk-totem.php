@@ -293,6 +293,7 @@ function totemScan(int $id): never {
    if(!$person)return null;
    $outcome=recordDeskQueuedScan($id,['person'=>$person['id'],'hash'=>hash('sha256',$code)]);
    if($outcome==='invalid')return null;
+   if($outcome==='recorded')audit('totem-checkin',$id); // distingue i check-in del totem nel cruscotto dal vivo
    $badge=one('SELECT id,first_name,last_name,company,job,badge_kind,badge_pdf,printed,delivered FROM ('.deskBadgePeople().')
     badge_people WHERE person_key=?',[$id,$person['person_key']]);
    return $badge?[$badge,$outcome]:null;

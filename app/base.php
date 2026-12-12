@@ -193,6 +193,7 @@ function portalEditorAssets(): string {
  $extra=!empty($GLOBALS['campaign_assets'])?
   '<link rel=stylesheet href="'.h(asset('campaigns.css').'?v=6').'"><script defer src="'.h(asset('campaigns.js').'?v=7').'"></script>':'';
  if(!empty($GLOBALS['event_assets']))$extra.='<link rel=stylesheet href="'.h(asset('events.css').'?v=20').'"><script defer src="'.h(asset('events.js').'?v=3').'"></script>';
+ if(!empty($GLOBALS['live_assets']))$extra.='<link rel=stylesheet href="'.h(asset('live.css').'?v=1').'"><script defer src="'.h(asset('live.js').'?v=1').'"></script>';
  return $extra;
 }
 function page(string $title,string $body,array $meta=[]): void {

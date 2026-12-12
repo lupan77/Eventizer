@@ -62,7 +62,7 @@ const AMV_ROUTES = [
  'admin-social-preview'=>'/amministrazione/evento/anteprima-social', 'admin-event-report'=>'/amministrazione/evento/report',
  'admin-event-referral'=>'/amministrazione/evento/referral',
  'admin-cover-preview'=>'/amministrazione/evento/anteprima-copertina', 'admin-agenda'=>'/amministrazione/evento/sessionize',
- 'admin-desk-stations'=>'/amministrazione/evento/postazioni-desk',
+ 'admin-desk-stations'=>'/amministrazione/evento/postazioni-desk', 'admin-event-live'=>'/amministrazione/evento/cruscotto',
  'admin-gamification'=>'/amministrazione/evento/gamification',
  'admin-gamification-room'=>'/amministrazione/evento/gamification/qr-sala',
  'login'=>'/area-operativa/accedi', 'areas'=>'/area-operativa', 'logout'=>'/area-operativa/esci',

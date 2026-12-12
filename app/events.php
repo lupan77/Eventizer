@@ -136,6 +136,7 @@ function eventEditor(int $id,bool $saving): void {
    a('admin-participants','Presenti · '.(int)$overview['arrivals'],$params,'button secondary').
    a('admin-cancelled','Cancellati · '.(int)$overview['cancellations'],$params,'button secondary').'</div>'.
    '<details><summary>Report, esportazioni e comunicazioni</summary><div class=row>'.
+   a('admin-event-live','Cruscotto dal vivo',['e'=>$id],'button secondary').
    a('admin-event-report','Report evento',['e'=>$id],'button secondary').
    a('admin-registrations-csv','Scarica CSV completo iscritti',['e'=>$id],'button secondary').
    ($globalAdmin&&!$archived&&!flag($event['test_only'])?a('admin-campaign','Scrivi agli iscritti',['e'=>$id],'button secondary'):'').
@@ -143,7 +144,7 @@ function eventEditor(int $id,bool $saving): void {
   $body.='<section class="surface event-maintenance" data-event-panel=agenda><h2>Programma</h2>'.
    a('admin-agenda','Anteprima e sincronizzazione',$params,'button secondary').'</section>'.
    '<section class="surface event-maintenance" data-event-panel=panoramica><h2>Postazioni Desk</h2>'.
-   a('admin-desk-stations','Stato postazioni',$params,'button secondary').'</section>'.
+   a('admin-desk-stations','Stato postazioni',$params,'button secondary').a('admin-event-live','Cruscotto dal vivo',$params,'button').'</section>'.
    ($globalAdmin&&!flag($event['test_only'])?
     '<section class="surface event-maintenance" data-event-panel=panoramica><h2>Gamification</h2>'.
     a('admin-gamification','Configura Gamification',$params,'button secondary').'</section>':'').
