@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=20;
+const PORTAL_SCHEMA_VERSION=21;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -32,6 +32,8 @@ function migratePortalSchema(): bool {
    query("SET LOCAL lock_timeout='4s'");
    query('ALTER TABLE events ADD COLUMN IF NOT EXISTS featured boolean NOT NULL DEFAULT false');
    query("ALTER TABLE events ADD COLUMN IF NOT EXISTS contact_email varchar(254) NOT NULL DEFAULT ''");
+   query("ALTER TABLE events ADD COLUMN IF NOT EXISTS kofi_enabled boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS kofi_code varchar(64) NOT NULL DEFAULT ''");
    query('ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL');
    query("CREATE TABLE IF NOT EXISTS mail_campaign_image_cleanup (
     token text PRIMARY KEY CHECK(token ~ '^[a-f0-9]{32}$')

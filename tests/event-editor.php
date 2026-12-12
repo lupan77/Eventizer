@@ -51,8 +51,29 @@ foreach(['non-valido','uno@example.org,due@example.org'] as $invalidEmail){
  }
 }
 checkEditor(eventContactButton('')==='','Events without a contact address must not show the button.');
-checkEditor(str_contains(eventContactButton('info+evento?@example.org'),'href="mailto:info%2Bevento%3F@example.org">Contattaci</a>'),
+checkEditor(str_contains(eventContactButton('info+evento?@example.org'),'href="mailto:info%2Bevento%3F@example.org">Contatti</a>'),
  'The contact button must encode reserved characters in the recipient.');
+
+$kofiSnippet=<<<'HTML'
+<script type='text/javascript' src='https://storage.ko-fi.com/cdn/widget/Widget_2.js'></script>
+<script type='text/javascript'>kofiwidget2.init('Supportaci', '#78b2de', 'Custom123');kofiwidget2.draw();</script>
+HTML;
+$kofiCode=eventKofiCode($kofiSnippet);
+$kofiButton=eventKofiButton(['kofi_enabled'=>true,'kofi_code'=>$kofiCode]);
+checkEditor(eventKofiButton(['kofi_enabled'=>false,'kofi_code'=>$kofiCode])===''&&
+ str_contains($kofiButton,'href="https://ko-fi.com/Custom123"')&&
+ str_contains($kofiButton,'>Supportaci</a>')&&!str_contains($kofiButton,'<script'),
+ 'Only enabled events must show a Ko-fi link, using the code rather than the pasted script.');
+checkEditor(str_contains(eventKofiButton(['kofi_enabled'=>true,'kofi_code'=>eventKofiCode('')]),'https://ko-fi.com/U0C32CAR2A'),
+ 'An enabled button with no custom code must link to the default Ko-fi account.');
+foreach(['<script>alert(1)</script>',"kofiwidget2.init('Supportaci', '#78b2de', 'https://example.test')"] as $invalidKofi){
+ try{
+  eventKofiCode($invalidKofi);
+  throw new RuntimeException('An invalid Ko-fi button code was accepted.');
+ }catch(EventEditorFieldError $error){
+  checkEditor($error->field==='kofi_code','An invalid Ko-fi code must identify the publishing field.');
+ }
+}
 
 $registrationFields=[
  'field_1'=>['label'=>'Domanda comune','enabled'=>true],
@@ -116,6 +137,13 @@ $html=eventEditorForm(42,$event,true,'iscrizioni',['contact_email'=>'bozza@examp
 $document=new DOMDocument();
 $document->loadHTML($html,LIBXML_NONET|LIBXML_NOERROR|LIBXML_NOWARNING);
 $xpath=new DOMXPath($document);
+$newEventDocument=new DOMDocument();
+$newEventDocument->loadHTML(eventEditorForm(0,[],true,'pubblicazione',null,null,null),LIBXML_NONET|LIBXML_NOERROR|LIBXML_NOWARNING);
+$newEventXPath=new DOMXPath($newEventDocument);
+$publication='//div[@data-event-panel="pubblicazione"][section//input[@name="published"]]';
+checkEditor($newEventXPath->evaluate('string('.$publication.'/section[h2="Supportaci"]//textarea[@name="kofi_code"])')==='U0C32CAR2A'&&
+ $newEventXPath->evaluate('count('.$publication.'//input[@name="kofi_enabled" and @checked])')===0.0,
+ 'Publishing must offer a separate, disabled-by-default Supportaci panel with the default code filled in.');
 $composer='//section[@data-event-panel="iscrizioni"][h2="Promemoria"]//*[@data-campaign-editor]';
 checkEditor($xpath->evaluate('string('.$composer.'/@data-email-endpoint)')===url('admin-reminder-test',['e'=>42])&&
  $xpath->evaluate('count('.$composer.'//button[@data-email-preview-toggle and @type="button"])')===1.0&&
@@ -183,7 +211,7 @@ checkEditor(reminderDraftBody()==='','Selecting the standard template must ignor
 
 $_POST=$draft+['title'=>'Bozza <da recuperare>','editor_tab'=>'iscrizioni','reminder_body'=>$submitted,
  'published'=>'1','remove_cover'=>'1','registration_label_1'=>'Di cosa ti occupi?','registration_kind_1_sponsor'=>'1',
- 'contact_email'=>'info@example.org'];
+ 'contact_email'=>'info@example.org','kofi_enabled'=>'1','kofi_code'=>$kofiSnippet];
 $_FILES=['social_image'=>['error'=>UPLOAD_ERR_OK]];
 $db=new class extends PDO {
  public function __construct(){}
@@ -203,6 +231,8 @@ checkEditor(str_contains($html,'name="registration_kind_1_sponsor" value=1 check
  !str_contains($html,'name="registration_kind_1_participant" value=1 checked'),'Recovery must retain the chosen question categories.');
 checkEditor(str_contains($html,'type="email" name="contact_email" value="info@example.org"'),
  'Recovery must retain the submitted contact address.');
+checkEditor(str_contains($html,'name="kofi_enabled" value=1 checked')&&str_contains($html,h($kofiSnippet))&&
+ !str_contains($html,$kofiSnippet),'Recovery must retain a submitted Ko-fi snippet only as escaped text.');
 checkEditor(!str_contains($html,'data-email-endpoint'),'A recovered draft must not be able to send a test.');
 checkEditor(str_contains($html,'name="published" value=1 checked')&&str_contains($html,'name="remove_cover" value=1 checked'),
  'Recovery must retain checked settings and explicit image removal.');
