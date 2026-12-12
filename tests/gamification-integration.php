@@ -125,8 +125,9 @@ $points=one('SELECT sum(points) AS total,count(*) AS movements FROM gamification
 checkGamification((int)$points['total']===115+($afternoon?15:0)&&(int)$points['movements']===10+($afternoon?1:0),
  'The balance must include each source and each completed mission exactly once.');
 
-checkGamification(gamificationRankRows($eventId,$person)===[],'The leaderboard is opt-in.');
-query('INSERT INTO gamification_leaderboard(event_id,person_id) VALUES(?,?),(?,?)',[$eventId,$person,$eventId,$other]);
+$ranked=gamificationRankRows($eventId,$person);
+checkGamification(array_map('intval',array_column($ranked,'person_id'))===[$person,$other]&&
+ (int)$ranked[1]['total']===5,'Anyone with points ranks automatically, including check-in-only players, but not zero-point attendees.');
 $ranking=gamificationRanking($eventId,$person);
 checkGamification(str_contains($ranking,'Marta Riservato (tu)')&&str_contains($ranking,'Rita ***')&&!str_contains($ranking,'Nascosto'),
  'Only the current participant sees their own full name.');

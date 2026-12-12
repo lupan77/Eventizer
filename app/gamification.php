@@ -205,19 +205,17 @@ function gamificationRankRows(int $eventId,?int $personId,bool $admin=false): ar
   SELECT t.person_id,rank() OVER (ORDER BY t.total DESC) AS place,t.total,p.first_name,
    CASE WHEN CAST(? AS boolean) OR p.id=? THEN p.last_name ELSE '***' END AS last_name
   FROM totals t JOIN gamification_people p ON p.id=t.person_id
-  WHERE (CAST(? AS boolean) OR EXISTS(SELECT 1 FROM gamification_leaderboard l
-   WHERE l.event_id=p.event_id AND l.person_id=p.id))
-   AND EXISTS(SELECT 1 FROM gamification_people active WHERE active.event_id=p.event_id
+  WHERE EXISTS(SELECT 1 FROM gamification_people active WHERE active.event_id=p.event_id
     AND active.identity_email=p.identity_email AND active.eligible AND active.registered)
  )
  SELECT * FROM ranked WHERE place<=? OR person_id=? ORDER BY place,person_id",
- [$eventId,$admin?'true':'false',$personId??0,$admin?'true':'false',$admin?100:10,$personId??0]);
+ [$eventId,$admin?'true':'false',$personId??0,$admin?100:10,$personId??0]);
 }
 
 function gamificationRanking(int $eventId,?int $personId,bool $admin=false): string {
  $scores=gamificationRankRows($eventId,$personId,$admin);
  $body='<section class=surface><h2>Classifica</h2>';
- if($admin)$body.='<p>Prime 100 posizioni, inclusi i partecipanti non visibili nella classifica dell’evento.</p>';
+ if($admin)$body.='<p>Prime 100 posizioni della classifica dell’evento.</p>';
  if(!$scores)return $body.'<p>Non ci sono ancora partecipanti in classifica.</p></section>';
  $body.='<ul class=list>';
  foreach($scores as $row){
@@ -236,26 +234,13 @@ function participantGamification(array $event,array $account,bool $ranking,bool 
  $params=['e'=>$id];
  $person=(int)one('SELECT gamification_person(?,?) AS id',[$id,$account['identity_email']])['id'];
  if(!$person)error(404,'Iscrizione non disponibile.');
- if($isPost){
-  if(!$ranking)error(405,'Operazione non disponibile.');
-  $join=field('join',1);
-  if(!in_array($join,['0','1'],true))throw new DomainException('Preferenza di classifica non valida.');
-  atomic(function()use($join,$id,$person){
-   if(!one('SELECT 1 FROM gamification_settings WHERE event_id=? AND enabled FOR SHARE',[$id]))
-    throw new DomainException('Gamification non disponibile.');
-   if($join==='1')query('INSERT INTO gamification_leaderboard(event_id,person_id) VALUES(?,?) ON CONFLICT DO NOTHING',[$id,$person]);
-   else query('DELETE FROM gamification_leaderboard WHERE event_id=? AND person_id=?',[$id,$person]);
-  });
-  amvRedirect('participant-gamification-ranking',$params);
- }
+ if($isPost)error(405,'Operazione non disponibile.');
  $GLOBALS['event_assets']=true;
  $body='<article class="participant-area booking-detail">'.participantEventHeader($event,'points');
  if($ranking){
-  $joined=one('SELECT 1 FROM gamification_leaderboard WHERE event_id=? AND person_id=?',[$id,$person])!==null;
   $body.='<div class=toolbar>'.a('participant-gamification','Torna al saldo punti',$params).'</div>'.
-   '<section class=surface><p>La partecipazione alla classifica è facoltativa. Gli altri iscritti vedono solo il tuo nome, '.
-   'il cognome coperto da tre asterischi e il totale dei punti.</p>'.post('participant-gamification-ranking',$params).
-   '<button name=join value='.($joined?'0>Smetti di comparire':'1>Partecipa alla classifica').'</button></form></section>'.
+   '<section class=surface><p>Chi ottiene punti entra automaticamente in classifica, anche con i punti del check-in. '.
+   'Gli altri iscritti vedono solo il nome, il cognome coperto da tre asterischi e il totale dei punti.</p></section>'.
    gamificationRanking($id,$person);
  }else{
   $earned=rows("SELECT kind,target,label,points FROM gamification_points
