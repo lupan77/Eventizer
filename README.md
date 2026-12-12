@@ -8,10 +8,11 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 
 ### Gamification
 
-- **Attivazione per evento:** è disattivata per impostazione predefinita. Un amministratore la configura dalla panoramica dell’evento, dove può impostare i punti per check-in, nuovi contatti sponsor, primo feedback e sessioni importate da Sessionize.
-- **QR per sala:** da **Gamification → QR da stampare per sala**, l’amministratore apre l’immagine con il nome della sala e gli eventuali track. Basta un QR fisso all’ingresso di ogni sala. Il partecipante accede a Eventizer, deve aver già fatto check-in all’evento e conferma la sessione selezionata dall’agenda corrente. L’accredito è disponibile da 5 minuti prima a 15 minuti dopo l’inizio; se c’è ambiguità tra due sessioni non si assegna alcun punto. Non serve personale in sala. Il QR può essere condiviso e non costituisce una prova di presenza. Se cambia la sorgente Sessionize o l’identificativo della sala, occorre ristamparlo.
-- **Missioni e classifica:** le missioni opzionali combinano contatti e ingressi che hanno assegnato punti. In **I miei eventi → Saldo punti** compaiono totale, missioni e storico; da lì si apre la classifica riservata agli iscritti. La presenza in classifica è facoltativa: agli altri iscritti si mostrano nome, cognome sostituito da `***` e punti; l’amministratore ha una vista con i nomi completi.
-- **Accrediti:** ogni attività è conteggiata una sola volta per la relativa fonte (evento, sponsor o sessione). I punti sponsor richiedono un nuovo contatto salvato secondo le normali preferenze di condivisione; gli ingressi in sessione non richiedono questa condivisione. La disattivazione ferma gli accrediti e nasconde l’area, senza cancellare i punti già ottenuti. Non si assegnano punti alle attività già registrate.
+- **Attivazione per evento:** è disattivata per impostazione predefinita. Dalla panoramica dell’evento l’amministratore può attivarla e scegliere le sale Sessionize abilitate. Ogni sala conta come una track; le singole sessioni non assegnano punti.
+- **QR per sala:** stampa un QR fisso per ogni sala abilitata. Durante l’evento chi ha già fatto check-in al Desk può scansionarlo e confermare la presenza, senza personale in sala. Il QR può essere condiviso e non costituisce una prova di presenza. Se cambia la sorgente Sessionize o l’identificativo della sala, occorre ristamparlo.
+- **Accrediti:** 5 punti automatici al check-in, 10 per ogni sponsor diverso che salva il contatto secondo le preferenze di condivisione e 10 per il primo feedback, a prescindere dal voto. La disattivazione ferma i nuovi accrediti senza cancellare lo storico.
+- **Missioni:** Esplora l’evento (15 punti) richiede 2 sponsor e 2 sale diverse; Fuori dal track (10) richiede 2 sale diverse; Anche nel pomeriggio (15) richiede una presenza dalle 12:00, ora italiana; Passaporto Sponsor (15) richiede 4 sponsor diversi. Tutte per uno (20) richiede una sequenza di scansioni che copra tutte le sale abilitate, con almeno 30 minuti tra due scansioni consecutive della sequenza. Le scansioni ravvicinate restano valide per le altre missioni.
+- **Classifica:** in **I miei eventi → Saldo punti** compaiono totale, missioni e storico. La presenza in classifica è facoltativa: agli altri iscritti si mostrano nome, cognome sostituito da `***` e punti; l’amministratore ha una vista con i nomi completi.
 
 ### Sito pubblico
 
@@ -103,9 +104,9 @@ Per il programma, salva l'ID o l'URL **All data** nella sezione **Agenda Session
 
 #### Attiva Gamification e stampa i QR per le sale
 
-1. Dalla **Panoramica** dell'evento, apri **Configura Gamification**, seleziona **Abilita Gamification** e imposta i punti. Usa `0` per escludere un'attività o una missione. Per assegnare punti a una sessione, assicurati che abbia una sala nell'agenda Sessionize e imposta il suo punteggio.
-2. Salva e apri **QR da stampare per sala**. Stampa un QR per ogni sala in cui assegni punti e affiggilo all'ingresso. Il codice non cambia tra una sessione e l'altra della stessa sala.
-3. I partecipanti fanno il normale check-in al Desk. Alla sala, scansionano il QR con il telefono, accedono a Eventizer se necessario e selezionano **Registra partecipazione**. Non serve un operatore all'ingresso e non viene chiesto di votare la sessione. L'accredito compare in **I miei eventi → Saldo punti**.
+1. Dalla **Panoramica** dell'evento, apri **Configura Gamification**, seleziona **Abilita Gamification** e spunta le sale da includere nelle missioni.
+2. Salva e apri **QR da stampare per sala**. Stampa e affiggi all'ingresso il QR di ogni sala abilitata.
+3. I partecipanti fanno il normale check-in al Desk. Alla sala, scansionano il QR con il telefono, accedono a Eventizer se necessario e selezionano **Registra partecipazione**. Il progresso delle missioni compare in **I miei eventi → Saldo punti**.
 
 Se configurati, **Apple Wallet** e **Google Wallet** permettono di salvare lo stesso QR del badge da **I miei eventi → Mostra QR** o dal link **Salva il biglietto nel Wallet** nell'email. Serve una connessione per aggiungerlo; una volta salvato lo puoi mostrare al Desk anche offline. Annullare l'iscrizione invalida il QR al Desk, anche se il pass rimane sul telefono. Vedi [come attivare i Wallet](Installazione_Eventizer.md#biglietti-in-apple-wallet-e-google-wallet).
 
@@ -327,7 +328,7 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
 
 ### Aggiornare un'installazione esistente
 
-**Gamification (schema 14).** Esegui `php app/migrate.php` prima di riaprire il portale. L'aggiornamento non abilita la raccolta punti per gli eventi esistenti e non assegna punti retroattivi.
+**Gamification (schema 15).** Esegui `php app/migrate.php` prima di riaprire il portale. L’aggiornamento conserva lo storico dei punti, abilita per le missioni le sale che avevano almeno una sessione con punti nell’agenda corrente e non converte gli accrediti delle sessioni in presenze in sala.
 
 **2FA obbligatoria per gli amministratori (schema 13).** Esegui `php app/migrate.php` prima di riaprire il portale. La migrazione revoca le sessioni amministrative esistenti. Al primo accesso, ogni admin entra con la propria password, scansiona il QR in Microsoft Authenticator scegliendo **Altro account** (o usa un'altra app TOTP compatibile) e conferma con un codice a sei cifre. Il pannello resta bloccato fino alla conferma. Salva offline gli otto codici di recupero monouso, mostrati solo al termine della configurazione.
 
