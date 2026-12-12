@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=14;
+const PORTAL_SCHEMA_VERSION=15;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -123,6 +123,8 @@ function migratePortalSchema(): bool {
    }
    if($version<14&&!one("SELECT to_regclass('amv_web.gamification_settings') AS name")['name'])
     $GLOBALS['db']->exec(require __DIR__.'/gamification-schema.php');
+   if($version<15&&!one("SELECT to_regclass('amv_web.gamification_room_visits') AS name")['name'])
+    $GLOBALS['db']->exec(require __DIR__.'/gamification-rooms-schema.php');
    query('INSERT INTO portal_schema_version(singleton,version) VALUES(true,?)
     ON CONFLICT(singleton) DO UPDATE SET version=excluded.version',[PORTAL_SCHEMA_VERSION]);
   });

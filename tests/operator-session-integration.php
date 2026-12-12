@@ -423,14 +423,11 @@ try{
   'Standalone registration without email must also redirect to I miei eventi.');
 
  $cookies=[];
- $agenda=json_encode(['rooms'=>[['id'=>1,'name'=>'Sala Cloud']], 'sessions'=>[
-  ['id'=>'session-1','title'=>'Introduzione','roomId'=>1,'startsAt'=>date(DATE_ATOM)],
- ]],JSON_THROW_ON_ERROR);
+ $agenda=json_encode(['rooms'=>[['id'=>1,'name'=>'Sala Cloud']]],JSON_THROW_ON_ERROR);
  $roomEvent=one("INSERT INTO events(title,slug,venue,description,start_at,end_at,sessionize_id,agenda)
   VALUES('Room QR','room-qr','Venue','',now(),now()+interval '1 day','source',CAST(? AS jsonb)) RETURNING *",[$agenda]);
  $roomEventId=(int)$roomEvent['id'];
- query("INSERT INTO gamification_settings(event_id,enabled,scores) VALUES(?,true,'{}')",[$roomEventId]);
- query("INSERT INTO gamification_sessions(event_id,source,session_id,points) VALUES(?,'source','session-1',5)",[$roomEventId]);
+ query("INSERT INTO gamification_settings(event_id,enabled,room_source,room_ids) VALUES(?,true,'source','[\"1\"]')",[$roomEventId]);
  $roomEmail='room-participant@example.test';
  $roomAccount=one('INSERT INTO portal_accounts(email,password_hash) VALUES(?,?) RETURNING id',[$roomEmail,$hash]);
  query("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,checked_in,portal_account_id)
@@ -458,10 +455,11 @@ try{
  session_write_close();
  expectOperator($expiry>=$beforeActivity+43200&&$expiry<=$afterActivity+43200,
   'Opening a room QR while signed in must preserve an almost 12-hour-old PHP session and renew its expiry.');
- expectOperator(str_contains($roomForm[1],'Introduzione')&&str_contains($roomForm[1],'+5 punti')&&
-  $redirectsTo($request($roomPath,['csrf'=>$csrf($roomForm),'session'=>'session-1']),$roomBalance)&&
-  str_contains($request($roomBalance)[1],'Hai 5 punti'),
-  'The room confirmation must credit the displayed session and redirect to the updated balance.');
+ expectOperator(str_contains($roomForm[1],'Sala Cloud')&&
+  $redirectsTo($request($roomPath,['csrf'=>$csrf($roomForm)]),$roomBalance)&&
+  str_contains($request($roomBalance)[1],'Tutte per uno')&&
+  one("SELECT 1 FROM gamification_points WHERE event_id=? AND kind='mission' AND target='all_rooms'",[$roomEventId])!==null,
+  'The room confirmation must record the visit and redirect to the updated balance.');
  session_start();
  $_SESSION['participant']['expires']=time();
  session_write_close();
