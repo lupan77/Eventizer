@@ -11,8 +11,9 @@ function rateAttempt(string $scope,string $value,int $limit): bool {
 }
 
 function desksFor(int $uid): array {
- return rows('SELECT e.id,e.slug,e.title,e.venue,e.archived FROM events e JOIN users u ON u.id=?
-  WHERE (e.desk_open OR e.archived) AND NOT e.test_only AND NOT u.test_only
+ return rows('SELECT e.id,e.slug,e.title,e.venue,e.archived,e.desk_open FROM events e JOIN users u ON u.id=?
+  WHERE (e.desk_open OR e.archived OR EXISTS(SELECT 1 FROM desk_stations st WHERE st.event_id=e.id AND st.user_id=u.id))
+  AND NOT e.test_only AND NOT u.test_only
   AND (EXISTS(SELECT 1 FROM desks d WHERE d.event_id=e.id AND d.user_id=u.id)
    OR EXISTS(SELECT 1 FROM event_organizers o WHERE o.event_id=e.id AND o.user_id=u.id)) ORDER BY e.start_at',[$uid]);
 }
@@ -52,10 +53,11 @@ function resetStaffAttempts(string $mail): void {
  query('DELETE FROM login_limits WHERE key=?',[hash('sha256','staff|'.($_SERVER['REMOTE_ADDR']??'').'|'.$mail)]);
 }
 
-function staffRouteAllowed(array $user,string $route,?array $event): bool {
+function staffRouteAllowed(array $user,string $route,?array $event,string $destination=''): bool {
  return match($route){
   'admin-login'=>flag($user['admin']),
-  'desk-account'=>$event&&flag($event['desk_open'])&&!flag($event['archived'])&&deskAssignmentAllows($user,$event,[]),
+  'desk-account'=>$event&&!flag($event['test_only'])&&
+   (!deskRecoveryMode($event)||$destination==='desk-fast')&&deskAssignmentAllows($user,$event,[]),
   'sponsor-event'=>$event&&flag($event['sponsors_open'])&&!flag($event['archived'])&&
    assignedStands((int)$user['id'],(int)$event['id'])!==[],
   'login'=>true,
@@ -80,8 +82,9 @@ function finishStaffLogin(array $user,array $context,bool $adminMfaVerified=fals
 function staffLogin(string $route,bool $isPost,int $eventId=0): void {
  $event=$eventId?event($eventId):null;
  if($route==='sponsor-event'&&(!$event||!flag($event['sponsors_open'])||flag($event['archived'])))error(404,'Area sponsor non disponibile.');
- if($route==='desk-account'&&(!$event||!flag($event['desk_open'])||flag($event['archived'])))error(404,'Desk non disponibile.');
  $destination=match($route){'admin-login'=>'admin','desk-account'=>deskLoginDestination(),'sponsor-event'=>'sponsor-event',default=>'areas'};
+ $recover=$route==='desk-account'&&$event&&deskRecoveryMode($event)&&$destination==='desk-fast';
+ if($route==='desk-account'&&(!$event||(deskRecoveryMode($event)&&!$recover)))error(404,'Desk non disponibile.');
  $params=$eventId?['e'=>$eventId]:[];
  $standId=$route==='sponsor-event'?id('torna-stand'):0;
  $formParams=$params+match($route){
@@ -93,7 +96,7 @@ function staffLogin(string $route,bool $isPost,int $eventId=0): void {
  if($isPost){
   $mail=email();
   foreach(staffPasswordMatches($mail,inputPassword('password')) as $user){
-   if(!staffRouteAllowed($user,$route,$event))continue;
+   if(!staffRouteAllowed($user,$route,$event,$destination))continue;
    resetStaffAttempts($mail);
    $context=['route'=>$route,'event'=>$eventId,'destination'=>$destination,'stand'=>$standId];
    if(flag($user['admin']))beginAdminMfa($user,$context);
@@ -103,7 +106,7 @@ function staffLogin(string $route,bool $isPost,int $eventId=0): void {
   $message='<p class=alert role=alert>Credenziali non valide o accesso non abilitato.</p>';
  }
  $title=match($route){'admin-login'=>'Accesso amministrazione','desk-account'=>'Accesso desk','sponsor-event'=>'Accesso sponsor',default=>'Accesso operatori'};
- $alternate=$route==='desk-account'?'<p>'.a('desk-login','Usa il PIN della postazione',$formParams).'</p>':'';
+ $alternate=$route==='desk-account'&&!$recover?'<p>'.a('desk-login','Usa il PIN della postazione',$formParams).'</p>':'';
  page($title,heading($title).'<section class="surface setup">'.$message.post($route,$formParams).
   in('Email','email','','email',true,'autocomplete=username').in('Password','password','','password',true,'autocomplete=current-password').
   button('Accedi').'</form><p>'.a('participant-operating-password','Imposta la prima password operativa').'</p>'.
@@ -119,7 +122,7 @@ function staffAreas(): void {
  foreach(desksFor((int)$u['id']) as $event){
   routeEvent($event);
   $html.='<article class=surface><h2>'.h($event['title']).'</h2>'.
-   a('desk',flag($event['archived'])?'Consulta desk archiviato':'Apri desk',['e'=>$event['id']],'button').'</article>';
+   deskAreaLink($event).'</article>';
  }
  foreach(assignedStands((int)$u['id']) as $stand){
   routeEvent(['id'=>$stand['event_id'],'slug'=>$stand['slug']]);

@@ -14,7 +14,7 @@ function mailModeLabel(string $mode): string {
 function mailStateLabel(string $state): string {
  return match($state){
   'queued'=>'In coda','processing'=>'In invio','accepted'=>'Accettata','simulated'=>'Simulata',
-  'failed'=>'Fallita','expired'=>'Scaduta',default=>$state,
+  'failed'=>'Fallita','expired'=>'Scaduta','uncertain'=>'Esito da verificare',default=>$state,
  };
 }
 

@@ -166,6 +166,8 @@ Desk, capienza, report e coda badge contano una persona una sola volta per event
 
 Al ritorno della rete il Desk verifica la sessione dell'operatore e invia automaticamente le scansioni con il token CSRF aggiornato. Per accodare un QR nel browser non serve una verifica online. Il contatore mostra quante scansioni sono in attesa; solo dopo la risposta del server viene mostrato **Presenza registrata**. Le scansioni respinte restano nel browser sotto **Scansioni da verificare** anche dopo aver ricaricato la pagina. Usa **Cerca per nome** e, dopo il controllo, **Segna come verificata**. Nuovi arrivi, ricerca, scansione desktop, etichette e consegna richiedono la connessione. In **Amministrazione → Evento → Postazioni Desk** il coordinatore vede ultimo contatto, coda dichiarata dalla postazione e possibili duplicati ricevuti.
 
+Se il Desk è già chiuso o l'evento è archiviato, torna alla pagina di scansione oppure apri **Recupera scansioni** da **Aree operative** sullo stesso browser. Accedi con lo stesso account operatore ancora autorizzato (password, non PIN). La pagina sincronizza la coda senza riaprire la fotocamera né scaricare l'elenco dei biglietti.
+
 ### 5. Scegli la comunicazione o l'esportazione giusta
 
 In **Iscrizioni → Promemoria**, imposta un anticipo da 1 a 30 giorni per vedere la data prevista; lascia il campo vuoto per disattivare l'invio. L'orario previsto è calcolato nel fuso `Europe/Rome`. Se è trascorso da meno di 24 ore, il form indica **Invio imminente** e il worker può ancora recuperare l'invio; da 24 ore in poi il form indica **Non verrà inviato**. Il promemoria è destinato agli iscritti che non hanno ancora effettuato il check-in.
@@ -348,6 +350,8 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
 ## Aggiornamenti e backup
 
 ### Aggiornare un'installazione esistente
+
+**Esiti email transazionali (schema 20).** Esegui `php app/migrate.php` prima di riaprire il portale. In **Servizio email**, per un messaggio con **Esito da verificare** controlla la traccia Exchange prima di reinviare. Eventizer non ritenta automaticamente un invio che potrebbe essere già stato accettato.
 
 **Referral (schema 19).** Esegui `php app/migrate.php` prima di riaprire il portale. I clic e le iscrizioni precedenti non vengono attribuiti retroattivamente.
 

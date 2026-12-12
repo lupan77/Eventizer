@@ -4,13 +4,15 @@ defined('AMV') || exit;
 
 function deskFast(array $event): void {
  $id=(int)$event['id'];$params=['e'=>$id];
+ $recovery=deskRecoveryMode($event);
+ $title=$recovery?'Recupera scansioni':'Scansiona QR';
  $body='<section class="surface setup desk-scan" id=desk-offline data-sync="'.h(url('desk-sync',$params)).
   '" data-desktop-scan="'.h(url('desk-scan',$params)).
   '" data-search="'.h(url('desk',$params+['vista'=>'registrazione']).'#desk-search-heading').
-  '" data-scope="'.h(portalBase().':'.$id.':'.me()['id']).'">'.csrf().
-  '<h1>Scansiona QR</h1><button type=button id=camera-start disabled>Apri fotocamera</button>'.
+  '" data-scope="'.h(portalBase().':'.$id.':'.me()['id']).'" data-recovery="'.($recovery?'1':'0').'">'.csrf().
+  '<h1>'.$title.'</h1><button type=button id=camera-start disabled'.($recovery?' hidden':'').'>Apri fotocamera</button>'.
   '<video id=camera-video hidden playsinline muted></video>'.
-  '<p id=camera-status role=status>Preparazione della scansione…</p>'.
+  '<p id=camera-status role=status>'.($recovery?'Desk chiuso: puoi sincronizzare le scansioni in attesa su questo dispositivo.':'Preparazione della scansione…').'</p>'.
   '<p id=desk-pending role=status tabindex=-1>Conteggio delle scansioni in attesa non disponibile.</p>'.
   '<section id=desk-review class=surface aria-labelledby=desk-review-title hidden>'.
   '<h2 id=desk-review-title>Scansioni da verificare</h2><p id=desk-review-status role=status></p><ul class=list></ul></section>'.
@@ -18,8 +20,8 @@ function deskFast(array $event): void {
   '<button type=button id=desk-retry class=secondary hidden>Riprova</button>'.
   '<form id=desk-local-scan hidden><input id=badge-code type=hidden data-submit-scan data-no-autofocus></form>'.
   '<noscript><p>Per usare la fotocamera è necessario JavaScript.</p></noscript></section>';
- foreach(['desk-offline.js?v=8','jsqr.js','scanner.js?v=4'] as $script)$body.='<script defer src="'.h(asset($script)).'"></script>';
- page('Scansiona QR',$body,['desk_camera'=>true]);
+ foreach(['desk-offline.js?v=9',...($recovery?[]:['jsqr.js','scanner.js?v=4'])] as $script)$body.='<script defer src="'.h(asset($script)).'"></script>';
+ page($title,$body,['desk_camera'=>true]);
 }
 
 function deskSync(int $id): never {
@@ -36,19 +38,26 @@ function deskSync(int $id): never {
    !is_string($scan['person']??null)||!filter_var($scan['person'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]))
    throw new DomainException('Scansione non valida.');
  }
- $user=(int)me()['id'];
+ $operator=me()??error(401,'Accedi con lo stesso operatore per sincronizzare le scansioni.');
+ $user=(int)$operator['id'];
  $keys=[$id,$user,$station];
- $outcomes=atomic(function()use($id,$user,$keys,$pending,$scans){
-  $event=lockOpenDesk($id);
+ $result=atomic(function()use($id,$user,$keys,$pending,$scans){
+  $event=one('SELECT * FROM events WHERE id=? AND NOT test_only FOR UPDATE',[$id]);
+  if(!$event)return null;
+  $recovery=deskRecoveryMode($event);
   $account=one('SELECT admin FROM users WHERE id=? AND version=? AND active AND NOT test_only FOR SHARE',
    [$user,$_SESSION['version']]);
   $canManage=$account&&canManageEvent($account+['id'=>$user],$id);
   $assignment=($account&&!$canManage)?
    one('SELECT version FROM desks WHERE event_id=? AND user_id=? FOR SHARE',[$id,$user]):null;
-  if(!$account||(!$canManage&&!$assignment)||
+  if(!$account||(!$canManage&&!$assignment)||($recovery&&!standard())||
    (!standard()&&[$id,(int)$event['pin_epoch'],(int)$assignment['version']]!==
     [$_SESSION['pin_event'],$_SESSION['pin_epoch'],$_SESSION['pin_version']]))
    return null;
+  if($recovery&&!one('SELECT 1 FROM desk_stations WHERE event_id=? AND user_id=? AND station=?',$keys)){
+   if($scans)return null;
+   return ['outcomes'=>[],'recovery'=>true];
+  }
   query('INSERT INTO desk_stations(event_id,user_id,station,seen,pending) VALUES(?,?,?,clock_timestamp(),?)
    ON CONFLICT(event_id,user_id,station) DO UPDATE SET seen=excluded.seen,pending=excluded.pending',
    [...$keys,$pending-count($scans)]);
@@ -60,7 +69,7 @@ function deskSync(int $id): never {
    if(!$receipt)query('INSERT INTO desk_scan_receipts(event_id,user_id,station,scan,outcome,person_id) VALUES(?,?,?,?,?,?)',
     [...$scanKeys,$outcome,$outcome==='duplicate'?$scan['person']:null]);
    $result=['key'=>$scan['key'],'outcome'=>$outcome];
-   if($outcome==='duplicate'){
+   if($outcome==='duplicate'&&!$recovery){
     $source=$receipt?$receipt['person_id']:$scan['person'];
     $badge=one('SELECT canonical.id FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
      JOIN ('.deskBadgePeople().') canonical ON canonical.person_key='.eventPersonKey().'
@@ -69,15 +78,16 @@ function deskSync(int $id): never {
    }
    $outcomes[]=$result;
   }
-  return $outcomes;
+  $result=['outcomes'=>$outcomes];
+  if($recovery)$result['recovery']=true;
+  elseif(($_POST['roster']??null)==='1'){
+   $result['roster']=[];
+   foreach(query('SELECT id,badge FROM people WHERE event_id=? AND eligible',[$id]) as $person)
+    $result['roster'][]=[hash('sha256',$person['badge']),(string)$person['id']];
+  }
+  return $result;
  });
- if($outcomes===null)error(403,'Accesso alla postazione revocato. Accedi di nuovo.');
- $result=['outcomes'=>$outcomes];
- if(($_POST['roster']??null)==='1'){
-  $result['roster']=[];
-  foreach(query('SELECT id,badge FROM people WHERE event_id=? AND eligible',[$id]) as $person)
-   $result['roster'][]=[hash('sha256',$person['badge']),(string)$person['id']];
- }
+ if($result===null)error(403,'Postazione non riconosciuta o accesso non disponibile. Usa lo stesso dispositivo e operatore.');
  header('Content-Type: application/json; charset=UTF-8');
  echo json_encode($result,JSON_THROW_ON_ERROR);
  exit;

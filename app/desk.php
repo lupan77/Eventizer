@@ -25,6 +25,17 @@ function lockOpenDesk(int $id): array {
  return $event;
 }
 
+function deskRecoveryMode(array $event): bool {
+ return !flag($event['desk_open'])||flag($event['archived']);
+}
+
+function deskAreaLink(array $event): string {
+ $params=['e'=>$event['id']];
+ if(!deskRecoveryMode($event))return a('desk','Apri desk',$params,'button');
+ return a('desk-fast','Recupera scansioni',$params,'button').
+  (flag($event['archived'])?' '.a('desk','Consulta desk archiviato',$params,'button secondary'):'');
+}
+
 function registerDeskArrival(int $id,array $details,string $key,bool $confirmed,bool $emailLogin): ?array {
  return atomic(function()use($id,$details,$key,$confirmed,$emailLogin){
   $email=$details['email'];
@@ -70,7 +81,7 @@ function reception(string $r,bool $p): void {
   foreach($events as $event){
    routeEvent($event);
    $html.='<section class=surface><h2>'.h($event['title']).'</h2><p>'.h($event['venue']).'</p>'.
-    a('desk',flag($event['archived'])?'Consulta desk archiviato':'Apri desk',['e'=>$event['id']],'button').'</section>';
+    deskAreaLink($event).'</section>';
   }
   page('Desk',$html.($events?'':'<p>Nessun desk assegnato è disponibile.</p>').'</div>');
   return;
@@ -102,8 +113,11 @@ function reception(string $r,bool $p): void {
   $html=heading('Accoglienza','Accesso al desk');
   if($id){
    $e=event($id);
-   if(!flag($e['desk_open'])||flag($e['archived']))error(403,'Desk non attivo.');
    $params=deskLoginParams($id,deskLoginDestination());
+   if(deskRecoveryMode($e)){
+    if(deskLoginDestination()==='desk-fast')amvRedirect('desk-account',$params+['scaduta'=>1]);
+    error(403,'Desk non attivo.');
+   }
    $html.='<section class="surface setup">'.operatorExpiredNotice().post('desk-login',$params).
     in('PIN della postazione','pin','','password',true,'inputmode=numeric maxlength=4 pattern="[0-9]{4}" autofocus').
     button('Entra al desk').'</form><p>'.a('desk-account','Usa il tuo account',$params).'</p></section>';
@@ -122,13 +136,22 @@ function reception(string $r,bool $p): void {
  }
  if(!$p&&$id&&!me()&&in_array($r,['desk-fast','desk-scan'],true))
   amvRedirect('desk-login',deskLoginParams($id,$r)+['scaduta'=>1]);
+ if($r==='desk-sync'&&$p)deskSync($id);
+ if($r==='desk-fast'&&!$p){
+  $event=event($id);
+  if(deskRecoveryMode($event)){
+   $user=me();
+   if(!standard())amvRedirect('desk-account',deskLoginParams($id,$r));
+   if(!$user||!deskAssignmentAllows($user,$event,$_SESSION))error(403,'Accesso alla postazione revocato.');
+   deskFast($event);
+  }else deskFast(desk($id));
+  return;
+ }
  $event=desk($id,!$p&&in_array($r,['desk','desk-live'],true));
  switch($r){
  case 'desk-live':if($p)break; deskLive($id);return;
  case 'desk-queue':printQueue($id,$event,$p);return;
  case 'desk-scan':deskScan($event,$p);return;
- case 'desk-fast':if($p)break;deskFast($event);return;
- case 'desk-sync':if(!$p)break;deskSync($id);
  case 'desk-checkin':
  case 'desk-deliver':
  case 'desk-reset-pdf':

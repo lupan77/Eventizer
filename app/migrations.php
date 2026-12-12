@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=19;
+const PORTAL_SCHEMA_VERSION=20;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -144,6 +144,12 @@ function migratePortalSchema(): bool {
     UNIQUE(event_id,network_key),
     UNIQUE(event_id,account_id)
    )');
+   if($version<20){
+    query("ALTER TABLE mail_outbox DROP CONSTRAINT mail_outbox_state_check,
+     ADD CONSTRAINT mail_outbox_state_check CHECK(state IN ('queued','processing','accepted','failed','simulated','expired','uncertain')),
+     ADD COLUMN IF NOT EXISTS dispatch_started boolean NOT NULL DEFAULT false");
+    query("UPDATE mail_outbox SET dispatch_started=true WHERE state='processing'");
+   }
    query('INSERT INTO portal_schema_version(singleton,version) VALUES(true,?)
     ON CONFLICT(singleton) DO UPDATE SET version=excluded.version',[PORTAL_SCHEMA_VERSION]);
   });

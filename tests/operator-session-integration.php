@@ -177,11 +177,37 @@ try{
  $removeSession();
  expectOperator($deskStatus()[0]===401,'A Desk enablement version change must invalidate the PIN token.');
  expectOperator($deskLogin('desk')[0]===303,'Desk password must still work after the PIN version changes.');
+ query('UPDATE events SET desk_open=false,pin_epoch=pin_epoch+1 WHERE id=1');
+ $closedCsrf=$statusToken($deskStatus())['csrf'];
+ $closedSync=array_replace($sync,['csrf'=>$closedCsrf,'roster'=>'1']);
+ [$status,$body]=$request('/desk/event/sincronizza',$closedSync);
+ expectOperator($status===200&&json_decode($body,true,flags:JSON_THROW_ON_ERROR)===
+  ['outcomes'=>[['key'=>$scan['key'],'outcome'=>'recorded']],'recovery'=>true]&&
+  $request('/desk/event/sincronizza',array_replace($closedSync,['station'=>str_repeat('d',32)]))[0]===403,
+  'A closed Desk must replay receipts only for the original station and must not return a roster.');
  query('UPDATE events SET archived=true,desk_open=false WHERE id=1');
  $removeSession();
  $archiveDesk=$request('/desk/event');
+ $recoveryPage=$request('/desk/event/scansione-rapida');
  expectOperator($archiveDesk[0]===200&&str_contains($archiveDesk[1],'Sola lettura')&&
-  $request('/desk/event/scansione-rapida')[0]===403,'A password-authenticated Desk archive must stay read-only.');
+  $recoveryPage[0]===200&&str_contains($recoveryPage[1],'data-recovery="1"')&&
+  !str_contains($recoveryPage[1],'/assets/scanner.js'),'An archived Desk must expose only the offline queue on the recovery page.');
+ expectOperator($deskLogin('other')[0]===303,'An assigned operator can sign in for recovery after archive.');
+ $otherRecovery=array_replace($closedSync,['csrf'=>$statusToken($deskStatus())['csrf']]);
+ expectOperator($request('/desk/event/sincronizza',$otherRecovery)[0]===403,
+  'Another operator cannot submit scans under the original station.');
+ expectOperator($deskLogin('desk')[0]===303,'The original operator can sign in again after archive.');
+ $offlineBadge=str_repeat('8',32);
+ $offlinePerson=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered)
+  VALUES(1,'Offline','Recovery','offline-recovery@example.test',?,true) RETURNING id",[$offlineBadge])['id'];
+ $offlineScan=['key'=>str_repeat('e',32),'hash'=>hash('sha256',$offlineBadge),'person'=>(string)$offlinePerson];
+ $archivedSync=array_replace($closedSync,['csrf'=>$statusToken($deskStatus())['csrf'],
+  'scans'=>json_encode([$offlineScan],JSON_THROW_ON_ERROR)]);
+ [$status,$body]=$request('/desk/event/sincronizza',$archivedSync);
+ expectOperator($status===200&&json_decode($body,true,flags:JSON_THROW_ON_ERROR)===
+  ['outcomes'=>[['key'=>$offlineScan['key'],'outcome'=>'recorded']],'recovery'=>true]&&
+  one('SELECT checked_in FROM people WHERE id=?',[$offlinePerson])['checked_in']!==null,
+  'A queued scan must reach attendance after archive without returning a roster or reopening the Desk.');
  query('UPDATE events SET archived=false,desk_open=true WHERE id=1');
 
  $path='/sponsor/event?torna-stand=2&scaduta=1';
@@ -555,8 +581,8 @@ try{
   $browser=proc_open(['node',__DIR__.'/operator-session-mobile.cjs','http://'.$address,$sessionDir,$password,...$browserBadges],
    [0=>['file','/dev/null','r'],1=>STDOUT,2=>STDERR],$pipes);
   expectOperator(is_resource($browser)&&proc_close($browser)===0,'Mobile browser check failed.');
-  expectOperator((int)one("SELECT count(*) AS n FROM audit WHERE action='desk-checkin'")['n']===4&&
-   (int)one('SELECT count(*) AS n FROM desk_scan_receipts')['n']===4,'All mobile scans must be recorded once, by the original operator.');
+  expectOperator((int)one("SELECT count(*) AS n FROM audit WHERE action='desk-checkin'")['n']===5&&
+   (int)one('SELECT count(*) AS n FROM desk_scan_receipts')['n']===5,'All mobile scans must be recorded once, by the original operator.');
  }
  echo "Operator HTTP integration checks passed.\n";
 }catch(Throwable $error){

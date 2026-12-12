@@ -218,6 +218,8 @@ Con `crond`, aggiungi questa riga a `/etc/cron.d/amv-mail` adattando utente e pe
 
 Il worker dà precedenza ai codici di accesso e applica il tempo di attesa restituito da Microsoft quando riceve HTTP 429. In **Amministrazione → Comunicazioni → Servizio email** trovi l’ultimo passaggio completato (anche a coda vuota), l’ultimo errore e l’attesa del messaggio più vecchio. Il pannello segnala se non c’è un passaggio completato da 3 minuti, se una comunicazione è ancora programmata dopo l’orario previsto o se un codice in attesa scade entro 2 minuti. La VM applicativa deve restare operativa con il worker attivo durante l’invio.
 
+Quando riattivi Exchange Online, il worker accoda gli avvisi di lista d’attesa non ancora accodati per le offerte tuttora valide e gli indirizzi verificati. La scadenza del posto riservato non cambia. Per un messaggio con **Esito da verificare**, consulta la traccia Exchange prima di reinviare.
+
 Per verificare il recupero password senza Exchange Online, usa un database PostgreSQL temporaneo e vuoto:
 
 ```bash

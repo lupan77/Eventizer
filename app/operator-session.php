@@ -58,14 +58,17 @@ function validateOperatorSession(string $area,int $eventId,bool $isPost): void {
   'pin_version'=>(int)$token['pin_version']];
  if(!$pin&&flag($user['admin'])&&($scope===null||($_SESSION['admin_mfa_verified']??false)!==true))return;
  if($area==='desk'){
-  if(!deskOperatorAllowed($user,$eventId,$pin))return;
+  $route=$GLOBALS['route']??'';
+  if(!deskOperatorAllowed($user,$eventId,$pin,in_array($route,['desk-fast','desk-sync','desk-session'],true)))return;
  }elseif(!assignedStands($uid,$eventId))return;
  if($scope===null)signIn($user+['version'=>$version],['operator_scope'=>[$area,$eventId,$hash]]+$pin);
  $GLOBALS['operatorScopeValid']=true;
 }
 
-function deskOperatorAllowed(array $user,int $eventId,array $session): bool {
+function deskOperatorAllowed(array $user,int $eventId,array $session,bool $allowRecovery=false): bool {
  $event=one('SELECT id,desk_open,archived,test_only,pin_epoch FROM events WHERE id=? AND NOT test_only',[$eventId]);
+ if($allowRecovery&&$event&&deskRecoveryMode($event))
+  return !isset($session['pin_event'])&&deskAssignmentAllows($user,$event,$session);
  return $event&&(flag($event['archived'])?!isset($session['pin_event']):flag($event['desk_open']))&&
   deskAssignmentAllows($user,$event,$session);
 }
@@ -89,7 +92,7 @@ function operatorSessionStatus(string $area,int $eventId,int $standId): never {
  $valid=false;
  if($user&&$eventId){
   if($area==='desk'){
-   $valid=deskOperatorAllowed($user,$eventId,$_SESSION);
+   $valid=deskOperatorAllowed($user,$eventId,$_SESSION,true);
   }elseif(standard()){
    $valid=$standId?(int)(sponsorAssignment((int)$user['id'],$standId)['event_id']??0)===$eventId:
     assignedStands((int)$user['id'],$eventId)!==[];

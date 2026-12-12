@@ -2,7 +2,7 @@
 declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
-foreach(['base','routes','events','migrations','mail-transport','event-operations','event-services'] as $file)
+foreach(['base','routes','events','install','migrations','mail-transport','event-operations','event-services'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
 function checkReminderWindow(bool $condition,string $message): void {
@@ -59,4 +59,22 @@ checkReminderWindow(count($errors)===1&&str_contains($errors[0],'evento #'.$brok
 checkReminderWindow(waitlistEntry($broken,(int)$account)['offer_until']===null&&
  flag(waitlistEntry($healthy,(int)$account)['offered'])&&$countReminders($due)===1,
  'A failing waitlist must not prevent later offers or reminders.');
+
+$held=waitlistEntry($healthy,(int)$account);
+checkReminderWindow(!is_file(PARTICIPANT_MAIL)&&$held['notified_at']===null,
+ 'Use empty disposable storage; the active offer must initially have no notification.');
+$expiredOffer=one("INSERT INTO portal_accounts(email) VALUES('expired-offer@example.test') RETURNING id")['id'];
+query("INSERT INTO event_waitlist(event_id,account_id,offer_until) VALUES(?,?,now()-interval '1 minute')",[$healthy,$expiredOffer]);
+queueEventOperations();
+try{
+ setupWrite(['mode'=>'graph'],PARTICIPANT_MAIL);
+ queueEventOperations();
+ queueEventOperations();
+ $recovered=waitlistEntry($healthy,(int)$account);
+ checkReminderWindow($recovered['offer_until']===$held['offer_until']&&$recovered['notified_at']!==null&&
+  array_column(rows("SELECT recipient FROM mail_outbox WHERE kind='waitlist' AND event_id=?",[$healthy]),'recipient')===['waiting@example.test'],
+  'Re-enabling mail must queue the active offer exactly once without extending it or notifying an expired offer.');
+}finally{
+ unlink(PARTICIPANT_MAIL);
+}
 echo "Event reminder window integration checks passed.\n";
