@@ -395,7 +395,7 @@ function participantFeedback(array $event,array $account,bool $isPost): void {
  $fields='';
  foreach(EVENT_FEEDBACK_CATEGORIES as $field=>$label)$fields.=feedbackRatingField($field,$label,$response);
  page('Feedback',heading('Feedback',$event['title']).'<section class="surface setup">'.
-  '<p>Gli amministratori possono esportare le tue risposte con nome, cognome ed email.</p>'.
+  '<p>Le tue risposte saranno visibili solo agli amministratori dell\'evento</p>'.
   post('participant-feedback',$params).$fields.
   '<label>Commento facoltativo<textarea name=comment maxlength=2000 rows=5>'.h($response['comment']??'').'</textarea></label>'.
   button($response?'Aggiorna feedback':'Invia feedback').'</form><p>'.a('participant-event','Torna all’iscrizione',$params).'</p></section>');

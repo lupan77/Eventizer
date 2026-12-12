@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=16;
+const PORTAL_SCHEMA_VERSION=17;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -131,6 +131,7 @@ function migratePortalSchema(): bool {
     ADD COLUMN IF NOT EXISTS organization_rating smallint CHECK(organization_rating BETWEEN 1 AND 5),
     ADD COLUMN IF NOT EXISTS sessions_rating smallint CHECK(sessions_rating BETWEEN 1 AND 5),
     ADD COLUMN IF NOT EXISTS catering_rating smallint CHECK(catering_rating BETWEEN 1 AND 5)');
+   if($version<17)$GLOBALS['db']->exec(require __DIR__.'/gamification-scores-schema.php');
    query('INSERT INTO portal_schema_version(singleton,version) VALUES(true,?)
     ON CONFLICT(singleton) DO UPDATE SET version=excluded.version',[PORTAL_SCHEMA_VERSION]);
   });
