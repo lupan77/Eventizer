@@ -12,6 +12,37 @@ function checkGamification(bool $condition,string $message): void {
 $dsn=getenv('EVENTIZER_TEST_PG_DSN');
 checkGamification(is_string($dsn)&&str_starts_with($dsn,'pgsql:'),'Set EVENTIZER_TEST_PG_DSN to a disposable PostgreSQL database.');
 $db=new PDO($dsn,null,null,[PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);
+if(isset($argv[1])){
+ foreach(['access','account-schema','event-registration','events','event-services','manage','navigation','appearance','public','pwa','seo'] as $file)
+  require_once __DIR__.'/../app/'.$file.'.php';
+ $db->exec('SET search_path TO amv_web, pg_catalog');
+ $cfg=['secret'=>str_repeat('a',64)];
+ $portalSchemaReady=true;
+ $area='admin';
+ $route='admin-gamification';
+ $_GET=['e'=>$argv[1]];
+ $mode=$argv[2];
+ $actor=one('SELECT id,version FROM users WHERE email=?',[$argv[3]]);
+ $_SESSION=['uid'=>$actor['id'],'version'=>$actor['version'],'admin_mfa_verified'=>true];
+ $isPost=in_array($mode,['unconfirmed','reset'],true);
+ $_SERVER['SCRIPT_NAME']='/index.php';
+ $_SERVER['REQUEST_METHOD']=$isPost?'POST':'GET';
+ if($mode!=='ranking')$_GET['azzera']='1';
+ if($mode==='reset')$_POST['action']='reset';
+ management($route,$isPost);
+ exit;
+}
+
+function gamificationAdminRequest(int $eventId,string $mode,string $actor='admin@example.test'): string {
+ $process=proc_open([PHP_BINARY,'-d','display_errors=stderr',__FILE__,(string)$eventId,$mode,$actor],
+  [1=>['pipe','w'],2=>['pipe','w']],$pipes);
+ checkGamification(is_resource($process),'Starting the Gamification admin request failed.');
+ $output=stream_get_contents($pipes[1]);fclose($pipes[1]);
+ $errors=stream_get_contents($pipes[2]);fclose($pipes[2]);
+ checkGamification(proc_close($process)===0&&$errors==='','Gamification admin request failed: '.$errors);
+ return $output;
+}
+
 checkGamification(!one("SELECT to_regnamespace('amv_web') AS name")['name'],'The test requires a database without the amv_web schema.');
 atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
 $db->exec('SET search_path TO amv_web, pg_catalog');
@@ -178,4 +209,39 @@ $podium=array_slice(gamificationRankRows($eventId,$laterTotal),0,3);
 checkGamification(array_map('intval',array_column($podium,'person_id'))===[$higherTotal,$earlierTotal,$laterTotal]&&
  array_map('intval',array_column($podium,'place'))===[1,2,3],
  'Rank by total first, then by when that total was reached, not by the first accrual or participant ID.');
+
+query("INSERT INTO users(name,email,admin) VALUES('Admin','admin@example.test',true)");
+$otherEvent=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at)
+ VALUES('Other','other','Venue','',now(),now()+interval '1 day') RETURNING id")['id'];
+[$otherPerson]=addGamificationParticipant($otherEvent,'Altro','Evento');
+query("INSERT INTO gamification_points(event_id,person_id,kind,points) VALUES(?,?,'checkin',5)",[$otherEvent,$otherPerson]);
+query("INSERT INTO gamification_room_visits VALUES(?,?,'source','1',now())",[$otherEvent,$otherPerson]);
+query("INSERT INTO event_referral_clicks(event_id,ref,device_key,network_key) VALUES(?,'test',?,?)",
+ [$eventId,str_repeat('1',64),str_repeat('2',64)]);
+$settings=gamificationSettings($eventId);
+$roster=one('SELECT registered,checked_in FROM people WHERE id=?',[$person]);
+$resetUrl=url('admin-gamification',['e'=>$eventId,'azzera'=>1]);
+checkGamification(str_contains(gamificationAdminRequest($eventId,'ranking'),'href="'.h($resetUrl).'"'),
+ 'The admin classifica must link to the reset confirmation.');
+$confirm=gamificationAdminRequest($eventId,'confirm');
+checkGamification(str_contains($confirm,'name=csrf')&&str_contains($confirm,'action="'.h($resetUrl).'"')&&
+ str_contains($confirm,'name=action value=reset'),'The reset must require a protected confirmation.');
+gamificationAdminRequest($eventId,'unconfirmed');
+gamificationAdminRequest($eventId,'reset','staff@example.test');
+query('UPDATE events SET archived=true WHERE id=?',[$eventId]);
+gamificationAdminRequest($eventId,'reset');
+checkGamification(gamificationRankRows($eventId,null,true)!==[],
+ 'Viewing the confirmation or posting without confirmation, access or an editable event must not reset the ranking.');
+query('UPDATE events SET archived=false WHERE id=?',[$eventId]);
+gamificationAdminRequest($eventId,'reset');
+checkGamification(gamificationRankRows($eventId,null,true)===[]&&gamificationRankRows($eventId,$person)===[]&&
+ !one('SELECT 1 FROM gamification_room_visits WHERE event_id=?',[$eventId]),
+ 'The reset must clear the admin and participant rankings and all room visits.');
+checkGamification(gamificationRankRows($otherEvent,null,true)!==[]&&
+ one('SELECT 1 FROM gamification_room_visits WHERE event_id=?',[$otherEvent])!==null&&
+ one('SELECT 1 FROM event_referral_clicks WHERE event_id=?',[$eventId])!==null&&
+ gamificationSettings($eventId)===$settings&&one('SELECT registered,checked_in FROM people WHERE id=?',[$person])===$roster,
+ 'The reset must preserve other events, Referral data, settings, and desk check-ins.');
+checkGamification(recordGamificationRoom($eventId,$email,$code2)===0&&recordGamificationRoom($eventId,$email,$code)===35,
+ 'After reset, fresh scans must count without combining with visits from before the reset.');
 echo "Gamification integration checks passed.\n";

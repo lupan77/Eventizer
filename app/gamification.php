@@ -50,6 +50,32 @@ function adminGamification(int $id,bool $isPost): void {
  if(flag($event['test_only']))error(404,'Gamification non disponibile.');
  $params=['e'=>$id];
  $archived=flag($event['archived']);
+ $resetParams=$params+['azzera'=>1];
+ if(($_GET['azzera']??null)==='1'){
+  if($archived)error(409,'L’evento è archiviato.');
+  if($isPost){
+   if(($_POST['action']??null)!=='reset')error(400,'Conferma l’azzeramento della classifica Gamification.');
+   atomic(function()use($id){
+    $current=one('SELECT archived FROM events WHERE id=? FOR UPDATE',[$id]);
+    if(!$current||flag($current['archived']))throw new DomainException('Evento non modificabile.');
+    // Wait for in-flight awards and block new awards until the reset commits.
+    one('SELECT event_id FROM gamification_settings WHERE event_id=? FOR UPDATE',[$id]);
+    query('DELETE FROM gamification_points WHERE event_id=?',[$id]);
+    query('DELETE FROM gamification_room_visits WHERE event_id=?',[$id]);
+    audit('classifica gamification azzerata',$id);
+   });
+   flash('Classifica Gamification azzerata.');
+   amvRedirect('admin-gamification',$params);
+  }
+  $title='Azzera classifica Gamification';
+  page($title,heading($title,$event['title']).'<section class="surface setup">'.
+   '<p>Verranno eliminati definitivamente i punti, le missioni completate e le scansioni delle sale di questo evento. '.
+   'Iscrizioni, check-in al desk, impostazioni Gamification e statistiche Referral non verranno modificati.</p>'.
+   post('admin-gamification',$resetParams).
+   '<div class=row>'.a('admin-gamification','Annulla',$params,'button secondary').
+   '<button class=danger name=action value=reset>Conferma azzeramento</button></div></form></section>');
+  return;
+ }
  if($isPost){
   if($archived)error(409,'L’evento è archiviato.');
   $enabled=field('enabled',1)==='1';
@@ -113,6 +139,8 @@ function adminGamification(int $id,bool $isPost): void {
   }
  }
  $body.=gamificationRanking((int)$event['id'],null,true);
+ if(!$archived)$body.='<div class=profile-preference>'.
+  a('admin-gamification','Azzera classifica Gamification',$resetParams).'</div>';
  page('Gamification',$body);
 }
 
