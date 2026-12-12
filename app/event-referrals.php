@@ -29,23 +29,23 @@ function recordEventReferralClick(int $eventId,string $ref,string $device,string
   eventReferralKey($eventId,'network',$network)]);
 }
 
-function eventReferral(int $eventId,?string $encodedRef,bool $isPost): never {
+function eventReferralNavigation(): bool {
+ if(isset($_SERVER['HTTP_SEC_PURPOSE'])||isset($_SERVER['HTTP_PURPOSE']))return false;
+ $mode=$_SERVER['HTTP_SEC_FETCH_MODE']??null;
+ $destination=$_SERVER['HTTP_SEC_FETCH_DEST']??null;
+ // An address-bar visit can be a top-level navigation even without an activation header.
+ if($mode===null&&$destination===null)return ($_SERVER['HTTP_SEC_FETCH_USER']??null)==='?1';
+ return $mode==='navigate'&&$destination==='document';
+}
+
+function eventReferral(int $eventId,?string $encodedRef): never {
  $ref=$encodedRef===null?'':rawurldecode($encodedRef);
  if(!preg_match('/\A[^\p{Cc}]{1,120}\z/u',$ref)||!preg_match('/\S/u',$ref))
   error(404,'Link referral non valido.');
  $event=event($eventId);
  if(!publicEventVisible($event))error(404,'Evento non disponibile.');
- if(!eventCompleted($event)&&($network=eventReferralNetwork($_SERVER['REMOTE_ADDR']??''))!==null){
-  // A pasted URL may lack browser activation. Require a CSRF-protected confirmation rather than counting previews.
-  if(!$isPost&&($_SERVER['HTTP_SEC_FETCH_USER']??null)!=='?1'){
-   $title='Link Referral';
-   page($title,heading($title,$event['title']).'<section class="surface setup">'.
-    '<p>Conferma il clic sul link Referral per aprire la scheda dell’evento.</p>'.
-    post('event-referral',['e'=>$eventId,'ref'=>$ref]).
-    '<div class=row><button>Conferma e prosegui</button>'.
-    a('event','Prosegui senza confermare',['e'=>$eventId],'button secondary').'</div></form></section>');
-   exit;
-  }
+ if(!eventCompleted($event)&&eventReferralNavigation()&&
+  ($network=eventReferralNetwork($_SERVER['REMOTE_ADDR']??''))!==null){
   $device=eventReferralDevice()??bin2hex(random_bytes(32));
   recordEventReferralClick($eventId,$ref,$device,$network);
   $_SESSION['event_referral_device']=$device;

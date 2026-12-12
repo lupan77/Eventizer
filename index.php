@@ -121,7 +121,7 @@ try{
  if($route==='sponsor-index'||$route==='sponsor-event'){sponsorArea($route,$isPost);exit;}
  if(str_starts_with($route,'stand')){stand($route,$isPost);exit;}
  if(str_starts_with($route,'participant-')){participantPortal($route,$isPost);exit;}
- if($route==='event-referral')eventReferral(id('e'),$routeParams['ref']??null,$isPost);
+ if(!$isPost&&$route==='event-referral')eventReferral(id('e'),$routeParams['ref']??null);
  if(!$isPost){catalog($route);exit;}
  error(405,'Operazione non disponibile.');
 }catch(DomainException $ex){error(400,$ex->getMessage());}
