@@ -21,7 +21,7 @@
 .campaign-rich{min-height:12rem;border:1px solid #53667c;border-radius:.5rem;padding:1rem;background:#fff;color:#152436;overflow-wrap:anywhere}
 .campaign-rich p{margin:.7rem 0}
 .campaign-rich img{max-width:100%;height:auto}
-.campaign-rich a{color:#1454a0;text-decoration:underline}
+.campaign-rich a{color:#1454a0}
 .campaign-preview{min-height:0}
 .campaign-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));gap:.6rem}
 .campaign-stats div{padding:.75rem;border:1px solid #36516c;border-radius:.5rem}
