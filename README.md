@@ -106,7 +106,7 @@ Per il programma, salva l'ID o l'URL **All data** nella sezione **Agenda Session
 #### Attiva Gamification e stampa i QR per le sale
 
 1. Dalla **Panoramica** dell'evento, apri **Configura Gamification**, seleziona **Abilita Gamification** e spunta le sale da includere nelle missioni.
-2. Salva e apri **QR da stampare per sala**. Stampa e affiggi all'ingresso il QR di ogni sala abilitata.
+2. Salva e apri **QR da stampare per sala**. I QR hanno il doppio dei pixel per lato, a parità di dimensioni di stampa. Stampa e affiggi all'ingresso il QR di ogni sala abilitata.
 3. I partecipanti fanno il normale check-in al Desk. Alla sala, scansionano il QR con il telefono, accedono a Eventizer se necessario e selezionano **Registra partecipazione**. Il progresso delle missioni compare in **I miei eventi → Saldo punti**.
 
 Se configurati, **Apple Wallet** e **Google Wallet** permettono di salvare lo stesso QR del badge da **I miei eventi → Mostra QR** o dal link **Salva il biglietto nel Wallet** nell'email. Serve una connessione per aggiungerlo; una volta salvato lo puoi mostrare al Desk anche offline. Annullare l'iscrizione invalida il QR al Desk, anche se il pass rimane sul telefono. Vedi [come attivare i Wallet](Installazione_Eventizer.md#biglietti-in-apple-wallet-e-google-wallet).
