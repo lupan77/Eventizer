@@ -191,6 +191,13 @@ html { scrollbar-gutter:stable both-edges; }
 .section-tabs{display:flex;flex-wrap:wrap;gap:.5rem;margin-block:1rem}
 .section-tabs a{border:1px solid var(--line);border-radius:.65rem;padding:.55rem .8rem;color:var(--ink);text-decoration:none}
 .section-tabs a:is(:hover,[aria-current=page]){background:#183950;border-color:var(--cyan)}
+@media(max-width:760px){
+ .section-tabs{margin-block:calc(1rem - 3pt)}
+ .section-tabs a{font-size:calc(1em - 1pt);padding:calc(.55rem - 2pt) calc(.8rem - 2pt)}
+ /* In block layouts the title margins can collapse with the tabs' top margin. */
+ .page-head:has(+ .section-tabs):not(.booking-detail > .page-head){margin-block-end:calc(20px - 3pt)}
+ .page-head:has(+ .section-tabs):not(.booking-detail > .page-head) > h1{margin-block-end:calc(.7em - 3pt)}
+}
 [data-event-panel]+[data-event-panel],[data-event-editor-tabs] .event-save{margin-top:1rem}
 .identity-previews{margin-bottom:1.25rem}
 .identity-browser,.identity-mobile{padding:.75rem;border:1px solid var(--line);border-radius:.75rem;overflow-wrap:anywhere}
