@@ -44,6 +44,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 - Gli amministratori della piattaforma accedono con **password e codice a sei cifre** generato da Microsoft Authenticator o un’altra app TOTP. Al primo accesso configurano l’app e salvano i codici di recupero monouso. Per sostituire il fattore, segui la [procedura di recupero da server](Installazione_Eventizer.md#recupero-di-emergenza-dellamministratore).
 - Nella scheda evento, **Link di iscrizione** mostra il link pubblico e consente di generare o sostituire separatamente i tre inviti riservati. La categoria riguarda solo l'iscrizione a quell'evento e non assegna permessi. In **Campi di iscrizione** puoi definire fino a sei domande facoltative di testo e scegliere per ciascuna le categorie a cui mostrarla. Ogni iscrizione parte con risposte vuote. Le risposte sono visibili agli amministratori negli elenchi e nel CSV **Iscritti**, non nel CSV **Presenti** o negli export sponsor.
 - Elenchi di iscritti e presenti con esportazione CSV, reinvio del biglietto e report su iscrizioni, presenze, annullamenti, assenze e feedback. In **Gestisci lista d'attesa** gli admin possono riordinare la coda e riservare posti a una o più persone anche oltre capienza; ciascuna deve confermare la propria iscrizione. Dalla scheda evento, **Scarica CSV completo iscritti** include anche le risposte alle domande personalizzate.
+- [Contest Referral](#contest-referral): link da condividere e classifica separata per evento, accessibile agli amministratori e agli Organizer degli eventi assegnati.
 - Gestione di sponsor, loghi, stand, assegnazioni, pubblicazione degli export e registro dei download; personalizzazione della testata, dell'icona dell'app e del contenuto pubblico.
 
 ### Organizer
@@ -99,13 +100,21 @@ Se il database non risponde al salvataggio, il modulo di recupero conserva i dat
 
 I nuovi link riservati usano cinque caratteri alfanumerici dopo `?invito=` e distinguono maiuscole e minuscole. I link precedenti restano validi finché non li rigeneri. Rigenerare un link non cambia le iscrizioni esistenti. Ogni modulo mostra solo le domande attive per la categoria del link usato. Dopo la conferma, verifica il QR nel dettaglio in **I miei eventi**. Nell'elenco **Iscritti**, l'icona a busta reinvia il biglietto con lo stesso QR; l'icona a catena apre il profilo LinkedIn, se disponibile. Un annullamento invalida il biglietto e un'eventuale nuova iscrizione ne genera uno nuovo.
 
-Per un contest, condividi `/eventi/{slug-evento}/ref={referral}` su un evento pubblico non concluso. Non serve creare prima il referral: puoi scegliere fino a 120 caratteri, distinguendo maiuscole e minuscole. Codifica gli spazi e gli altri caratteri riservati dell'URL (es. `ref=Team%20Verde`). La scheda **Referral**, dopo **Pubblicazione**, mostra la classifica separata: 1 punto per clic valido e 5 per iscrizione attiva con email verificata. La sola lista d'attesa non dà punti e un'iscrizione annullata non li mantiene.
-
-Vale il primo clic per evento da ciascun browser (cookie) e indirizzo IPv4 o prefisso IPv6 `/64`, anche tra referral diversi. Un clic può essere associato a una sola nuova iscrizione, completata dallo stesso browser, e ogni account può contribuire una sola volta per evento. Un link si apre comunque se il clic non è valido, ad esempio con browser che non segnalano l'attivazione esplicita o con una rete già conteggiata. Il controllo può accorpare utenti su reti condivise e non garantisce l'assenza di frodi. Il report non mostra gli IP: la tabella conserva identificatori pseudonimi, non gli indirizzi in chiaro. Dietro un proxy, configura il server web perché `REMOTE_ADDR` contenga l'indirizzo del visitatore proveniente soltanto da proxy fidati.
-
 Se l'evento è pieno, entrare in lista non conferma l'iscrizione e non chiede le risposte. Compila le domande attive quando confermi il posto riservato. In **Gestisci lista d'attesa** l'admin può spostare una persona su o giù, oppure selezionare più persone nella stessa pagina e offrire loro un posto anche oltre capienza. La riserva resta valida fino alla scadenza indicata, anche se nel frattempo entra qualcuno con un link riservato o al Desk.
 
 Per il programma, salva l'ID o l'URL **All data** nella sezione **Agenda Sessionize**. Il [worker Sessionize](Installazione_Eventizer.md#agenda-sessionize), se pianificato sul server, importa gli aggiornamenti circa ogni 15 minuti per gli eventi in programma o in corso. **Aggiorna da Sessionize** resta disponibile per forzare l'importazione. La pagina mostra l'ultimo tentativo e l'ultimo aggiornamento riuscito; un errore di Sessionize non sostituisce l'ultima agenda valida. Da **I miei eventi**, apri un'iscrizione e scegli **Agenda**: puoi cercare e salvare sessioni, rivederle nella scheda **Sessioni salvate** accanto ad **Agenda** e individuare orari sovrapposti.
+
+#### Contest Referral
+
+1. Per un evento pubblico non concluso, aggiungi `/ref={referral}` all'indirizzo della scheda evento. Esempio: `https://eventizer.it/eventi/globalazure-collabdays-2027/ref=Team%20Verde`. Non serve creare prima il referral: puoi scegliere fino a 120 caratteri, distinguendo maiuscole e minuscole. Codifica gli spazi e gli altri caratteri riservati dell'URL.
+2. Condividi un link con uno slug diverso per ciascun concorrente. Chi lo apre arriva alla scheda pubblica dell'evento e può iscriversi normalmente.
+3. Dalla gestione dell'evento, apri **Referral** subito dopo **Pubblicazione**. La classifica è ordinata per totale decrescente: 1 punto per clic valido e 5 per iscrizione attiva con email verificata. La sola lista d'attesa non dà punti e un'iscrizione annullata non li mantiene.
+
+| Ref | Clic | Iscritti | Totale |
+| --- | ---: | ---: | ---: |
+| Team Verde | 1 | 1 | 6 |
+
+Vale il primo clic per evento da ciascun browser (cookie) e indirizzo IPv4 o prefisso IPv6 `/64`, anche tra referral diversi. Un clic può essere associato a una sola nuova iscrizione, completata dallo stesso browser, e ogni account può contribuire una sola volta per evento. Un link si apre comunque se il clic non è valido, ad esempio con browser che non segnalano l'attivazione esplicita o con una rete già conteggiata. Il controllo può accorpare utenti su reti condivise e non garantisce l'assenza di frodi. Il report non mostra gli IP: la tabella conserva identificatori pseudonimi, non gli indirizzi in chiaro. Dietro un proxy, configura il server web perché `REMOTE_ADDR` contenga l'indirizzo del visitatore proveniente soltanto da proxy fidati.
 
 #### Attiva Gamification e stampa i QR per le sale
 
