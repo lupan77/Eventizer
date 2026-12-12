@@ -90,8 +90,8 @@ $person=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,p
  VALUES(?,'Capture','Participant','capture@example.test',?,?,now(),true,false,'Event role') RETURNING id",[$event,$code,$account])['id'];
 
 $route='stand-capture';
-$scan=function(array $params,string $code): string {
- $_POST=['code'=>$code];
+$scan=function(array $params,string $code,array $draft=[]): string {
+ $_POST=['code'=>$code]+$draft;
  ob_start();
  try{standCapture(['name'=>'Stand'],$params);return ob_get_contents();}
  finally{ob_end_clean();}
@@ -101,6 +101,12 @@ checkSponsorSharing(str_contains($before,'name="company"')&&str_contains($before
  'Both inputs must be offered when the global profile is empty, even when the registration has a role.');
 checkSponsorSharing(str_contains($before,'name="appointment_date"')&&str_contains($before,'name=appointment_mode'),
  'The capture confirmation must offer an optional appointment.');
+$invalidCapture=$scan($firstStand,$code,['confirm'=>'1','appointment_mode'=>'online','company'=>'Draft company']);
+checkSponsorSharing(http_response_code()===400&&str_contains($invalidCapture,'href="#stand-appointment">Torna al modulo</a>')&&
+ str_contains($invalidCapture,'<option value=online selected>')&&str_contains($invalidCapture,'value="Draft company"')&&
+ one('SELECT 1 FROM contacts WHERE sponsor_id=? AND person_id=?',[$firstStand['s'],$person])===null,
+ 'Invalid appointments must keep the capture draft available without recording a contact.');
+http_response_code(200);
 foreach([['2027-02-29','14:30','online'],['2027-03-28','02:30','online'],['2027-07-14','','online'],
  ['2027-07-14','14:30','phone']] as $invalid){
  try{standAppointment(...$invalid);throw new RuntimeException('An invalid or incomplete appointment was accepted.');}
@@ -289,9 +295,16 @@ $saveContact(['revision'=>'3','remove_appointment'=>'1','appointment_date'=>'202
 checkSponsorSharing(str_contains($downloadAppointment(),'Appuntamento non disponibile')&&
  !str_contains(runSponsorRequest('stand-contact',$firstStand['s'],$person),'Scarica appuntamento (.ics)'),
  'Removing an appointment must also remove its download, even when the form includes the old fields.');
-checkSponsorSharing(str_contains($saveContact(['revision'=>'4','appointment_date'=>'2027-07-15']),'indica una data')&&
+$invalidAppointment=$saveContact(['revision'=>'4','appointment_date'=>'2027-07-15','notes'=>'Unsaved draft']);
+checkSponsorSharing(str_contains($invalidAppointment,'indica una data')&&
+ str_contains($invalidAppointment,'href="#stand-appointment">Torna al modulo</a>')&&
+ str_contains($invalidAppointment,'<fieldset id=stand-appointment tabindex=-1>')&&
+ str_contains($invalidAppointment,'name="appointment_date" value="2027-07-15"')&&
+ str_contains($invalidAppointment,'name=notes maxlength=2000>Unsaved draft</textarea>')&&
+ str_contains($invalidAppointment,'name=revision value="4"')&&
+ one('SELECT notes,revision FROM contacts WHERE sponsor_id=? AND person_id=?',[$firstStand['s'],$person])===['notes'=>'Saved note','revision'=>4]&&
  str_contains($downloadAppointment(),'Appuntamento non disponibile'),
- 'An incomplete appointment must be rejected without creating a download.');
+ 'An incomplete appointment must keep the unsaved form available without changing the contact or creating a download.');
 $saveContact(['revision'=>'4','appointment_date'=>'2027-07-15','appointment_time'=>'16:00','appointment_mode'=>'online']);
 checkSponsorSharing(str_contains($downloadAppointment(),"DTSTART:20270715T140000Z\r\n"),
  'A stand must be able to schedule an appointment from a contact that is already in its address book.');
