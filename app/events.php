@@ -77,6 +77,18 @@ function eventEditorField(string $name,int $limit=500): string {
  return trim($value);
 }
 
+const EVENT_KOFI_DEFAULT_CODE='U0C32CAR2A';
+
+function eventKofiCode(string $value): string {
+ if($value==='')return EVENT_KOFI_DEFAULT_CODE;
+ if(preg_match('/\A[A-Za-z0-9]{1,64}\z/',$value))return $value;
+ // Read only the account code from the Ko-fi button, never execute the pasted script.
+ if(preg_match(<<<'REGEX'
+ ~\bkofiwidget2\.init\(\s*(['"]).*?\1\s*,\s*(['"])#[0-9a-fA-F]{6}\2\s*,\s*(['"])([A-Za-z0-9]{1,64})\3\s*\)~s
+ REGEX,$value,$match))return $match[4];
+ throw new EventEditorFieldError('kofi_code','Inserisci il codice del pulsante Ko-fi o incolla lo snippet Widget_2.');
+}
+
 function eventDraftValue(?array $draft,string $name,string $default=''): string {
  return $draft===null?$default:(is_string($draft[$name]??null)?$draft[$name]:'');
 }
@@ -108,8 +120,7 @@ function eventEditor(int $id,bool $saving): void {
  }
  $GLOBALS['event_assets']=true;
  $globalAdmin=flag(me()['admin']);
- $body=heading($id?$event['title']:'Nuovo evento',$globalAdmin?'Amministrazione':'Organizer').
-  '<div class="toolbar event-editor-toolbar">'.a($globalAdmin?'admin':'admin-assigned-events','Torna agli eventi').'</div>';
+ $body=heading($id?$event['title']:'Nuovo evento',$globalAdmin?'Amministrazione':'Organizer');
  $tab=adminEventTab($saving?($_POST['editor_tab']??null):($_GET['scheda']??null));
  if($id){
   $params=['e'=>$id];
@@ -233,7 +244,7 @@ function eventEditorForm(int $id,array $event,bool $globalAdmin,string $tab,?arr
    $input('Nome univoco nell’URL','slug',$event['slug']??'','text',true,'maxlength=90 pattern="[a-z0-9]+(-[a-z0-9]+)*" autocomplete=off').
    '</div><p class=muted>'.h(PRODUCT_URL).'/eventi/<span data-slug-preview>'.h($value('slug',$event['slug']??'')?:'nome-evento').'</span></p>'.
    $input('Email pubblica di contatto (facoltativa)','contact_email',$event['contact_email']??'','email',false,'maxlength=254').
-   '<p class=muted>Mostra il pulsante Contattaci e riceve le notifiche di iscrizione e di annullamento da parte dei partecipanti.</p>'.
+   '<p class=muted>Mostra il pulsante Contatti e riceve le notifiche di iscrizione e di annullamento da parte dei partecipanti.</p>'.
    eventRichEditor($event,$draft,$failure).'</section><section class=surface data-event-panel=pubblicazione><h2>SEO - Immagine in evidenza</h2><div class=split>'.
    $input('Titolo SEO (facoltativo)','seo_title',$event['seo_title']??'','text',false,'maxlength=180').
    $input('Descrizione SEO (facoltativa)','seo_description',$event['seo_description']??'','text',false,'maxlength=450').
@@ -300,10 +311,17 @@ function eventEditorForm(int $id,array $event,bool $globalAdmin,string $tab,?arr
    $input('Tentativi PIN per due minuti','pin_limit',(string)($event['pin_limit']??5),'number',true,'min=1 max=30').
    '</section><section class=surface data-event-panel=sponsor><h2>Area Sponsor</h2>'.
    $toggle('Abilita Area Sponsor','sponsors_open',flag($event['sponsors_open']??false)).
-   '</section><section class=surface data-event-panel=pubblicazione><h2>Visibilità</h2>'.
+   '</section><div class=event-publication-settings data-event-panel=pubblicazione><section class=surface><h2>Visibilità</h2>'.
    $toggle('Pubblica nel catalogo','published',flag($event['published']??false)).
    ($globalAdmin?$toggle('Metti in evidenza nella home','featured',flag($event['featured']??false)):'').
-   '</section><input type=hidden name=event_operations value=1><div class="event-save row">'.button('Salva evento').
+   '</section><section class=surface><h2>Supportaci</h2>'.
+   $toggle('Mostra il pulsante Ko-fi su desktop','kofi_enabled',flag($event['kofi_enabled']??false)).
+   '<label>Codice del pulsante Ko-fi<textarea name=kofi_code rows=2 maxlength=2000'.
+   eventEditorErrorAttrs($failure,'kofi_code','event-kofi-help').'>'.
+   h($value('kofi_code',($event['kofi_code']??'')?:EVENT_KOFI_DEFAULT_CODE)).'</textarea></label>'.
+   eventEditorError($failure,'kofi_code').
+   '<p class=muted id=event-kofi-help>Puoi anche incollare lo snippet Widget_2 di Ko-fi. Lascia vuoto per usare il codice predefinito.</p>'.
+   '</section></div><input type=hidden name=event_operations value=1><div class="event-save row">'.button('Salva evento').
    '<strong class=muted role=status data-event-dirty>'.($failure?'Modifiche non salvate':'').'</strong></div></form>';
   return $body;
 }
@@ -383,6 +401,7 @@ function saveEventEditor(int $id): never {
    ENT_QUOTES|ENT_HTML5,'UTF-8'));
  }
  if(strlen($description)>24000)throw new EventEditorFieldError('description','Riduci la descrizione dell’evento.');
+ $kofiCode=array_key_exists('kofi_code',$_POST)?eventKofiCode(eventEditorField('kofi_code',2000)):null;
  $params=[
   'title'=>$title,'slug'=>$slug,'venue'=>eventEditorField('venue',180),'locality'=>$locality,'address'=>eventEditorField('address',220),
   'maps_embed'=>eventEditorValidate('maps_embed',fn()=>mapsEmbedInput(eventEditorField('maps_embed',4000))),'description'=>$description,'description_html'=>$html,
@@ -390,6 +409,7 @@ function saveEventEditor(int $id): never {
   'sessionize_id'=>eventEditorValidate('sessionize',fn()=>sessionizeEndpointId(eventEditorField('sessionize',120))),
   'seo_title'=>eventEditorField('seo_title',180),'seo_description'=>eventEditorField('seo_description',450),
   'public_tags'=>implode("\n",publicTags(eventEditorField('public_tags',1800))),'online_url'=>$online,'contact_email'=>$contactEmail,
+  'kofi_code'=>$kofiCode,'kofi_enabled'=>$kofiCode!==null?(int)isset($_POST['kofi_enabled']):null,
   'published'=>(int)isset($_POST['published']),'desk_open'=>(int)isset($_POST['desk_open']),
   'sponsors_open'=>(int)isset($_POST['sponsors_open']),'featured'=>(int)isset($_POST['featured']),'test_only'=>0,
  ];
@@ -410,6 +430,8 @@ function saveEventEditor(int $id): never {
   if(one('SELECT 1 FROM events WHERE slug=? AND id<>?',[$params['slug'],$id]))
    throw new EventEditorFieldError('slug','Il nome univoco è già in uso.');
   $before=$id?one('SELECT e.*,('.ROLE_ASSIGNABLE_EVENT.') AS role_assignable FROM events e WHERE id=? FOR UPDATE',[$id]):null;
+  $params['kofi_code']??=$before['kofi_code']??'';
+  $params['kofi_enabled']??=(int)flag($before['kofi_enabled']??false);
   $window+=['registrations_open'=>$before['registrations_open_at']??null,'registrations_close'=>$before['registrations_close_at']??null];
   $open=$window['registrations_open'];
   $close=$window['registrations_close'];
@@ -434,12 +456,15 @@ function saveEventEditor(int $id): never {
     description=:description,description_html=:description_html,start_at=:start_at,end_at=:end_at,capacity=:capacity,pin_limit=:pin_limit,
     sessionize_id=:sessionize_id,published=:published,desk_open=:desk_open,sponsors_open=:sponsors_open,featured=:featured,
     test_only=:test_only,seo_title=:seo_title,seo_description=:seo_description,public_tags=:public_tags,online_url=:online_url,contact_email=:contact_email,
-    registrations_open_at=:registrations_open,registrations_close_at=:registrations_close,pin_epoch=pin_epoch+:bump WHERE id=:id',$params);
+    kofi_code=:kofi_code,kofi_enabled=:kofi_enabled,registrations_open_at=:registrations_open,registrations_close_at=:registrations_close,
+    pin_epoch=pin_epoch+:bump WHERE id=:id',$params);
   }else{
    $id=(int)one('INSERT INTO events(title,slug,venue,locality,address,maps_embed,description,description_html,start_at,end_at,
-    capacity,pin_limit,sessionize_id,published,desk_open,sponsors_open,featured,test_only,seo_title,seo_description,public_tags,online_url,contact_email,registrations_open_at,registrations_close_at)
+    capacity,pin_limit,sessionize_id,published,desk_open,sponsors_open,featured,test_only,seo_title,seo_description,public_tags,online_url,contact_email,
+    kofi_code,kofi_enabled,registrations_open_at,registrations_close_at)
     VALUES(:title,:slug,:venue,:locality,:address,:maps_embed,:description,:description_html,:start_at,:end_at,:capacity,:pin_limit,
-     :sessionize_id,:published,:desk_open,:sponsors_open,:featured,:test_only,:seo_title,:seo_description,:public_tags,:online_url,:contact_email,:registrations_open,:registrations_close) RETURNING id',$params)['id'];
+     :sessionize_id,:published,:desk_open,:sponsors_open,:featured,:test_only,:seo_title,:seo_description,:public_tags,:online_url,:contact_email,
+     :kofi_code,:kofi_enabled,:registrations_open,:registrations_close) RETURNING id',$params)['id'];
   }
   if(!$before||!flag($before['role_assignable']))syncAdminEventRegistrations($id);
   query('DELETE FROM event_slugs_history WHERE slug=?',[$params['slug']]);
@@ -479,7 +504,14 @@ function eventContactButton(string $email): string {
  if($email==='')return '';
  $at=strrpos($email,'@');
  $recipient=rawurlencode(substr($email,0,$at)).'@'.rawurlencode(substr($email,$at+1));
- return '<a class="button secondary" href="mailto:'.h($recipient).'">Contattaci</a>';
+ return '<a class="button secondary" href="mailto:'.h($recipient).'">Contatti</a>';
+}
+
+function eventKofiButton(array $event): string {
+ if(!flag($event['kofi_enabled']??false))return '';
+ $code=($event['kofi_code']??'')?:EVENT_KOFI_DEFAULT_CODE;
+ return '<a class="button event-kofi-button" href="https://ko-fi.com/'.rawurlencode($code).
+  '" target=_blank rel="noopener noreferrer">Supportaci</a>';
 }
 
 function publicEventPage(array $event,bool $preview=false,?string $invite=null,bool $sponsors=false): void {
@@ -518,7 +550,8 @@ function publicEventPage(array $event,bool $preview=false,?string $invite=null,b
   '<nav class=event-secondary-actions aria-label="Strumenti dell’evento"><a class="button secondary" href="'.$eventHref.'#agenda">Agenda</a>'.
   ($preview?'':($sponsors?'<a class="button secondary" href="#sponsor" aria-current="page">Sponsor</a>':
    a('event-sponsors','Sponsor',$params,'button secondary')).a('calendar','Calendario',['e'=>$id],'button secondary').
-   '<a class="button secondary" href="'.$eventHref.'#condividi">Condividi</a>'.eventContactButton($event['contact_email'])).'</nav></div>'.
+   '<a class="button secondary" href="'.$eventHref.'#condividi">Share</a>'.eventContactButton($event['contact_email']).
+   eventKofiButton($event)).'</nav></div>'.
   (!$preview&&eventRegistrationStatus($event)==='open'&&eventRegistrationMessage($event)!==''?
    '<p>'.h(eventRegistrationMessage($event)).'</p>':'').'</header>';
  $body.=($sponsors?renderEventSponsors($id):publicEventDetails($event,$preview)).'</article>';
@@ -549,10 +582,10 @@ function eventBookingAction(array $event,?string $invite=null): string {
  $id=(int)$event['id'];
  $identity=activeParticipant();
  if($identity&&participantHasEventBooking($event,$identity))
-  return a('participant-event','Vedi la tua iscrizione',['e'=>$id],'button');
+  return a('participant-event','Iscrizione',['e'=>$id],'button');
  if(eventCompleted($event))return '';
  if(eventRegistrationStatus($event)!=='open')return '<span class=pill>'.h(eventRegistrationMessage($event)).'</span>';
- if($invite!==null)return a('participant-enrol','Iscriviti',['e'=>$id,'invito'=>$invite],'button');
+ if($invite!==null)return a('participant-enrol','Iscrizione',['e'=>$id,'invito'=>$invite],'button');
  $account=$identity?participantEventAccount($identity,false):null;
  $waitlist=waitlistOpen($event);
  $entry=$account&&$waitlist?waitlistEntry($id,(int)$account['id']):null;
@@ -560,7 +593,7 @@ function eventBookingAction(array $event,?string $invite=null): string {
   return '<div class=event-offer-cta>'.a('participant-enrol','Conferma il tuo posto',['e'=>$id],'button').
    '<span class=pill>Riservato fino al '.h(formatEventTime($entry['offer_until'])).'</span></div>';
  if(waitlistMayBook($event,$account,$account?eventArrivalForBooking($id,$account):null))
-  return a('participant-enrol','Iscriviti',['e'=>$id],'button');
+  return a('participant-enrol','Iscrizione',['e'=>$id],'button');
  if(!$waitlist)return '<span class=pill>Posti esauriti</span>';
  return a('participant-enrol',$entry&&!flag($entry['expired'])&&$entry['offer_until']===null?
   'Gestisci lista d’attesa':'Entra in lista d’attesa',['e'=>$id],'button');
