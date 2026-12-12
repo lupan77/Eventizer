@@ -187,11 +187,11 @@ function error(int $code,string $m): never {
  page('Operazione non completata',$body);exit;
 }
 function portalStylesheet(): string {
- return '<link rel=stylesheet href="'.h(asset('portal-v2.css').'?v=61').'">';
+ return '<link rel=stylesheet href="'.h(asset('portal-v2.css').'?v=62').'">';
 }
 function portalEditorAssets(): string {
  $extra=!empty($GLOBALS['campaign_assets'])?
-  '<link rel=stylesheet href="'.h(asset('campaigns.css').'?v=5').'"><script defer src="'.h(asset('campaigns.js').'?v=7').'"></script>':'';
+  '<link rel=stylesheet href="'.h(asset('campaigns.css').'?v=6').'"><script defer src="'.h(asset('campaigns.js').'?v=7').'"></script>':'';
  if(!empty($GLOBALS['event_assets']))$extra.='<link rel=stylesheet href="'.h(asset('events.css').'?v=19').'"><script defer src="'.h(asset('events.js').'?v=3').'"></script>';
  return $extra;
 }
