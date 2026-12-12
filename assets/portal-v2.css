@@ -480,6 +480,7 @@ article>.roster-links{margin-bottom:.8rem}
 .event-share [data-share-status]{margin:.7rem 0 0}
 .event-social-editor{margin-top:1.6rem}
 .ticket-presentation{text-align:center}
+.room-scan-error{text-align:center}
 .ticket-presentation img{display:block;width:min(100%,360px);height:auto;margin:1rem auto;border-radius:.65rem}
 .ticket-presentation .wallet-actions .row{justify-content:center}
 .ticket-card .wallet-actions{flex-basis:100%}
