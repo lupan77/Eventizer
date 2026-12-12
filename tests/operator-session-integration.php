@@ -477,6 +477,12 @@ try{
   str_contains($request($roomBalance)[1],'Tutte per uno')&&
   one("SELECT 1 FROM gamification_points WHERE event_id=? AND kind='mission' AND target='all_rooms'",[$roomEventId])!==null,
   'The room confirmation must record the visit and redirect to the updated balance.');
+ $leaderboard=$request($roomBalance.'/classifica');
+ expectOperator($leaderboard[0]===200&&str_contains($leaderboard[1],'Room Participant (tu)')&&
+  !str_contains($leaderboard[1],'name=join')&&!str_contains($leaderboard[1],'La partecipazione alla classifica')&&
+  !str_contains($leaderboard[1],'Chi ottiene punti entra automaticamente in classifica')&&
+  $request($roomBalance.'/classifica',['csrf'=>$csrf($roomForm),'join'=>'0'])[0]===405,
+  'The leaderboard lists the participant automatically and does not accept opt-out requests.');
  session_start();
  $_SESSION['participant']['expires']=time();
  session_write_close();
