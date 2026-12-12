@@ -99,6 +99,10 @@ Se il database non risponde al salvataggio, il modulo di recupero conserva i dat
 
 I nuovi link riservati usano cinque caratteri alfanumerici dopo `?invito=` e distinguono maiuscole e minuscole. I link precedenti restano validi finché non li rigeneri. Rigenerare un link non cambia le iscrizioni esistenti. Ogni modulo mostra solo le domande attive per la categoria del link usato. Dopo la conferma, verifica il QR nel dettaglio in **I miei eventi**. Nell'elenco **Iscritti**, l'icona a busta reinvia il biglietto con lo stesso QR; l'icona a catena apre il profilo LinkedIn, se disponibile. Un annullamento invalida il biglietto e un'eventuale nuova iscrizione ne genera uno nuovo.
 
+Per un contest, condividi `/eventi/{slug-evento}/ref={referral}` su un evento pubblico non concluso. Non serve creare prima il referral: puoi scegliere fino a 120 caratteri, distinguendo maiuscole e minuscole. Codifica gli spazi e gli altri caratteri riservati dell'URL (es. `ref=Team%20Verde`). La scheda **Referral**, dopo **Pubblicazione**, mostra la classifica separata: 1 punto per clic valido e 5 per iscrizione attiva con email verificata. La sola lista d'attesa non dà punti e un'iscrizione annullata non li mantiene.
+
+Vale il primo clic per evento da ciascun browser (cookie) e indirizzo IPv4 o prefisso IPv6 `/64`, anche tra referral diversi. Un clic può essere associato a una sola nuova iscrizione, completata dallo stesso browser, e ogni account può contribuire una sola volta per evento. Un link si apre comunque se il clic non è valido, ad esempio con browser che non segnalano l'attivazione esplicita o con una rete già conteggiata. Il controllo può accorpare utenti su reti condivise e non garantisce l'assenza di frodi. Il report non mostra gli IP: la tabella conserva identificatori pseudonimi, non gli indirizzi in chiaro. Dietro un proxy, configura il server web perché `REMOTE_ADDR` contenga l'indirizzo del visitatore proveniente soltanto da proxy fidati.
+
 Se l'evento è pieno, entrare in lista non conferma l'iscrizione e non chiede le risposte. Compila le domande attive quando confermi il posto riservato. In **Gestisci lista d'attesa** l'admin può spostare una persona su o giù, oppure selezionare più persone nella stessa pagina e offrire loro un posto anche oltre capienza. La riserva resta valida fino alla scadenza indicata, anche se nel frattempo entra qualcuno con un link riservato o al Desk.
 
 Per il programma, salva l'ID o l'URL **All data** nella sezione **Agenda Sessionize**. Il [worker Sessionize](Installazione_Eventizer.md#agenda-sessionize), se pianificato sul server, importa gli aggiornamenti circa ogni 15 minuti per gli eventi in programma o in corso. **Aggiorna da Sessionize** resta disponibile per forzare l'importazione. La pagina mostra l'ultimo tentativo e l'ultimo aggiornamento riuscito; un errore di Sessionize non sostituisce l'ultima agenda valida. Da **I miei eventi**, apri un'iscrizione e scegli **Agenda**: puoi cercare e salvare sessioni, rivederle nella scheda **Sessioni salvate** accanto ad **Agenda** e individuare orari sovrapposti.
@@ -258,6 +262,8 @@ RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^ index.php [END]
 ```
 
+Se usi referral che contengono `/` (`%2F` nel link), il virtual host deve consentire il carattere codificato senza decodificarlo prima del routing (`AllowEncodedSlashes NoDecode`).
+
 Se mantieni un vecchio `.htaccess` con un elenco esplicito di percorsi, aggiungi questa regola prima di eventuali regole finali o di fallback. Con la configurazione qui sopra non serve aggiungerla.
 
 ```apache
@@ -329,6 +335,8 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
 ## Aggiornamenti e backup
 
 ### Aggiornare un'installazione esistente
+
+**Referral (schema 19).** Esegui `php app/migrate.php` prima di riaprire il portale. I clic e le iscrizioni precedenti non vengono attribuiti retroattivamente.
 
 **Feedback per voce (schema 16).** Esegui `php app/migrate.php` prima di riaprire il portale. I voti complessivi e i commenti già raccolti restano invariati.
 

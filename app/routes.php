@@ -7,6 +7,7 @@ const AMV_ROUTES = [
  'app-manifest'=>'/applicazione/manifest.webmanifest', 'app-icon'=>'/applicazione/icona',
  'home-banner-image'=>'/testata/immagine', 'home-social-image'=>'/immagine-social',
  'home'=>'/', 'catalog'=>'/eventi', 'event'=>'/eventi/{event}', 'calendar'=>'/eventi/{event}/calendario', 'cover'=>'/eventi/{event}/copertina', 'site-logo'=>'/marchio', 'social-image'=>'/eventi/{event}/immagine-social',
+ 'event-referral'=>'/eventi/{event}/ref={ref}',
  'event-sponsors'=>'/eventi/{event}/sponsor', 'event-sponsor-logo'=>'/eventi/{event}/sponsor/{s}/logo',
  'participant-login'=>'/accedi', 'participant-code'=>'/accedi/codice', 'participant-register'=>'/accedi/registrati',
  'participant-activate'=>'/accedi/attiva',
@@ -59,6 +60,7 @@ const AMV_ROUTES = [
  'admin-participants'=>'/amministrazione/evento/partecipanti',
  'admin-cancelled'=>'/amministrazione/evento/cancellati',
  'admin-social-preview'=>'/amministrazione/evento/anteprima-social', 'admin-event-report'=>'/amministrazione/evento/report',
+ 'admin-event-referral'=>'/amministrazione/evento/referral',
  'admin-cover-preview'=>'/amministrazione/evento/anteprima-copertina', 'admin-agenda'=>'/amministrazione/evento/sessionize',
  'admin-desk-stations'=>'/amministrazione/evento/postazioni-desk',
  'admin-gamification'=>'/amministrazione/evento/gamification',
@@ -117,6 +119,7 @@ function requestRoute(): array {
   $pattern=strtr($template,[
    '{event}'=>'(?P<event>[a-z0-9]+(?:-[a-z0-9]+)*)',
    '{s}'=>'(?P<s>[1-9][0-9]*)',
+   '{ref}'=>'(?P<ref>[^/]+)',
   ]);
   if(preg_match('~\A'.$pattern.'\z~',$path,$matches))return [$name,array_filter($matches,'is_string',ARRAY_FILTER_USE_KEY)];
  }
@@ -142,15 +145,18 @@ function bindRoute(array $params): void {
   $route=$GLOBALS['route'];
   $method=$_SERVER['REQUEST_METHOD'];
   $event=one('SELECT id,slug FROM events WHERE slug=?',[$params['event']]);
-  if(!$event&&$method==='GET'&&in_array($route,['event','participant-enrol','participant-event',
+  if(!$event&&$method==='GET'&&in_array($route,['event','event-referral','participant-enrol','participant-event',
    'participant-cancel','participant-ticket-view','participant-staff-questions'],true)){
    $target=one('SELECT e.id,e.slug FROM event_slugs_history old JOIN events e ON e.id=old.event_id
     WHERE old.slug=? AND e.published AND NOT e.archived AND NOT e.test_only',[$params['event']]);
    if($target){
-    routeEvent($target);
-    $query=$route==='participant-enrol'&&is_string($_GET['invito']??null)?['invito'=>$_GET['invito']]:[];
-    header('Location: '.url($route,['e'=>$target['id']]+$query),true,302);
-    exit;
+    if($route==='event-referral')$event=$target;
+    else{
+     routeEvent($target);
+     $query=$route==='participant-enrol'&&is_string($_GET['invito']??null)?['invito'=>$_GET['invito']]:[];
+     header('Location: '.url($route,['e'=>$target['id']]+$query),true,302);
+     exit;
+    }
    }
   }
   if(!$event&&$route==='participant-staff-questions')return;
@@ -190,6 +196,10 @@ function url(string $route='home',array $params=[]): string {
  if(str_contains($path,'{s}')){
   $path=str_replace('{s}',(string)(int)($params['s']??0),$path);
   unset($params['s']);
+ }
+ if(str_contains($path,'{ref}')){
+  $path=str_replace('{ref}',rawurlencode($params['ref']),$path);
+  unset($params['ref']);
  }
  return portalBase().$path.($params?'?'.http_build_query($params):'');
 }

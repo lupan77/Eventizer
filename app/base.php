@@ -226,7 +226,8 @@ function page(string $title,string $body,array $meta=[]): void {
  if($operatorSession!=='')$extra.='<script defer src="'.h(asset('operator-session.js?v=2')).'"></script>';
  $footer=portalFooter($meta);
  $cookieText='<div><strong><span aria-hidden=true>🍪</span> Informativa cookie</strong>'.
-  '<p>Eventizer usa cookie tecnici per la sessione e la sicurezza. Non usa cookie propri di profilazione. '.
+  '<p>Eventizer usa cookie per la sessione e la sicurezza. Se apri un link Referral, un cookie della durata di un anno '.
+  'aiuta a evitare clic duplicati e ad attribuire un’eventuale iscrizione al contest. Non usa cookie propri di profilazione. '.
   'Le mappe incorporate nelle schede evento sono fornite da Google Maps e possono usare cookie propri.</p></div>';
  $cookieNotice=empty($meta['desk_camera'])?
   '<aside class="cookie-notice no-print" aria-label="Informativa cookie" data-cookie-notice hidden><div class=wrap>'.

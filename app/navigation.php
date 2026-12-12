@@ -93,6 +93,7 @@ function adminEventNavigation(?array $staff): string {
   'admin-desk-stations','admin-gamification'=>'panoramica',
   'admin-sponsors','admin-sponsor-edit','admin-sponsor-log'=>'sponsor',
   'admin-event-preview','admin-archive','admin-complete','admin-delete'=>'pubblicazione',
+  'admin-event-referral'=>'referral',
   default=>null,
  };
  if($active===null)return '';
@@ -101,5 +102,6 @@ function adminEventNavigation(?array $staff): string {
   'sponsor'=>'Sponsor','pubblicazione'=>'Pubblicazione'] as $tab=>$label)
   $html.='<a href="'.h(url('admin-event',['e'=>$id,'scheda'=>$tab])).'" data-event-tab='.$tab.
    ($tab===$active?' aria-current=page':'').'>'.h($label).'</a>';
- return $html.'</nav>';
+ return $html.'<a href="'.h(url('admin-event-referral',['e'=>$id])).'"'.
+  ($active==='referral'?' aria-current=page':'').'>Referral</a></nav>';
 }
