@@ -6,6 +6,13 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 
 ## Funzionalità
 
+### Gamification
+
+- **Attivazione per evento:** è disattivata per impostazione predefinita. Un amministratore la configura dalla panoramica dell’evento, dove può impostare i punti per check-in, nuovi contatti sponsor, primo feedback e sessioni importate da Sessionize.
+- **QR per sala:** da **Gamification → QR da stampare per sala**, l’amministratore apre l’immagine con il nome della sala e gli eventuali track. Basta un QR fisso all’ingresso di ogni sala. Il partecipante accede a Eventizer, deve aver già fatto check-in all’evento e conferma la sessione selezionata dall’agenda corrente. L’accredito è disponibile da 5 minuti prima a 15 minuti dopo l’inizio; se c’è ambiguità tra due sessioni non si assegna alcun punto. Non serve personale in sala. Il QR può essere condiviso e non costituisce una prova di presenza. Se cambia la sorgente Sessionize o l’identificativo della sala, occorre ristamparlo.
+- **Missioni e classifica:** le missioni opzionali combinano contatti e ingressi che hanno assegnato punti. In **I miei eventi → Saldo punti** compaiono totale, missioni e storico; da lì si apre la classifica riservata agli iscritti. La presenza in classifica è facoltativa: agli altri iscritti si mostrano nome, cognome sostituito da `***` e punti; l’amministratore ha una vista con i nomi completi.
+- **Accrediti:** ogni attività è conteggiata una sola volta per la relativa fonte (evento, sponsor o sessione). I punti sponsor richiedono un nuovo contatto salvato secondo le normali preferenze di condivisione; gli ingressi in sessione non richiedono questa condivisione. La disattivazione ferma gli accrediti e nasconde l’area, senza cancellare i punti già ottenuti. Non si assegnano punti alle attività già registrate.
+
 ### Sito pubblico
 
 - **Home e catalogo:** la home mostra fino a quattro eventi pubblicati: prima quelli attivi messi in evidenza, poi gli altri appuntamenti attivi. Le schede degli eventi attivi mostrano gli orari di inizio e fine in ora italiana, con la data di fine se diversa da quella di inizio. Gli eventi conclusi occupano solo i posti rimasti; tra questi hanno priorità quelli messi in evidenza. Nel catalogo puoi cercare per titolo o sede e filtrare per tag.
@@ -92,6 +99,12 @@ I nuovi link riservati usano cinque caratteri alfanumerici dopo `?invito=` e dis
 Se l'evento è pieno, entrare in lista non conferma l'iscrizione e non chiede le risposte. Compila le domande attive quando confermi il posto riservato. In **Gestisci lista d'attesa** l'admin può spostare una persona su o giù, oppure selezionare più persone nella stessa pagina e offrire loro un posto anche oltre capienza. La riserva resta valida fino alla scadenza indicata, anche se nel frattempo entra qualcuno con un link riservato o al Desk.
 
 Per il programma, salva l'ID o l'URL **All data** nella sezione **Agenda Sessionize**. Il [worker Sessionize](Installazione_Eventizer.md#agenda-sessionize), se pianificato sul server, importa gli aggiornamenti circa ogni 15 minuti per gli eventi in programma o in corso. **Aggiorna da Sessionize** resta disponibile per forzare l'importazione. La pagina mostra l'ultimo tentativo e l'ultimo aggiornamento riuscito; un errore di Sessionize non sostituisce l'ultima agenda valida. Da **I miei eventi**, apri un'iscrizione e scegli **Agenda**: puoi cercare e salvare sessioni, rivederle nella scheda **Sessioni salvate** accanto ad **Agenda** e individuare orari sovrapposti.
+
+#### Attiva Gamification e stampa i QR per le sale
+
+1. Dalla **Panoramica** dell'evento, apri **Configura Gamification**, seleziona **Abilita Gamification** e imposta i punti. Usa `0` per escludere un'attività o una missione. Per assegnare punti a una sessione, assicurati che abbia una sala nell'agenda Sessionize e imposta il suo punteggio.
+2. Salva e apri **QR da stampare per sala**. Stampa un QR per ogni sala in cui assegni punti e affiggilo all'ingresso. Il codice non cambia tra una sessione e l'altra della stessa sala.
+3. I partecipanti fanno il normale check-in al Desk. Alla sala, scansionano il QR con il telefono, accedono a Eventizer se necessario e selezionano **Registra partecipazione**. Non serve un operatore all'ingresso e non viene chiesto di votare la sessione. L'accredito compare in **I miei eventi → Saldo punti**.
 
 Se configurati, **Apple Wallet** e **Google Wallet** permettono di salvare lo stesso QR del badge da **I miei eventi → Mostra QR** o dal link **Salva il biglietto nel Wallet** nell'email. Serve una connessione per aggiungerlo; una volta salvato lo puoi mostrare al Desk anche offline. Annullare l'iscrizione invalida il QR al Desk, anche se il pass rimane sul telefono. Vedi [come attivare i Wallet](Installazione_Eventizer.md#biglietti-in-apple-wallet-e-google-wallet).
 
@@ -312,6 +325,8 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
 ## Aggiornamenti e backup
 
 ### Aggiornare un'installazione esistente
+
+**Gamification (schema 14).** Esegui `php app/migrate.php` prima di riaprire il portale. L'aggiornamento non abilita la raccolta punti per gli eventi esistenti e non assegna punti retroattivi.
 
 **2FA obbligatoria per gli amministratori (schema 13).** Esegui `php app/migrate.php` prima di riaprire il portale. La migrazione revoca le sessioni amministrative esistenti. Al primo accesso, ogni admin entra con la propria password, scansiona il QR in Microsoft Authenticator scegliendo **Altro account** (o usa un'altra app TOTP compatibile) e conferma con un codice a sei cifre. Il pannello resta bloccato fino alla conferma. Salva offline gli otto codici di recupero monouso, mostrati solo al termine della configurazione.
 

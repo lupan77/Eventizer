@@ -49,7 +49,7 @@ function saveParticipantProfile(string $email,bool $test,array $details): void {
 
 function clearParticipantSession(): void {
  unset($_SESSION['participant'],$_SESSION['participant_challenge'],$_SESSION['participant_prefill'],
-  $_SESSION['participant_return_event'],$_SESSION['participant_return_route'],$_SESSION['participant_return_invite'],
+  $_SESSION['participant_return_event'],$_SESSION['participant_return_route'],$_SESSION['participant_return_invite'],$_SESSION['participant_return_room'],
   $_SESSION['participant_after_staff'],$_SESSION['participant_csrf'],$_SESSION['participant_password'],$_SESSION['password_reset']);
 }
 
@@ -73,10 +73,10 @@ function signInPortalOperator(array $staff,bool $adminMfaVerified=false): void {
  setParticipantSession($account,['id'=>(int)$staff['id'],'version'=>(int)$staff['version']]);
 }
 
-function continueParticipantSignIn(int $eventId,string $destination,?string $invite): never {
+function continueParticipantSignIn(int $eventId,string $destination,?string $invite,?string $room=null): never {
  $identity=activeParticipant();
  if($identity&&($pending=pendingStaffEvent($identity))){
-  if($eventId)$_SESSION['participant_after_staff']=[$eventId,$destination,$invite];
+  if($eventId)$_SESSION['participant_after_staff']=[$eventId,$destination,$invite,$room];
   amvRedirect('participant-staff-questions',['e'=>$pending['id']]);
  }
  if($eventId&&in_array($destination,['participant-cancel','participant-ticket-view'],true)){
@@ -85,6 +85,7 @@ function continueParticipantSignIn(int $eventId,string $destination,?string $inv
  if($eventId&&eventSlug($eventId)){
   $params=['e'=>$eventId];
   if($destination==='participant-enrol'&&$invite!==null)$params['invito']=$invite;
+  if($destination==='participant-gamification-room'&&$room!==null)$params['sala']=$room;
   amvRedirect($destination,$params);
  }
  amvRedirect('participant-home');
@@ -185,6 +186,7 @@ function completeParticipantSignIn(array $account,?array $registration=null): ne
  $eventId=(int)($_SESSION['participant_return_event']??0);
  $destination=$_SESSION['participant_return_route']??'participant-enrol';
  $invite=$_SESSION['participant_return_invite']??null;
+ $room=$_SESSION['participant_return_room']??null;
  revokeOperatorToken();
  clearStaffSession();
  session_regenerate_id(true);
@@ -196,7 +198,7 @@ function completeParticipantSignIn(array $account,?array $registration=null): ne
    continueParticipantSignIn($signupEvent,'participant-enrol',$signupInvite);
   amvRedirect('participant-home');
  }
- continueParticipantSignIn($eventId,$destination,$invite);
+ continueParticipantSignIn($eventId,$destination,$invite,$room);
 }
 
 function participantEntry(string $route,bool $isPost): void {
@@ -300,15 +302,16 @@ function participantStaffAccess(bool $isPost): void {
   $eventId=(int)($_SESSION['participant_return_event']??0);
   $destination=$_SESSION['participant_return_route']??'participant-enrol';
   $invite=$_SESSION['participant_return_invite']??null;
+  $room=$_SESSION['participant_return_room']??null;
   if(operatingAccountExists($address)){
    if(operatingPasswordPending($address))startOperatingPasswordSetup($address);
    foreach(staffPasswordMatches($address,$password) as $staff){
     resetStaffAttempts($address);
     if(flag($staff['admin']))beginAdminMfa($staff,['route'=>'participant-staff','event'=>$eventId,
-     'destination'=>$destination,'invite'=>$invite]);
+     'destination'=>$destination,'invite'=>$invite,'room'=>$room]);
     signInPortalOperator($staff);
     revokeOperatorToken();
-    continueParticipantSignIn($eventId,$destination,$invite);
+    continueParticipantSignIn($eventId,$destination,$invite,$room);
    }
   }else{
    if(!rateAttempt('participant-password-ip',$_SERVER['REMOTE_ADDR']??'',120)||
@@ -423,10 +426,12 @@ function participantPortal(string $route,bool $isPost): void {
   return;
  }
  if(!$identity){
-  if(!$isPost&&in_array($route,['participant-cancel','participant-ticket-view'],true)&&id('e')){
+  if(!$isPost&&in_array($route,['participant-cancel','participant-ticket-view','participant-gamification-room'],true)&&id('e')){
+   $room=$route==='participant-gamification-room'?gamificationRoomParameter():null;
    $_SESSION['participant_return_event']=id('e');
    $_SESSION['participant_return_route']=$route;
    unset($_SESSION['participant_return_invite']);
+   $_SESSION['participant_return_room']=$room;
   }
   amvRedirect('participant-login');
  }
@@ -453,7 +458,7 @@ function participantPortal(string $route,bool $isPost): void {
    participantEventList($items).eventWaitlistSummary($identity).'</div>');
   return;
  }
- if(in_array($route,['participant-cancel','participant-sharing','participant-ticket','participant-ticket-view','participant-wallet','participant-agenda','participant-address-book','participant-address-book-logo','participant-feedback','participant-ticket-resend','participant-staff-questions'],true)){
+ if(in_array($route,['participant-cancel','participant-sharing','participant-ticket','participant-ticket-view','participant-wallet','participant-agenda','participant-address-book','participant-address-book-logo','participant-feedback','participant-ticket-resend','participant-staff-questions','participant-gamification','participant-gamification-ranking','participant-gamification-room'],true)){
   $eventId=id('e');
   $event=$eventId?participantEvents($identity,$eventId)[0]??null:null;
   if($route==='participant-staff-questions'){
@@ -485,6 +490,11 @@ function participantPortal(string $route,bool $isPost): void {
    serveWalletTicket($event,$booking['badge'],field('wallet',12));
   }
   if($route==='participant-agenda'){participantAgenda($event,$account,$isPost);return;}
+  if($route==='participant-gamification-room'){participantGamificationRoom($event,$account,$isPost);return;}
+  if(in_array($route,['participant-gamification','participant-gamification-ranking'],true)){
+   participantGamification($event,$account,$route==='participant-gamification-ranking',$isPost);
+   return;
+  }
   if(in_array($route,['participant-address-book','participant-address-book-logo'],true)){
    if($isPost)error(405,'Operazione non disponibile.');
    if($route==='participant-address-book-logo'){

@@ -83,13 +83,7 @@ function agendaSessionId(array $session): ?string {
  return (is_string($id)||is_int($id))&&preg_match('/\A[a-z0-9_-]{1,120}\z/i',(string)$id)?(string)$id:null;
 }
 
-function renderAgenda(array $event,bool $showEmpty=true,?array $personal=null): string {
- $data=$event['agenda']?json_decode($event['agenda'],true):[];
- $rooms=[];
- foreach(sessionizeList($data['rooms']??null) as $room){
-  if(isset($room['id'],$room['name']))$rooms[$room['id']]=['name'=>(string)$room['name'],'order'=>(int)($room['sort']??0)];
- }
- $speakers=array_column(sessionizeList($data['speakers']??null),'fullName','id');
+function agendaTrackLabels(array $data): array {
  $tracks=[];
  foreach(sessionizeList($data['categories']??null) as $group){
   if(!preg_match('/\b(track|tracks|traccia|tracce|percorso|percorsi)\b/i',(string)($group['title']??$group['name']??'')))continue;
@@ -97,6 +91,17 @@ function renderAgenda(array $event,bool $showEmpty=true,?array $personal=null): 
    if(isset($item['id'],$item['name']))$tracks[$item['id']]=(string)$item['name'];
   }
  }
+ return $tracks;
+}
+
+function renderAgenda(array $event,bool $showEmpty=true,?array $personal=null): string {
+ $data=$event['agenda']?json_decode($event['agenda'],true):[];
+ $rooms=[];
+ foreach(sessionizeList($data['rooms']??null) as $room){
+  if(isset($room['id'],$room['name']))$rooms[$room['id']]=['name'=>(string)$room['name'],'order'=>(int)($room['sort']??0)];
+ }
+ $speakers=array_column(sessionizeList($data['speakers']??null),'fullName','id');
+ $tracks=agendaTrackLabels($data);
  $groups=[];$filters=[];
  foreach(sessionizeList($data['sessions']??null) as $session){
   $sessionId=agendaSessionId($session);

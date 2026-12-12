@@ -194,6 +194,10 @@ function participantEventHeader(array $event,string $active): string {
   if(in_array($active,['agenda','saved'],true))$tabs['saved']=['participant-agenda','Sessioni salvate',$params];
  }
  $tabs['address-book']=['participant-address-book','Rubrica',$params];
+ if(flag(gamificationSettings((int)$event['id'])['enabled']??false)){
+  $tabs['details'][1]='Dettaglio';
+  $tabs['points']=['participant-gamification','Saldo punti',$params];
+ }
  $html=heading($event['title'],'La mia iscrizione').'<nav class=section-tabs aria-label="Sezioni dell’iscrizione">';
  foreach($tabs as $tab=>[$route,$label,$link])
   $html.='<a href="'.h(url($route,$link)).'"'.($tab===$active?' aria-current=page':'').'>'.h($label).'</a>';

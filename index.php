@@ -27,6 +27,7 @@ require __DIR__.'/app/public.php';
 require __DIR__.'/app/events.php';
 require __DIR__.'/app/event-registration.php';
 require __DIR__.'/app/agenda.php';
+require __DIR__.'/app/gamification.php';
 require __DIR__.'/app/covers.php';
 require __DIR__.'/app/brand-images.php';
 require __DIR__.'/app/event-services.php';

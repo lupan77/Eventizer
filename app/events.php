@@ -132,6 +132,9 @@ function eventEditor(int $id,bool $saving): void {
    a('admin-agenda','Anteprima e sincronizzazione',$params,'button secondary').'</section>'.
    '<section class="surface event-maintenance" data-event-panel=panoramica><h2>Postazioni Desk</h2>'.
    a('admin-desk-stations','Stato postazioni',$params,'button secondary').'</section>'.
+   ($globalAdmin&&!flag($event['test_only'])?
+    '<section class="surface event-maintenance" data-event-panel=panoramica><h2>Gamification</h2>'.
+    a('admin-gamification','Configura Gamification',$params,'button secondary').'</section>':'').
    (($archived||flag($event['desk_open']))&&!flag($event['test_only'])?
     '<section class="surface event-maintenance" data-event-panel=desk><h2>Postazioni</h2>'.
     a('desk',$archived?'Consulta Desk':'Apri Desk',$params,'button').'</section>':'').

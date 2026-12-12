@@ -90,7 +90,7 @@ function adminEventNavigation(?array $staff): string {
   'admin-event'=>adminEventTab($_POST['editor_tab']??$_GET['scheda']??null),
   'admin-registrations','admin-attendance','admin-participants','admin-cancelled','admin-registration-links','admin-event-waitlist','admin-event-report'=>'iscrizioni',
   'admin-agenda'=>'agenda',
-  'admin-desk-stations'=>'panoramica',
+  'admin-desk-stations','admin-gamification'=>'panoramica',
   'admin-sponsors','admin-sponsor-edit','admin-sponsor-log'=>'sponsor',
   'admin-event-preview','admin-archive','admin-complete','admin-delete'=>'pubblicazione',
   default=>null,

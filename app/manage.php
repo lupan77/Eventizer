@@ -651,6 +651,9 @@ function management(string $r,bool $p): void {
  case 'admin-desk-stations':if($p)break;adminDeskStations($e);return;
  case 'admin-cover-preview':if($p)break;serveEventCover(adminScopedEvent($e));
  case 'admin-agenda':agendaAdmin($e,$p);return;
+ case 'admin-gamification':if($e){adminGamification($e,$p);return;}break;
+ case 'admin-gamification-room':if($e&&!$p)outputGamificationRoomQr($e);
+  break;
  }
  error(405,'Operazione non disponibile.');
 }
