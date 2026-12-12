@@ -29,6 +29,10 @@ if(isset($argv[1])){
   $_SESSION=['uid'=>$actor['id'],'version'=>$actor['version'],'admin_mfa_verified'=>true];
   management($route,false);
  }else{
+  if($argv[1]==='session-click'){
+   session_id($argv[6]);
+   session_start();
+  }
   $_SERVER['REQUEST_URI']=$argv[2];
   $_SERVER['REMOTE_ADDR']=$argv[3];
   $_SERVER['HTTP_SEC_FETCH_USER']=$argv[5]??'?1';
@@ -101,4 +105,25 @@ checkReferral(str_contains($report,'>Pubblicazione</a><a ')&&str_contains($repor
  str_contains($report,'role=columnheader>Iscritti</th>')&&str_contains($report,'Team è &lt;3'),'The report must render its tab and escape the referral text.');
 checkReferral(!str_contains(referralRequest('report',(string)$id,'outsider@example.test'),'role=columnheader>Iscritti</th>'),
  'A staff account without event access must not see the ranking.');
+
+// The browser keeps the portal session cookie, but not the separate referral cookie.
+$sessionId=bin2hex(random_bytes(16));
+referralRequest('session-click','/eventi/other/ref=sessione','192.0.2.3','','?1',$sessionId);
+$_COOKIE=[];
+$_SERVER['REMOTE_ADDR']='192.0.2.3';
+checkReferral(bookEvent($other,$secondAccount,$secondAccount,true),'A browser without the original session must still be able to register.');
+checkReferral(array_sum(array_column(eventReferralRanking($other),'registrations'))===0,
+ 'An IP match without the original browser or session must not credit a conversion.');
+session_id($sessionId);
+session_start();
+session_regenerate_id(true);
+$account=portalAccount($account['email'],false);
+setParticipantSession($account);
+try{
+ checkReferral(bookEvent($other,$account,$account,true)&&
+  eventReferralRanking($other)[0]===['ref'=>'sessione','clicks'=>1,'registrations'=>1,'total'=>6],
+  'The original portal session must carry referral attribution through login without the separate cookie.');
+}finally{
+ session_destroy();
+}
 echo "Event referral integration passed.\n";
