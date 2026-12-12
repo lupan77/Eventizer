@@ -199,8 +199,12 @@ try{
   $sponsorEvents[0]===200&&str_contains($sponsorEvents[1],'/sponsor/event')&&!str_contains($sponsorEvents[1],'/sponsor/other-event')&&
   $request('/sponsor/other-event/stand/3/configurazione')[0]===303,
   'The sponsor navigation and configuration must remain limited to the scoped event.');
- expectOperator($request($configPath,['csrf'=>$csrf($sponsorConfig),'action'=>'profile','website'=>'javascript:alert(1)'])[0]===400&&
-  $request($configPath,['csrf'=>$csrf($sponsorConfig),'action'=>'profile','website'=>'https://sponsor.example.test'])[0]===303&&
+ $badWebsite=$request($configPath,['csrf'=>$csrf($sponsorConfig),'action'=>'profile','website'=>'javascript:alert(1)']);
+ expectOperator($badWebsite[0]===400&&str_contains($badWebsite[1],
+  '<div class=operation-error><div class="surface alert" role=alert>Inserisci un indirizzo completo del sito web (https:// o http://).</div>'.
+  '<a class="" href="/sponsor/event">Sponsor</a></div>'),
+  'The sponsor validation error and its return link must share the centered error layout.');
+ expectOperator($request($configPath,['csrf'=>$csrf($sponsorConfig),'action'=>'profile','website'=>'https://sponsor.example.test'])[0]===303&&
   str_contains($request('/sponsor/event/stand/2')[1],'href="https://sponsor.example.test"')&&
   one('SELECT website FROM sponsors WHERE id=1')['website']==='',
   'The website must accept HTTP(S) only and be saved on the configured stand.');

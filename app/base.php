@@ -180,15 +180,14 @@ function areaHome(): array {
  };
 }
 function error(int $code,string $m): never {
- global $route;
  http_response_code($code);
  [$home,$section,$params]=areaHome();
- $body='<div class="surface alert" role=alert>'.h($m).'</div>'.a($home,$section,$params);
- if($route==='participant-gamification-room')$body='<div class=room-scan-error>'.$body.'</div>';
+ $body='<div class=operation-error><div class="surface alert" role=alert>'.h($m).'</div>'.
+  a($home,$section,$params).'</div>';
  page('Operazione non completata',$body);exit;
 }
 function portalStylesheet(): string {
- return '<link rel=stylesheet href="'.h(asset('portal-v2.css').'?v=58').'">';
+ return '<link rel=stylesheet href="'.h(asset('portal-v2.css').'?v=59').'">';
 }
 function portalEditorAssets(): string {
  $extra=!empty($GLOBALS['campaign_assets'])?
