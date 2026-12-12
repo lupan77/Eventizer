@@ -210,9 +210,10 @@ function participantGamificationRoom(array $event,array $account,bool $isPost): 
 
 function gamificationRankRows(int $eventId,?int $personId,bool $admin=false): array {
  return rows("WITH totals AS (
-  SELECT person_id,sum(points) AS total FROM gamification_points WHERE event_id=? GROUP BY person_id
+  SELECT person_id,sum(points) AS total,max(earned_at) AS reached_at
+  FROM gamification_points WHERE event_id=? GROUP BY person_id
  ), ranked AS (
-  SELECT t.person_id,rank() OVER (ORDER BY t.total DESC) AS place,t.total,p.first_name,
+  SELECT t.person_id,rank() OVER (ORDER BY t.total DESC,t.reached_at) AS place,t.total,p.first_name,
    CASE WHEN CAST(? AS boolean) OR p.id=? THEN p.last_name ELSE '***' END AS last_name
   FROM totals t JOIN gamification_people p ON p.id=t.person_id
   WHERE EXISTS(SELECT 1 FROM gamification_people active WHERE active.event_id=p.event_id
