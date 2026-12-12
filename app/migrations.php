@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=18;
+const PORTAL_SCHEMA_VERSION=19;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -134,6 +134,16 @@ function migratePortalSchema(): bool {
    if($version<17)$GLOBALS['db']->exec(require __DIR__.'/gamification-scores-schema.php');
    if($version<18)query('ALTER TABLE events ADD COLUMN IF NOT EXISTS feedback_delay_minutes integer NOT NULL
     DEFAULT '.EVENT_FEEDBACK_DEFAULT_DELAY_MINUTES.' CHECK(feedback_delay_minutes>=0)');
+   if($version<19)query('CREATE TABLE IF NOT EXISTS event_referral_clicks (
+    event_id bigint NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    ref varchar(120) NOT NULL,
+    device_key text NOT NULL,
+    network_key text NOT NULL,
+    account_id bigint REFERENCES portal_accounts(id) ON DELETE SET NULL,
+    PRIMARY KEY(event_id,device_key),
+    UNIQUE(event_id,network_key),
+    UNIQUE(event_id,account_id)
+   )');
    query('INSERT INTO portal_schema_version(singleton,version) VALUES(true,?)
     ON CONFLICT(singleton) DO UPDATE SET version=excluded.version',[PORTAL_SCHEMA_VERSION]);
   });

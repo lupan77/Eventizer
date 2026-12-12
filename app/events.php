@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 defined('AMV') || exit;
+require_once __DIR__.'/event-referrals.php';
 
 function eventLocation(array $event): string {
  return ($event['locality']??'')!==''?$event['locality']:($event['venue']?:(($event['online_url']??'')!==''?'Online':''));
@@ -621,6 +622,7 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
     registration_answers=jsonb_strip_nulls(registration_answers || CAST(? AS jsonb))
     WHERE event_id=? AND portal_account_id=?',[$kind,$answers,$id,$account['id']]);
    saveParticipantDetails((int)$account['id'],$details);
+   if(!$active&&($person['cancelled_at']??null)===null)claimEventReferral($id,(int)$account['id']);
   }elseif($first!==''&&$last!==''&&($account['first_name']===''||$account['last_name']==='')){
    query("UPDATE portal_accounts SET first_name=coalesce(nullif(first_name,''),?),
     last_name=coalesce(nullif(last_name,''),?) WHERE id=?",[$first,$last,$account['id']]);
