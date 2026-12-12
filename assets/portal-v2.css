@@ -372,6 +372,9 @@ main.account-entry { max-width:675px; }
 .account-entry .page-head { text-align:center; }
 .account-entry .split { align-items:end; }
 .account-entry .account-actions { margin-top:.9rem; }
+.participant-code-message,.participant-code-submit,.participant-code-retry{text-align:center}
+.participant-code-message em{font-size:calc(1em - 2pt)}
+.participant-code-retry a{font-size:calc(1em - 1pt);text-decoration:none}
 
 @media(max-width:560px) {
  .account-entry .split { grid-template-columns:1fr; gap:0; }

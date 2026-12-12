@@ -187,7 +187,7 @@ function error(int $code,string $m): never {
  page('Operazione non completata',$body);exit;
 }
 function portalStylesheet(): string {
- return '<link rel=stylesheet href="'.h(asset('portal-v2.css').'?v=60').'">';
+ return '<link rel=stylesheet href="'.h(asset('portal-v2.css').'?v=61').'">';
 }
 function portalEditorAssets(): string {
  $extra=!empty($GLOBALS['campaign_assets'])?
