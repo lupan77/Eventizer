@@ -107,18 +107,18 @@ Per il programma, salva l'ID o l'URL **All data** nella sezione **Agenda Session
 #### Contest Referral
 
 1. Per un evento pubblico non concluso, aggiungi `/ref={referral}` all'indirizzo della scheda evento. Esempio: `https://eventizer.it/eventi/globalazure-collabdays-2027/ref=Team%20Verde`. Non serve creare prima il referral: puoi scegliere fino a 120 caratteri, distinguendo maiuscole e minuscole. Codifica gli spazi e gli altri caratteri riservati dell'URL.
-2. Condividi un link con uno slug diverso per ciascun concorrente. Chi lo apre arriva alla scheda pubblica dell'evento e può iscriversi normalmente.
+2. Condividi un link con uno slug diverso per ciascun concorrente. Chi lo apre arriva direttamente alla scheda pubblica dell'evento e può iscriversi normalmente.
 3. Dalla gestione dell'evento, apri **Referral** subito dopo **Pubblicazione**. La classifica è ordinata per totale decrescente: 1 punto per clic valido e 5 per iscrizione attiva con email verificata. La sola lista d'attesa non dà punti e un'iscrizione annullata non li mantiene.
 
 | Ref | Clic | Iscritti | Totale |
 | --- | ---: | ---: | ---: |
 | Team Verde | 1 | 1 | 6 |
 
-Vale il primo clic per evento da ciascun browser (cookie) e indirizzo IPv4 o prefisso IPv6 `/64`, anche tra referral diversi. Un clic può essere associato a una sola nuova iscrizione, completata dallo stesso browser, e ogni account può contribuire una sola volta per evento. Un link si apre comunque se il clic non è valido, ad esempio con browser che non segnalano l'attivazione esplicita o con una rete già conteggiata. Il controllo può accorpare utenti su reti condivise e non garantisce l'assenza di frodi. Il report non mostra gli IP: la tabella conserva identificatori pseudonimi, non gli indirizzi in chiaro. Dietro un proxy, configura il server web perché `REMOTE_ADDR` contenga l'indirizzo del visitatore proveniente soltanto da proxy fidati.
+Vale il primo clic per evento da ciascun browser (cookie) e indirizzo IPv4 o prefisso IPv6 `/64`, anche tra referral diversi. Un clic può essere associato a una sola nuova iscrizione, completata dallo stesso browser, e ogni account può contribuire una sola volta per evento. Il conteggio è automatico anche aprendo il link dalla barra degli indirizzi, se il browser segnala una navigazione alla pagina. I precaricamenti riconoscibili non contano; se il clic non è valido, ad esempio perché la rete è già stata conteggiata, la scheda dell'evento si apre comunque. Il controllo può accorpare utenti su reti condivise e non garantisce l'assenza di frodi. Il report non mostra gli IP: la tabella conserva identificatori pseudonimi, non gli indirizzi in chiaro. Dietro un proxy, configura il server web perché `REMOTE_ADDR` contenga l'indirizzo del visitatore proveniente soltanto da proxy fidati.
 
 L'attribuzione sopravvive all'accesso al portale nella stessa sessione anche se il browser non conserva il cookie Referral. L'indirizzo IP da solo non basta per collegare un'iscrizione a un clic.
 
-Sotto il box **Referral**, scegli **Azzera statistiche Referral** e conferma per cancellare clic e attribuzioni del solo evento. Le iscrizioni restano intatte; per un evento pubblico non concluso, lo stesso browser e la stessa rete possono generare un nuovo clic valido.
+Sotto il box **Referral**, scegli **Azzera statistiche Referral** e conferma per cancellare clic e attribuzioni del solo evento. Per un evento pubblico non concluso, puoi riaprire lo stesso link dallo stesso browser e dalla stessa rete e ricaricare la classifica per vedere il nuovo clic. Le iscrizioni restano intatte e non vengono attribuite retroattivamente: per provare anche i cinque punti, usa un account con email verificata che non si è mai iscritto all'evento.
 
 #### Attiva Gamification e stampa i QR per le sale
 

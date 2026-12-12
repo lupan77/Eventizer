@@ -40,7 +40,13 @@ if(isset($argv[1])){
   }
   $_SERVER['REQUEST_URI']=$argv[2];
   $_SERVER['REMOTE_ADDR']=$argv[3];
-  $_SERVER['HTTP_SEC_FETCH_USER']=$argv[5]??'?1';
+  $visit=$argv[5]??'?1';
+  if($visit==='?1')$_SERVER['HTTP_SEC_FETCH_USER']='?1';
+  if(in_array($visit,['navigation','prefetch','iframe'],true)){
+   $_SERVER['HTTP_SEC_FETCH_MODE']='navigate';
+   $_SERVER['HTTP_SEC_FETCH_DEST']=$visit==='iframe'?'iframe':'document';
+  }
+  if($visit==='prefetch')$_SERVER['HTTP_SEC_PURPOSE']='prefetch;prerender';
   $_COOKIE=[EVENT_REFERRAL_COOKIE=>$argv[4]];
   [$route,$params]=requestRoute();
   checkReferral($route==='event-referral','The referral must use the public referral route.');
@@ -130,6 +136,7 @@ try{
   'The original portal session must carry referral attribution through login without the separate cookie.');
 }finally{
  session_destroy();
+ $_SESSION=[];
 }
 
 $otherRanking=eventReferralRanking($other);
@@ -149,7 +156,19 @@ checkReferral(eventReferralRanking($other)===[]&&eventReferralRanking($id)===$id
  'A confirmed reset must clear only the selected event ranking.');
 checkReferral(one('SELECT id FROM people WHERE event_id=? AND portal_account_id=? AND registered',[$other,$account['id']])!==null,
  'Resetting the ranking must preserve event registrations.');
-referralRequest('click','/eventi/other/ref=nuovo','192.0.2.1',$first);
-checkReferral(eventReferralRanking($other)===[['ref'=>'nuovo','clicks'=>1,'registrations'=>0,'total'=>1]],
- 'The first browser and network can score a new click after reset without crediting an existing registration.');
+$path=url('event-referral',['e'=>$other,'ref'=>'altro']);
+referralRequest('click',$path,'192.0.2.1',$first,'prefetch');
+referralRequest('click',$path,'192.0.2.1',$first,'iframe');
+checkReferral(eventReferralRanking($other)===[],'Speculative and framed navigations must not count.');
+$body=referralRequest('click',$path,'192.0.2.1',$first,'navigation');
+referralRequest('click',$path,'192.0.2.1',$first,'navigation');
+checkReferral($body==='','Opening a referral from the address bar must not render an intermediate page.');
+checkReferral(eventReferralRanking($other)===[['ref'=>'altro','clicks'=>1,'registrations'=>0,'total'=>1]],
+ 'An address-bar visit must score one new click from the same browser and network without crediting an existing registration.');
+$newAccount=one("INSERT INTO portal_accounts(email,first_name,last_name)
+ VALUES('new@example.test','New','Participant') RETURNING *");
+$_COOKIE=[EVENT_REFERRAL_COOKIE=>$first];
+checkReferral(bookEvent($other,$newAccount,$newAccount,true)&&
+ eventReferralRanking($other)===[['ref'=>'altro','clicks'=>1,'registrations'=>1,'total'=>6]],
+ 'A new verified registration from the same browser must be credited after the address-bar visit.');
 echo "Event referral integration passed.\n";
