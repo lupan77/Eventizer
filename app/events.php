@@ -315,7 +315,7 @@ function eventEditorForm(int $id,array $event,bool $globalAdmin,string $tab,?arr
    $toggle('Pubblica nel catalogo','published',flag($event['published']??false)).
    ($globalAdmin?$toggle('Metti in evidenza nella home','featured',flag($event['featured']??false)):'').
    '</section><section class=surface><h2>Supportaci</h2>'.
-   $toggle('Mostra il pulsante Ko-fi su desktop','kofi_enabled',flag($event['kofi_enabled']??false)).
+   $toggle('Mostra il pulsante Ko-fi','kofi_enabled',flag($event['kofi_enabled']??false)).
    '<label>Codice del pulsante Ko-fi<textarea name=kofi_code rows=2 maxlength=2000'.
    eventEditorErrorAttrs($failure,'kofi_code','event-kofi-help').'>'.
    h($value('kofi_code',($event['kofi_code']??'')?:EVENT_KOFI_DEFAULT_CODE)).'</textarea></label>'.
@@ -585,7 +585,7 @@ function eventBookingAction(array $event,?string $invite=null): string {
   return a('participant-event','Vedi iscrizione',['e'=>$id],'button');
  if(eventCompleted($event))return '';
  if(eventRegistrationStatus($event)!=='open')return '<span class=pill>'.h(eventRegistrationMessage($event)).'</span>';
- if($invite!==null)return a('participant-enrol','Vedi iscrizione',['e'=>$id,'invito'=>$invite],'button');
+ if($invite!==null)return a('participant-enrol','Iscriviti',['e'=>$id,'invito'=>$invite],'button');
  $account=$identity?participantEventAccount($identity,false):null;
  $waitlist=waitlistOpen($event);
  $entry=$account&&$waitlist?waitlistEntry($id,(int)$account['id']):null;
@@ -593,7 +593,7 @@ function eventBookingAction(array $event,?string $invite=null): string {
   return '<div class=event-offer-cta>'.a('participant-enrol','Conferma il tuo posto',['e'=>$id],'button').
    '<span class=pill>Riservato fino al '.h(formatEventTime($entry['offer_until'])).'</span></div>';
  if(waitlistMayBook($event,$account,$account?eventArrivalForBooking($id,$account):null))
-  return a('participant-enrol','Vedi iscrizione',['e'=>$id],'button');
+  return a('participant-enrol','Iscriviti',['e'=>$id],'button');
  if(!$waitlist)return '<span class=pill>Posti esauriti</span>';
  return a('participant-enrol',$entry&&!flag($entry['expired'])&&$entry['offer_until']===null?
   'Gestisci lista d’attesa':'Entra in lista d’attesa',['e'=>$id],'button');
