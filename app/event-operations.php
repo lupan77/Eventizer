@@ -334,7 +334,7 @@ function adminEventReport(int $id): void {
  $labels=['iscritti'=>'Iscritti confermati','presenti'=>'Presenti','annullati'=>'Iscrizioni annullate',
   'assenti'=>'Iscritti assenti','ingressi_desk'=>'Presenti non iscritti',
   'in_attesa'=>'In lista d’attesa','posti_riservati'=>'Posti riservati','risposte'=>'Risposte al questionario'];
- foreach(EVENT_FEEDBACK_CATEGORIES as $field=>$label)$labels['media_'.$field]=$label.' · media su 5';
+ foreach(EVENT_FEEDBACK_CATEGORIES as $field=>$label)$labels['media_'.$field]=$label;
  $body=heading('Report evento',$event['title']).'<div class=toolbar>'.a('admin-event','Torna all’evento',$params).
   a('admin-event-report','Esporta report CSV completo',$params+['csv'=>3],'button').
   a('admin-event-report','Esporta riepilogo CSV',$params+['csv'=>1],'button secondary').'</div>'.

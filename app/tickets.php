@@ -13,11 +13,10 @@ function ticketPng(string $badge): string {
  return qrPng($badge);
 }
 
-function qrPng(string $data): string {
+function qrPng(string $data,int $scale=8): string {
  require_once __DIR__.'/third-party/qrcode-generator/qrcode.php';
  $qr=QRCode::getMinimumQRCode($data,QR_ERROR_CORRECT_LEVEL_M);
  $modules=$qr->getModuleCount();
- $scale=8;
  $margin=4*$scale;
  $width=$modules*$scale+2*$margin;
  $edge=str_repeat("\xff",$margin);

@@ -59,6 +59,15 @@ checkGamification($svg->loadXML(gamificationRoomSvg($publicUrl,'Sala & 1'))&&
  $svg->getElementsByTagName('image')->item(0)->getAttribute('x')==='120'&&
  $svg->getElementsByTagName('text')->item(0)->getAttribute('x')==='320'&&
  str_contains($svg->textContent,'Sala & 1'),'The printable image contains a centered QR and the room name.');
+$image=$svg->getElementsByTagName('image')->item(0);
+$png=base64_decode(substr($image->getAttribute('href'),strlen('data:image/png;base64,')),true);
+$printSize=$png===false?false:getimagesizefromstring($png);
+$defaultSize=getimagesizefromstring(qrPng($publicUrl));
+checkGamification($printSize!==false&&$defaultSize!==false&&
+ $printSize[0]===2*$defaultSize[0]&&$printSize[1]===2*$defaultSize[1]&&
+ $image->getAttribute('width')==='400'&&$image->getAttribute('height')==='400'&&
+ $svg->documentElement->getAttribute('width')==='160mm'&&$svg->documentElement->getAttribute('height')==='180mm',
+ 'The room QR doubles the raster resolution without changing the print dimensions.');
 $rooms=gamificationEnabledRooms($event,gamificationSettings($eventId));
 checkGamification(gamificationRoomCode(array_replace($event,['slug'=>'renamed']),'1')===$code&&
  gamificationFindRoom(array_replace($event,['sessionize_id'=>'other']),$rooms,$code)===null,

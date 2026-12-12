@@ -139,8 +139,8 @@ checkCancelledRoster($feedbackRows===[
  ['1','Legacy response','','','',''],
  ],'The feedback CSV must include category ratings and leave missing legacy values blank.');
 $report=runReport($reportPath,$event,'organizer@example.test');
-checkCancelledRoster(str_contains($report,'Location · media su 5</dt><dd>5.00')&&
- str_contains($report,'Voto complessivo (storico): 1 / 5')&&!str_contains($report,'Valutazione media su 5')&&
+checkCancelledRoster(str_contains($report,'Location</dt><dd>5.00')&&
+ str_contains($report,'Voto complessivo (storico): 1 / 5')&&stripos($report,'media su 5')===false&&
  str_contains($report,'Catering e servizio: 2 / 5')&&
  runReport($reportPath.'?csv=2',$event,'organizer@example.test')===$feedbackCsv&&
  !str_contains(runReport($reportPath.'?csv=2',$other,'organizer@example.test'),'New response'),
