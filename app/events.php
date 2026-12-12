@@ -290,6 +290,7 @@ function eventEditorForm(int $id,array $event,bool $globalAdmin,string $tab,?arr
    (!$id?'<p class=muted>Salva l’evento per aprire l’anteprima completa e inviare una prova.</p>':'').
    '</section><section class=surface data-event-panel=iscrizioni><h2>Feedback post-evento</h2>'.
    $toggle('Chiedi un feedback ai presenti dopo l’evento','feedback_enabled',flag($event['feedback_enabled']??false)).
+   '<p class=muted>Il link «Lascia un feedback» compare in «I miei eventi» dopo la conclusione, solo per chi ha fatto il check-in e finché l’evento non è archiviato.</p>'.
    '</section><section class=surface data-event-panel=desk><h2>Impostazioni Desk</h2>'.
    $toggle('Abilita Desk','desk_open',flag($event['desk_open']??false)).
    $input('Tentativi PIN per due minuti','pin_limit',(string)($event['pin_limit']??5),'number',true,'min=1 max=30').

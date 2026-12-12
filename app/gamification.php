@@ -10,15 +10,21 @@ const GAMIFICATION_RULES=[
  'tracks'=>['Fuori dal track','Registra la presenza a 2 track diverse.'],
  'afternoon'=>['Anche nel pomeriggio','Registra la presenza a una track nel pomeriggio.'],
  'passport'=>['Passaporto Sponsor','Fatti inserire nella rubrica di 4 sponsor diversi.'],
- 'all_rooms'=>['Tutte per uno','Accedi a tutte le sale abilitate.'],
+ 'all_rooms'=>['Tutte per uno','Accedi a tutte le sale scansionando i QR all’ingresso'],
 ];
 
 function gamificationSettings(int $eventId): ?array {
- return one('SELECT enabled,room_source,room_ids FROM gamification_settings WHERE event_id=?',[$eventId]);
+ return one('SELECT enabled,room_source,room_ids,scores FROM gamification_settings WHERE event_id=?',[$eventId]);
 }
 
-function gamificationScores(): array {
- return json_decode(one('SELECT gamification_scores() AS scores')['scores'],true,512,JSON_THROW_ON_ERROR);
+function gamificationScores(?array $settings): array {
+ return json_decode($settings['scores']??one('SELECT gamification_scores() AS scores')['scores'],true,512,JSON_THROW_ON_ERROR);
+}
+
+function gamificationScore(mixed $value): int {
+ if(!is_string($value)||!preg_match('/\A(?:[0-9]{1,3}|1000)\z/',$value))
+  throw new DomainException('Inserisci un punteggio intero da 0 a 1000.');
+ return (int)$value;
 }
 
 function gamificationRooms(array $event): array {
@@ -47,9 +53,13 @@ function adminGamification(int $id,bool $isPost): void {
  if($isPost){
   if($archived)error(409,'L’evento è archiviato.');
   $enabled=field('enabled',1)==='1';
+  $points=$_POST['points']??null;
+  if(!is_array($points))throw new DomainException('Punteggi non validi.');
+  $scores=[];
+  foreach(GAMIFICATION_RULES as $key=>$_)$scores[$key]=gamificationScore($points[$key]??null);
   $posted=$_POST['rooms']??[];
   if(!is_array($posted)||!array_is_list($posted))throw new DomainException('Selezione delle sale non valida.');
-  atomic(function()use($id,$enabled,$posted){
+  atomic(function()use($id,$enabled,$posted,$scores){
    $current=one('SELECT id,archived,agenda,sessionize_id FROM events WHERE id=? FOR UPDATE',[$id]);
    if(!$current||flag($current['archived']))throw new DomainException('Evento non modificabile.');
    if(field('source',150)!==$current['sessionize_id'])
@@ -58,9 +68,11 @@ function adminGamification(int $id,bool $isPost): void {
    foreach($posted as $room)
     if(!is_string($room)||!isset($available[$room]))
      throw new DomainException('Le sale selezionate non corrispondono all’agenda. Riapri la configurazione.');
-   query('INSERT INTO gamification_settings(event_id,enabled,room_source,room_ids) VALUES(?,?,?,CAST(? AS jsonb))
-    ON CONFLICT(event_id) DO UPDATE SET enabled=excluded.enabled,room_source=excluded.room_source,room_ids=excluded.room_ids',
-    [$id,$enabled?'true':'false',$current['sessionize_id'],json_encode(array_values(array_unique($posted)),JSON_THROW_ON_ERROR)]);
+   query('INSERT INTO gamification_settings(event_id,enabled,room_source,room_ids,scores)
+    VALUES(?,?,?,CAST(? AS jsonb),CAST(? AS jsonb))
+    ON CONFLICT(event_id) DO UPDATE SET enabled=excluded.enabled,room_source=excluded.room_source,room_ids=excluded.room_ids,scores=excluded.scores',
+    [$id,$enabled?'true':'false',$current['sessionize_id'],json_encode(array_values(array_unique($posted)),JSON_THROW_ON_ERROR),
+     json_encode($scores,JSON_THROW_ON_ERROR)]);
    audit($enabled?'configura gamification':'disattiva gamification',$id);
   });
   flash('Impostazioni Gamification salvate.');
@@ -69,7 +81,7 @@ function adminGamification(int $id,bool $isPost): void {
  $settings=gamificationSettings($id);
  $body=heading('Gamification',$event['title']);
  if(!$archived){
-  $scores=gamificationScores();
+  $scores=gamificationScores($settings);
   $body.='<section class="surface setup"><h2>Impostazioni</h2><p>Le modifiche valgono per le attività future.</p>'.
    post('admin-gamification',$params).
    '<input type=hidden name=source value="'.h($event['sessionize_id']).'">'.
@@ -82,6 +94,9 @@ function adminGamification(int $id,bool $isPost): void {
   foreach($rooms as $key=>$name)
    $body.='<label class=toggle><input type=checkbox name="rooms[]" value="'.h($key).'" '.
     (isset($enabledRooms[$key])?'checked':'').'>'.h($name).'</label>';
+  $body.='<h3>Accrediti e missioni</h3><p>Usa 0 per disattivare un accredito o una missione.</p>';
+  foreach(GAMIFICATION_RULES as $key=>[$name,$description])
+   $body.=in($name.' — '.$description,'points['.$key.']',(string)$scores[$key],'number',true,'min=0 max=1000 step=1');
   $body.=button('Salva impostazioni').'</form></section>';
   if(flag($settings['enabled']??false)){
    $body.='<section class=surface><h2>QR da stampare per sala</h2>'.
@@ -94,11 +109,6 @@ function adminGamification(int $id,bool $isPost): void {
       a('admin-gamification-room','Apri QR da stampare',$params+['sala'=>$room],'button secondary').'</li>';
     $body.='</ul>';
    }
-   $body.='<section class=surface><h2>Accrediti e missioni</h2><ul class=list>';
-   foreach(GAMIFICATION_RULES as $key=>[$name,$description])
-    $body.='<li><div><strong>'.h($name).'</strong><p class=description>'.h($description).
-     '</p></div><strong>'.h($scores[$key]).' punti</strong></li>';
-   $body.='</ul></section>';
    $body.='</section>';
   }
  }
@@ -126,7 +136,7 @@ function gamificationFindRoom(array $event,array $rooms,string $code): ?string {
 function gamificationRoomSvg(string $url,string $name): string {
  $svg='<svg xmlns="http://www.w3.org/2000/svg" width="160mm" height="180mm" viewBox="0 0 640 720" role="img">'.
   '<title>'.h($name).'</title><rect width="640" height="720" fill="#fff"/>'.
-  '<image x="120" y="24" width="400" height="400" href="data:image/png;base64,'.base64_encode(qrPng($url)).'"/>'.
+  '<image x="120" y="24" width="400" height="400" href="data:image/png;base64,'.base64_encode(qrPng($url,16)).'"/>'.
   '<g text-anchor="middle" fill="#000" font-family="sans-serif">';
  $extra=mb_strlen($name)>22?' textLength="568" lengthAdjust="spacingAndGlyphs"':'';
  return $svg.'<text x="320" y="470" font-size="36"'.$extra.'>'.h($name).'</text></g></svg>';
@@ -239,8 +249,6 @@ function participantGamification(array $event,array $account,bool $ranking,bool 
  $body='<article class="participant-area booking-detail">'.participantEventHeader($event,'points');
  if($ranking){
   $body.='<div class=toolbar>'.a('participant-gamification','Torna al saldo punti',$params).'</div>'.
-   '<section class=surface><p>Chi ottiene punti entra automaticamente in classifica, anche con i punti del check-in. '.
-   'Gli altri iscritti vedono solo il nome, il cognome coperto da tre asterischi e il totale dei punti.</p></section>'.
    gamificationRanking($id,$person);
  }else{
   $earned=rows("SELECT kind,target,label,points FROM gamification_points
@@ -258,13 +266,13 @@ function participantGamification(array $event,array $account,bool $ranking,bool 
   $body.='<section class=surface><div class=section-head><h2>Hai '.array_sum($totals).' punti'.
    ($place!==null?' · '.h($place).'º posto':'').'</h2>'.
    a('participant-gamification-ranking','Vedi classifica',$params,'button secondary').'</div></section>';
-  $scores=gamificationScores();
+  $scores=gamificationScores($settings);
   $rooms=gamificationEnabledRooms($event,$settings);
   $visited=(int)one('SELECT count(DISTINCT room_id) AS total FROM gamification_room_visits
    WHERE event_id=? AND person_id=? AND source=?',[$id,$person,$event['sessionize_id']])['total'];
   $body.='<section class=surface><h2>Missioni</h2><ul class=list>';
   foreach(GAMIFICATION_RULES as $key=>[$name,$description]){
-   if(!$rooms&&in_array($key,['explore','tracks','afternoon','all_rooms'],true)&&!isset($totals[$key]))continue;
+   if(!isset($totals[$key])&&($scores[$key]===0||(!$rooms&&in_array($key,['explore','tracks','afternoon','all_rooms'],true))))continue;
    $progress=isset($totals[$key])?'':match($key){
     'explore'=>'Sponsor '.min(2,$counts['sponsor']??0).'/2 · Track '.min(2,$visited).'/2',
     'tracks'=>'Track '.min(2,$visited).'/2',

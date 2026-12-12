@@ -274,6 +274,23 @@ try{
   $request('/amministrazione')[0]===200&&adminMfaState(4)['reset_hash']===null,
   'Reset must require the reactivation code and a new TOTP, then consume the reactivation code.');
  $recoveryCodes=$match[1];
+ $gamePath='/amministrazione/evento/gamification?e=2';
+ $gameForm=$request($gamePath);
+ expectOperator($gameForm[0]===200&&str_contains($gameForm[1],'name="points[checkin]" value="5"')&&
+  str_contains($gameForm[1],'name="points[all_rooms]" value="20"'),
+  'An unconfigured event must show the default scoring fields.');
+ $gameSettings=['csrf'=>$csrf($gameForm),'source'=>'','enabled'=>'1',
+  'points'=>['checkin'=>'8','sponsor'=>'10','feedback'=>'0','explore'=>'15','tracks'=>'30',
+   'afternoon'=>'15','passport'=>'15','all_rooms'=>'1000']];
+ $invalidGameSettings=$gameSettings;
+ $invalidGameSettings['points']['all_rooms']='1001';
+ expectOperator($request($gamePath,$invalidGameSettings)[0]===400&&gamificationSettings(2)===null,
+  'Reject out-of-range scores without updating event settings.');
+ $savedGameSettings=$request($gamePath,$gameSettings);
+ expectOperator($savedGameSettings[0]===303&&in_array('Location: '.$gamePath,$savedGameSettings[2],true)&&
+  str_contains($request($gamePath)[1],'name="points[tracks]" value="30"')&&
+  gamificationScores(gamificationSettings(2))['feedback']===0,
+  'Persist valid custom scores, including zero.');
  $cookies=[];
  query('UPDATE events SET archived=false,desk_open=true WHERE id=1');
  expectOperator(in_array('Location: '.$mfaPath,$adminLogin('/desk/event/accedi')[2],true)&&
@@ -462,13 +479,45 @@ try{
   'The room confirmation must record the visit and redirect to the updated balance.');
  $leaderboard=$request($roomBalance.'/classifica');
  expectOperator($leaderboard[0]===200&&str_contains($leaderboard[1],'Room Participant (tu)')&&
-  !str_contains($leaderboard[1],'name=join')&&
+  !str_contains($leaderboard[1],'name=join')&&!str_contains($leaderboard[1],'La partecipazione alla classifica')&&
+  !str_contains($leaderboard[1],'Chi ottiene punti entra automaticamente in classifica')&&
   $request($roomBalance.'/classifica',['csrf'=>$csrf($roomForm),'join'=>'0'])[0]===405,
   'The leaderboard lists the participant automatically and does not accept opt-out requests.');
  session_start();
  $_SESSION['participant']['expires']=time();
  session_write_close();
  expectOperator($redirectsTo($request($roomPath),'/accedi'),'Activity must not revive an expired attendee session.');
+ expectOperator($redirectsTo($request('/accedi',['csrf'=>$csrf($request('/accedi')),'email'=>$roomEmail]),'/accedi/password')&&
+  $redirectsTo($request('/accedi/password',['csrf'=>$csrf($request('/accedi/password')),'password'=>$password]),$roomPath),
+  'Sign in again before checking post-event feedback.');
+
+ $feedbackPath='/i-miei-eventi/room-qr/feedback';
+ expectOperator(!str_contains($request('/i-miei-eventi')[1],$feedbackPath),'Disabled feedback must not appear in My events.');
+ query('UPDATE events SET feedback_enabled=true WHERE id=?',[$roomEventId]);
+ expectOperator(!str_contains($request('/i-miei-eventi')[1],$feedbackPath),'The feedback link must not appear during the event.');
+ query("UPDATE events SET start_at=now()-interval '2 hours',end_at=now()-interval '1 hour' WHERE id=?",[$roomEventId]);
+ query('UPDATE people SET checked_in=NULL WHERE event_id=?',[$roomEventId]);
+ expectOperator(!str_contains($request('/i-miei-eventi')[1],$feedbackPath),'Participants without check-in must not see the feedback link.');
+ query('UPDATE people SET checked_in=now() WHERE event_id=?',[$roomEventId]);
+ expectOperator(str_contains($request('/i-miei-eventi')[1],$feedbackPath.'">Lascia un feedback')&&
+  str_contains($request('/i-miei-eventi/room-qr')[1],$feedbackPath.'">Lascia un feedback'),
+  'Checked-in attendees can open feedback directly from the event list and booking details.');
+ $feedbackPage=$request($feedbackPath);
+ $feedbackFields=['csrf'=>$csrf($feedbackPage),'location_rating'=>'5','organization_rating'=>'3','sessions_rating'=>'2'];
+ expectOperator(!str_contains($feedbackPage[1],'name="rating"')&&str_contains($feedbackPage[1],'Catering e servizio')&&
+  $request($feedbackPath,$feedbackFields)[0]===400&&
+  $request($feedbackPath,$feedbackFields+['catering_rating'=>'6'])[0]===400,
+  'Every feedback dimension is required and must be rated from 1 to 5.');
+ expectOperator($redirectsTo($request($feedbackPath,$feedbackFields+['catering_rating'=>'1']),$feedbackPath)&&
+  $redirectsTo($request($feedbackPath,$feedbackFields+['catering_rating'=>'4','comment'=>'Updated']),$feedbackPath),
+  'Participants can save and update the four category ratings.');
+ $feedback=one('SELECT rating,location_rating,organization_rating,sessions_rating,catering_rating,comment FROM event_feedback WHERE event_id=?',[$roomEventId]);
+ expectOperator($feedback['rating']===null&&(int)$feedback['location_rating']===5&&(int)$feedback['organization_rating']===3&&
+  (int)$feedback['sessions_rating']===2&&(int)$feedback['catering_rating']===4&&$feedback['comment']==='Updated'&&
+  preg_match('~<select name="catering_rating" required>[^<]*(?:<option[^>]*>[^<]*</option>)*<option selected>4</option>~',
+   $request($feedbackPath)[1])===1&&
+  (int)one("SELECT sum(points) AS total FROM gamification_points WHERE event_id=? AND kind='feedback'",[$roomEventId])['total']===10,
+  'The saved ratings are displayed on return and updating them does not grant another feedback award.');
  expectOperator(file_put_contents(PARTICIPANT_MAIL,"<?php return ['mode'=>'graph'];",LOCK_EX)!==false,'Cannot restore test mail mode.');
 
  if(getenv('EVENTIZER_TEST_BROWSER')==='1'){

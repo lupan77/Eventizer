@@ -4,7 +4,7 @@ if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 foreach(['base','routes','public','navigation','seo','appearance','pwa','participants','migrations','events','event-registration',
  'event-services','event-operations','event-engagement','covers','agenda','sponsor','brand-images','account-schema',
- 'participant-booking','wallet','access','manage'] as $file)
+ 'participant-booking','wallet','access','manage','gamification'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
 function checkPublicSponsors(bool $condition,string $message): void {
