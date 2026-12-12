@@ -386,9 +386,11 @@ function verifyParticipantCode(bool $isPost): void {
  $_SESSION['participant_prefill'][$retryRoute]=$challenge['email'];
  $event=participantReturnEvent($challenge['registration']??null);
  page('Inserisci il codice',heading('Controlla la tua email',participantEventContext($event)).'<section class="surface setup">'.$message.
-  '<p>Il codice inviato via email è valido per '.(int)($challenge['minutes']??5).' minuti.</p>'.
+  '<p class="participant-code-message">Il codice inviato via email è valido per '.(int)($challenge['minutes']??5).' minuti.<br>'.
+  '<em>Se non ricevi il codice controlla nello spam</em></p>'.
   post('participant-code').emailCodeInput().
-  button('Verifica codice').'</form><p>'.a($retryRoute,'Richiedi un nuovo codice').'</p></section>');
+  '<div class="participant-code-submit">'.button('Verifica codice').'</div></form>'.
+  '<p class="participant-code-retry">'.a($retryRoute,'Richiedi un nuovo codice').'</p></section>');
 }
 
 function participantPortal(string $route,bool $isPost): void {
