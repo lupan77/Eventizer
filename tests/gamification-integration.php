@@ -2,7 +2,7 @@
 declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
-foreach(['base','routes','migrations','agenda','gamification','desk','participant-booking','sponsor'] as $file)
+foreach(['base','routes','migrations','agenda','gamification','participants','participant-booking','tickets','sponsor'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
 function checkGamification(bool $condition,string $message): void {
@@ -16,17 +16,20 @@ checkGamification(!one("SELECT to_regnamespace('amv_web') AS name")['name'],'The
 atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
 $db->exec('SET search_path TO amv_web, pg_catalog');
 migratePortalSchema();
+$cfg=['secret'=>random_bytes(32)];
 
+$now=new DateTimeImmutable();
 $agenda=json_encode([
  'sessions'=>[
-  ['id'=>'100','title'=>'Introduzione','startsAt'=>'2027-04-04T10:00:00','categoryItems'=>[1]],
-  ['id'=>'200','title'=>'Laboratorio','startsAt'=>'2027-04-04T14:00:00','categoryItems'=>[2]],
-  ['id'=>'break','title'=>'Pausa','startsAt'=>'2027-04-04T13:00:00','isServiceSession'=>true],
+  ['id'=>'100','title'=>'Introduzione','startsAt'=>$now->format(DATE_ATOM),'roomId'=>1,'categoryItems'=>[1]],
+  ['id'=>'200','title'=>'Laboratorio','startsAt'=>$now->format(DATE_ATOM),'roomId'=>2,'categoryItems'=>[2]],
+  ['id'=>'break','title'=>'Pausa','startsAt'=>$now->format(DATE_ATOM),'roomId'=>1,'isServiceSession'=>true],
  ],
+ 'rooms'=>[['id'=>1,'name'=>'Sala & 1'],['id'=>2,'name'=>'Sala 2']],
  'categories'=>[['title'=>'Track','items'=>[['id'=>1,'name'=>'Cloud'],['id'=>2,'name'=>'Apps']]]],
 ],JSON_THROW_ON_ERROR);
 $event=one("INSERT INTO events(title,slug,venue,description,start_at,end_at,desk_open,sessionize_id,agenda)
- VALUES('Gamification','gamification','Venue','Description',now(),now()+interval '1 day',true,'source',CAST(? AS jsonb)) RETURNING *",[$agenda]);
+ VALUES('Gamification','gamification','Venue','Description',now(),now()+interval '1 day',false,'source',CAST(? AS jsonb)) RETURNING *",[$agenda]);
 $eventId=(int)$event['id'];
 checkGamification(!str_contains(participantEventHeader($event,'details'),'Saldo punti'),'The tab is hidden by default.');
 $operator=(int)one("INSERT INTO users(name,email) VALUES('Staff','staff@example.test') RETURNING id")['id'];
@@ -54,18 +57,50 @@ query('UPDATE event_feedback SET rating=4 WHERE event_id=? AND account_id=?',[$e
 checkGamification(!one('SELECT 1 FROM gamification_points WHERE event_id=?',[$eventId]),
  'Turning on gamification must not reward previous check-ins or feedback edits.');
 
+$code=gamificationRoomCode($event,'1');
+$code2=gamificationRoomCode($event,'2');
+$roomUrl=url('participant-gamification-room',['e'=>$eventId,'sala'=>$code]);
+$_SERVER['REQUEST_URI']=$roomUrl;
+checkGamification(requestRoute()===['participant-gamification-room',[]],'The QR URL resolves to the room check-in, not an event slug.');
+$publicUrl='https://eventizer.it'.$roomUrl;
+$svg=new DOMDocument();
+checkGamification($svg->loadXML(gamificationRoomSvg($publicUrl,'Sala & 1',['Cloud']))&&
+ $svg->getElementsByTagName('image')->item(0)->getAttribute('x')==='120'&&
+ $svg->getElementsByTagName('text')->item(0)->getAttribute('x')==='320'&&
+ str_contains($svg->textContent,'Sala & 1')&&str_contains($svg->textContent,'Track: Cloud'),
+ 'The printable image contains a centered QR, room name and track.');
+$sessions=gamificationSessions($event);
+$start=$now->getTimestamp();
+checkGamification(gamificationRoomSession($sessions,'1',$start-301)===null&&
+ gamificationRoomSession($sessions,'1',$start-300)['id']==='100'&&
+ gamificationRoomSession($sessions,'1',$start+900)['id']==='100'&&
+ gamificationRoomSession($sessions,'1',$start+901)===null,
+ 'The exact opening and closing times apply per room.');
+$overlapping=$sessions;
+$overlapping[200]['room_id']='1';
+try{
+ gamificationRoomSession($overlapping,'1',$start);
+ throw new RuntimeException('Overlapping sessions should not be selected.');
+}catch(DomainException){}
+checkGamification(gamificationRoomCode(array_replace($event,['slug'=>'renamed']),'1')===$code&&
+ gamificationFindRoom(array_replace($event,['sessionize_id'=>'other']),$sessions,$code)===null,
+ 'A printed QR survives an event rename but does not apply to a different agenda source.');
+
 [$person,$account,$badge]=addGamificationParticipant($eventId,'Marta','Riservato');
 [$other,$otherAccount,$otherBadge]=addGamificationParticipant($eventId,'Rita','Nascosto');
-$checkSessionRejected=function(string $session,string $source,string $code)use($eventId): void {
- try{recordGamificationSession($eventId,$session,$source,$code);}
+$checkSessionRejected=function(string $session,string $email,string $code)use($eventId): void {
+ try{recordGamificationSession($eventId,$email,$code,$session);}
  catch(DomainException){return;}
  throw new RuntimeException('Invalid session scan was accepted.');
 };
-$checkSessionRejected('100','source',$badge);
+$email='marta@example.test';
+$checkSessionRejected('100',$email,$code);
 query('UPDATE people SET checked_in=now() WHERE id IN (?,?)',[$person,$other]);
 query('UPDATE people SET checked_in=now() WHERE id=?',[$person]);
-$checkSessionRejected('100','old-source',$badge);
-$checkSessionRejected('break','source',$badge);
+$checkSessionRejected('100',$email,str_repeat('0',64));
+$checkSessionRejected('200',$email,$code);
+$checkSessionRejected('100','outsider@example.test',$code);
+$checkSessionRejected('break',$email,$code);
 
 $first=['e'=>$eventId,'s'=>$sponsors[0]['id']];
 $second=['e'=>$eventId,'s'=>$sponsors[1]['id']];
@@ -73,14 +108,14 @@ checkGamification(saveStandCapture($first,$person,$badge,$operator,'','')&&
  !saveStandCapture($first,$person,$badge,$operator,'','')&&saveStandCapture($second,$person,$badge,$operator,'',''),
  'Only a newly registered contact should qualify, once per sponsor.');
 query('UPDATE people SET sharing=false WHERE id=?',[$person]);
-checkGamification(recordGamificationSession($eventId,'100','source',$badge)===5&&
- recordGamificationSession($eventId,'100','source',$badge)===0&&recordGamificationSession($eventId,'200','source',$badge)===5,
- 'Distinct session entries award points independently of sponsor sharing.');
+checkGamification(recordGamificationSession($eventId,$email,$code,'100')===5&&
+ recordGamificationSession($eventId,$email,$code,'100')===0&&recordGamificationSession($eventId,$email,$code2,'200')===5,
+ 'Distinct room scans award points independently of sponsor sharing or the desk being open.');
 query('INSERT INTO event_feedback(event_id,account_id,rating,comment) VALUES(?,?,1,?)',[$eventId,$account,'']);
 query('UPDATE event_feedback SET rating=5 WHERE event_id=? AND account_id=?',[$eventId,$account]);
 $points=one('SELECT sum(points) AS total,count(*) AS movements FROM gamification_points WHERE event_id=? AND person_id=?',
  [$eventId,$person]);
-checkGamification((int)$points['total']===80&&(int)$points['movements']===9,
+checkGamification((int)$points['total']===70&&(int)$points['movements']===8,
  'The balance must include each source and each completed mission exactly once.');
 
 checkGamification(gamificationRankRows($eventId,$person)===[],'The leaderboard is opt-in.');
@@ -91,13 +126,13 @@ checkGamification(str_contains($ranking,'Marta Riservato (tu)')&&str_contains($r
 checkGamification(str_contains(gamificationRanking($eventId,null,true),'Rita Nascosto'),'Admins can identify the participants.');
 
 query('UPDATE gamification_settings SET enabled=false WHERE event_id=?',[$eventId]);
-$checkSessionRejected('200','source',$otherBadge);
+$checkSessionRejected('200','rita@example.test',$code2);
 query('INSERT INTO event_feedback(event_id,account_id,rating,comment) VALUES(?,?,3,?)',[$eventId,$otherAccount,'']);
 checkGamification(!str_contains(participantEventHeader($event,'details'),'Saldo punti')&&
  !one("SELECT 1 FROM gamification_points WHERE person_id=? AND kind='feedback'",[$other]),
  'Disabling hides the tab and stops accrual.');
 query('UPDATE gamification_settings SET enabled=true WHERE event_id=?',[$eventId]);
-checkGamification(recordGamificationSession($eventId,'200','source',$badge)===0&&
- (int)one('SELECT sum(points) AS total FROM gamification_points WHERE person_id=?',[$person])['total']===80,
+checkGamification(recordGamificationSession($eventId,$email,$code2,'200')===0&&
+ (int)one('SELECT sum(points) AS total FROM gamification_points WHERE person_id=?',[$person])['total']===70,
  'Re-enabling preserves the balance and does not allow repeating previous activities.');
 echo "Gamification integration checks passed.\n";

@@ -6,9 +6,9 @@ const GAMIFICATION_RULES=[
  'checkin'=>['Check-in all’evento','Registra il tuo arrivo al desk.',5],
  'sponsor'=>['Rubrica sponsor','Fatti inserire nella rubrica di uno sponsor. Vale una volta per sponsor.',10],
  'feedback'=>['Feedback sull’evento','Invia il questionario dell’evento: il voto non influisce sui punti.',10],
- 'explore'=>['Esplora l’evento','Entra nella rubrica di 2 sponsor e registra l’ingresso a 2 sessioni con punti.',15],
- 'tracks'=>['Fuori dal tuo track','Registra l’ingresso a 2 sessioni con punti di track diversi.',0],
- 'afternoon'=>['Anche nel pomeriggio','Registra l’ingresso a una sessione con punti al mattino e una al pomeriggio.',0],
+ 'explore'=>['Esplora l’evento','Entra nella rubrica di 2 sponsor e registra la presenza a 2 sessioni con punti.',15],
+ 'tracks'=>['Fuori dal tuo track','Registra la presenza a 2 sessioni con punti di track diversi.',0],
+ 'afternoon'=>['Anche nel pomeriggio','Registra la presenza a una sessione con punti al mattino e una al pomeriggio.',0],
  'passport'=>['Passaporto sponsor','Fatti inserire nella rubrica di 4 sponsor diversi.',0],
 ];
 
@@ -31,8 +31,13 @@ function gamificationSessions(array $event): array {
   $trackIds=[];
   foreach(is_array($session['categoryItems']??null)?$session['categoryItems']:[] as $category)
    if((is_string($category)||is_int($category))&&isset($tracks[$category]))$trackIds[]=(string)$category;
-  $sessions[$id]=['name'=>$name,'room'=>(string)($rooms[$session['roomId']??'']??''),
-   'start'=>$start,'period'=>(int)$start->format('G')<12?'morning':'afternoon','tracks'=>array_unique($trackIds)];
+  $room=$session['roomId']??null;
+  $roomId=(is_int($room)||is_string($room))&&isset($rooms[$room])?(string)$room:'';
+  $trackIds=array_unique($trackIds);
+  $sessions[$id]=['name'=>$name,'room_id'=>$roomId,'room'=>(string)($rooms[$roomId]??''),
+   'start'=>$start,'end'=>agendaTime($session['endsAt']??null),
+   'period'=>(int)$start->format('G')<12?'morning':'afternoon','tracks'=>$trackIds,
+   'track_labels'=>array_map(fn($track)=>$tracks[$track],$trackIds)];
  }
  uasort($sessions,fn($a,$b)=>$a['start']<=>$b['start']?:strcmp($a['name'],$b['name']));
  return $sessions;
@@ -66,7 +71,7 @@ function adminGamification(int $id,bool $isPost): void {
    if(!$current||flag($current['archived']))throw new DomainException('Evento non modificabile.');
    if(field('source',150)!==$current['sessionize_id'])
     throw new DomainException('L’agenda è cambiata. Riapri la configurazione.');
-   $available=gamificationSessions($current);
+    $available=array_filter(gamificationSessions($current),fn($session)=>$session['room']!=='');
    if(array_diff_key($posted,$available)||array_diff_key($available,$posted))
     throw new DomainException('Le sessioni inviate non corrispondono all’agenda. Riapri la configurazione.');
    query('INSERT INTO gamification_settings(event_id,enabled,scores) VALUES(?,?,CAST(? AS jsonb))
@@ -101,9 +106,27 @@ function adminGamification(int $id,bool $isPost): void {
   $sessions=gamificationSessions($event);
   $saved=gamificationSessionScores($event);
   if(!$sessions)$body.='<p>Nessuna sessione disponibile nell’agenda Sessionize.</p>';
+  elseif(array_filter($sessions,fn($session)=>$session['room']===''))
+   $body.='<p>Per assegnare punti, la sessione deve avere una sala nell’agenda Sessionize.</p>';
   foreach($sessions as $key=>$session)
-   $body.=in(gamificationSessionLabel($session),'sessions['.$key.']',(string)($saved[$key]??0),'number',true,'min=0 max=1000');
+   if($session['room']!=='')
+    $body.=in(gamificationSessionLabel($session),'sessions['.$key.']',(string)($saved[$key]??0),'number',true,'min=0 max=1000');
   $body.=button('Salva impostazioni').'</form></section>';
+  if(flag($settings['enabled']??false)){
+   $body.='<section class=surface><h2>QR da stampare per sala</h2>'.
+    '<p>Stampa un codice per sala. È valido per tutte le sessioni abilitate di quella sala, '.
+    'da 5 minuti prima a 15 minuti dopo l’inizio.</p>';
+   $rooms=gamificationRooms($sessions);
+   if(!$rooms)$body.='<p>Nessuna sala disponibile nell’agenda Sessionize.</p>';
+   else{
+    $body.='<ul class=list>';
+    foreach($rooms as $room=>$details)
+     $body.='<li><div>'.h($details['name']).'</div>'.
+      a('admin-gamification-room','Apri QR da stampare',$params+['sala'=>$room],'button secondary').'</li>';
+    $body.='</ul>';
+   }
+   $body.='</section>';
+  }
  }
  $body.=gamificationRanking((int)$event['id'],null,true);
  page('Gamification',$body);
@@ -113,53 +136,142 @@ function gamificationSessionLabel(array $session): string {
  return $session['name'].' · '.$session['start']->format('d/m/Y H:i').($session['room']!==''?' · '.$session['room']:'');
 }
 
-function recordGamificationSession(int $eventId,string $sessionId,string $source,string $badge): int {
- return atomic(function()use($eventId,$sessionId,$source,$badge){
-  $current=lockOpenDesk($eventId);
-  $session=gamificationSessions($current)[$sessionId]??null;
-  if($source!==$current['sessionize_id']||!$session||!flag(gamificationSettings($eventId)['enabled']??false)||
-   !isset(gamificationSessionScores($current)[$sessionId]))throw new DomainException('Sessione non più disponibile.');
-  $person=one("SELECT g.identity_email FROM people p JOIN gamification_people g ON g.id=p.id
-   WHERE p.event_id=? AND p.badge=? AND p.eligible AND p.registered AND p.checked_in IS NOT NULL
-   AND g.identity_email<>'' FOR SHARE OF p",[$eventId,$badge]);
-  if(!$person)throw new DomainException('Badge non valido o check-in all’evento mancante.');
+function gamificationRooms(array $sessions): array {
+ $rooms=[];
+ foreach($sessions as $session){
+  if($session['room']==='')continue;
+  $id=$session['room_id'];
+  $rooms[$id]??=['name'=>$session['room'],'tracks'=>[]];
+  $rooms[$id]['tracks']=array_unique([...$rooms[$id]['tracks'],...$session['track_labels']]);
+ }
+ uasort($rooms,fn($a,$b)=>strnatcasecmp($a['name'],$b['name']));
+ return $rooms;
+}
+
+function gamificationRoomCode(array $event,string $room): string {
+ global $cfg;
+ return hash_hmac('sha256',json_encode(['gamification-room',(int)$event['id'],$event['sessionize_id'],$room],JSON_THROW_ON_ERROR),$cfg['secret']);
+}
+
+function gamificationRoomParameter(): string {
+ $code=$_GET['sala']??null;
+ if(!is_string($code)||!preg_match('/\A[0-9a-f]{64}\z/',$code))error(404,'Codice sala non valido.');
+ return $code;
+}
+
+function gamificationFindRoom(array $event,array $sessions,string $code): ?string {
+ foreach(gamificationRooms($sessions) as $id=>$_)
+  if(hash_equals(gamificationRoomCode($event,(string)$id),$code))return (string)$id;
+ return null;
+}
+
+function gamificationRoomSvg(string $url,string $name,array $tracks): string {
+ $svg='<svg xmlns="http://www.w3.org/2000/svg" width="160mm" height="180mm" viewBox="0 0 640 720" role="img">'.
+  '<title>'.h($name).'</title><rect width="640" height="720" fill="#fff"/>'.
+  '<image x="120" y="24" width="400" height="400" href="data:image/png;base64,'.base64_encode(qrPng($url)).'"/>'.
+  '<g text-anchor="middle" fill="#000" font-family="sans-serif">';
+ $labels=[$name];
+ if($tracks)$labels[]='Track: '.implode(' · ',$tracks);
+ $y=470;
+ foreach($labels as $index=>$label){
+  $size=$index===0?36:24;
+  $extra=mb_strlen($label)>($index===0?22:34)?' textLength="568" lengthAdjust="spacingAndGlyphs"':'';
+  $svg.='<text x="320" y="'.$y.'" font-size="'.$size.'"'.$extra.'>'.h($label).'</text>';
+  $y+=45;
+ }
+ return $svg.'</g></svg>';
+}
+
+function outputGamificationRoomQr(int $eventId): never {
+ $event=adminScopedEvent($eventId);
+ if(flag($event['archived'])||flag($event['test_only'])||!flag(gamificationSettings($eventId)['enabled']??false))
+  error(404,'QR della sala non disponibile.');
+ $id=$_GET['sala']??null;
+ $rooms=gamificationRooms(gamificationSessions($event));
+ if(!is_string($id)||!isset($rooms[$id]))error(404,'Sala non disponibile.');
+ $params=['e'=>$eventId,'sala'=>gamificationRoomCode($event,$id)];
+ $origin=campaignSettings()['origin']?:PRODUCT_URL;
+ $link=$origin.substr(url('participant-gamification-room',$params),strlen(portalBase()));
+ header('Content-Type: image/svg+xml; charset=utf-8');
+ header('Content-Disposition: inline; filename="eventizer-qr-sala.svg"');
+ echo gamificationRoomSvg($link,$rooms[$id]['name'],$rooms[$id]['tracks']);
+ exit;
+}
+
+function gamificationRoomSession(array $sessions,string $room,int $now): ?array {
+ $candidate=null;
+ foreach($sessions as $id=>$session){
+  $start=$session['start']->getTimestamp();
+  if($session['room_id']!==$room||$now<$start-300||$now>$start+900)continue;
+  if($candidate!==null)throw new DomainException('Più sessioni risultano aperte al check-in in questa sala.');
+  $candidate=$session+['id'=>(string)$id];
+ }
+ if($candidate!==null){
+  $start=$candidate['start']->getTimestamp();
+  $end=$candidate['end']?->getTimestamp()??$start+900;
+  foreach($sessions as $id=>$session){
+   if((string)$id===$candidate['id']||$session['room_id']!==$room)continue;
+   $otherStart=$session['start']->getTimestamp();
+   $otherEnd=$session['end']?->getTimestamp()??$otherStart+900;
+   if($start<$otherEnd&&$otherStart<$end&&$now>=$otherStart&&$now<$otherEnd)
+    throw new DomainException('Gli orari delle sessioni si sovrappongono in questa sala.');
+  }
+ }
+ return $candidate;
+}
+
+function gamificationRoomCandidate(array $event,string $code,int $now): array {
+ if(flag($event['archived'])||flag($event['test_only'])||!flag(gamificationSettings((int)$event['id'])['enabled']??false))
+  throw new DomainException('Gamification non disponibile.');
+ if(flag($event['manually_completed'])||$now>=strtotime($event['end_at']))
+  throw new DomainException('L’evento è concluso.');
+ $sessions=gamificationSessions($event);
+ $room=gamificationFindRoom($event,$sessions,$code);
+ if($room===null)throw new DomainException('QR della sala non più valido.');
+ $session=gamificationRoomSession($sessions,$room,$now);
+ $scores=gamificationSessionScores($event);
+ if($session===null||empty($scores[$session['id']]))
+  throw new DomainException('In questo momento non c’è una sessione che assegna punti in questa sala.');
+ return $session+['points'=>(int)$scores[$session['id']]];
+}
+
+function gamificationCheckedIn(int $eventId,string $identity,bool $lock=false): bool {
+ [$owner,$args]=participantBookingOwner($identity);
+ return one('SELECT 1 FROM people p WHERE p.event_id=? AND p.eligible AND p.registered AND p.checked_in IS NOT NULL
+  AND '.$owner.' ORDER BY p.id LIMIT 1'.($lock?' FOR SHARE OF p':''),[$eventId,...$args])!==null;
+}
+
+function recordGamificationSession(int $eventId,string $identity,string $code,string $sessionId): int {
+ return atomic(function()use($eventId,$identity,$code,$sessionId){
+  $current=one('SELECT * FROM events WHERE id=? FOR SHARE',[$eventId]);
+  if(!$current)throw new DomainException('Evento non disponibile.');
+  $session=gamificationRoomCandidate($current,$code,time());
+  if($session['id']!==$sessionId)throw new DomainException('La sessione attiva è cambiata. Scansiona di nuovo il QR.');
+  if(!gamificationCheckedIn($eventId,$identity,true))throw new DomainException('Fai prima il check-in all’evento.');
   return (int)one("SELECT gamification_award(?,?,'session',?,?,?,?,ARRAY(
    SELECT jsonb_array_elements_text(CAST(? AS jsonb)))) AS points",
-   [$eventId,$person['identity_email'],$sessionId,$session['name'],$source,$session['period'],
+   [$eventId,$identity,$sessionId,$session['name'],$current['sessionize_id'],$session['period'],
     json_encode(array_values($session['tracks']),JSON_THROW_ON_ERROR)])['points'];
  });
 }
 
-function deskGamification(array $event,bool $isPost): void {
+function participantGamificationRoom(array $event,array $account,bool $isPost): void {
  $id=(int)$event['id'];
- if(!flag(gamificationSettings($id)['enabled']??false))error(404,'Gamification non disponibile.');
  $params=['e'=>$id];
- $selected=$_GET['session']??'';
- if(!is_string($selected))error(400,'Sessione non valida.');
- $sessions=array_intersect_key(gamificationSessions($event),gamificationSessionScores($event));
- if($selected!==''&&!isset($sessions[$selected]))error(404,'Sessione non disponibile.');
- $body=heading('Ingressi alle sessioni',$event['title']);
- if($selected===''){
-  if($isPost)error(405,'Seleziona una sessione prima di scansionare.');
-  $body.='<section class=surface><h2>Scegli una sessione</h2><ul class=list>';
-  foreach($sessions as $key=>$session)
-   $body.='<li>'.a('desk-gamification',gamificationSessionLabel($session),$params+['session'=>$key]).'</li>';
-  $body.='</ul>'.(!$sessions?'<p>Nessuna sessione assegna punti.</p>':'').'</section>';
- }else{
-  if($isPost){
-   $code=badgeCode(field('code',100));
-   if($code===null)throw new DomainException('Codice QR Eventizer non valido.');
-   $points=recordGamificationSession($id,$selected,field('source',150),$code);
-   flash($points>0?'Ingresso registrato. +'.$points.' punti.':'Ingresso già registrato.');
-   amvRedirect('desk-gamification',$params+['session'=>$selected]);
-  }
-  $form=post('desk-gamification',$params+['session'=>$selected]).
-   '<input type=hidden name=source value="'.h($event['sessionize_id']).'">'.
-   deskBadgeCodeInput().button('Registra ingresso').'</form>';
-  $body.='<h2>'.h(gamificationSessionLabel($sessions[$selected])).'</h2>'.
-   '<p>'.a('desk-gamification','Cambia sessione',$params).'</p>'.deskScanner($form);
+ $code=gamificationRoomParameter();
+ if($isPost){
+  $points=recordGamificationSession($id,$account['identity_email'],$code,field('session',120));
+  flash($points>0?'Partecipazione registrata. +'.$points.' punti.':'Partecipazione già registrata.');
+  amvRedirect('participant-gamification',$params);
  }
- page('Ingressi alle sessioni',$body);
+ $session=gamificationRoomCandidate($event,$code,time());
+ if(!gamificationCheckedIn($id,$account['identity_email']))error(403,'Fai prima il check-in all’evento.');
+ page('Registra partecipazione',heading('Registra partecipazione',$event['title']).
+  '<section class="surface setup"><h2>'.h($session['name']).'</h2><p>'.h($session['room']).' · '.
+  h($session['start']->format('H:i')).' · +'.$session['points'].' punti</p>'.
+  post('participant-gamification-room',$params+['sala'=>$code]).
+  '<input type=hidden name=session value="'.h($session['id']).'">'.button('Registra partecipazione').'</form>'.
+  '<p>'.a('participant-gamification','Torna al saldo punti',$params).'</p></section>',['noindex'=>true]);
 }
 
 function gamificationRankRows(int $eventId,?int $personId,bool $admin=false): array {
@@ -239,8 +351,9 @@ function participantGamification(array $event,array $account,bool $ranking,bool 
    a('participant-gamification-ranking','Vedi classifica',$params,'button secondary').'</div></section>';
   $scores=json_decode($settings['scores'],true,512,JSON_THROW_ON_ERROR);
   $rules=GAMIFICATION_RULES;
-  if(array_intersect_key(gamificationSessions($event),gamificationSessionScores($event)))$scores['session']=1;
-  $rules['session']=['Ingresso alle sessioni','Fai scansionare il badge all’ingresso delle sessioni che assegnano punti.'];
+  $roomSessions=array_filter(gamificationSessions($event),fn($session)=>$session['room']!=='');
+  if(array_intersect_key($roomSessions,gamificationSessionScores($event)))$scores['session']=1;
+  $rules['session']=['Partecipazione alle sessioni','Scansiona il QR all’ingresso della sala e conferma la partecipazione.'];
   $body.='<section class=surface><h2>Missioni</h2><ul class=list>';
   $shown=false;
   foreach($rules as $key=>[$name,$description]){

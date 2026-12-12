@@ -7,6 +7,7 @@ require __DIR__.'/../app/migrations.php';
 require __DIR__.'/../app/mail-transport.php';
 require __DIR__.'/../app/email-codes.php';
 require __DIR__.'/../app/admin-mfa.php';
+require __DIR__.'/../app/gamification.php';
 
 function expectOperator(bool $condition,string $message): void {
  if(!$condition)throw new RuntimeException($message);
@@ -419,6 +420,31 @@ try{
  expectOperator($redirectsTo($request($signup,['csrf'=>$csrf($request($signup)),'email'=>'direct-signup@example.test',
   'password'=>$password,'first_name'=>'New','last_name'=>'Participant']),'/i-miei-eventi'),
   'Standalone registration without email must also redirect to I miei eventi.');
+
+ $cookies=[];
+ $agenda=json_encode(['rooms'=>[['id'=>1,'name'=>'Sala Cloud']], 'sessions'=>[
+  ['id'=>'session-1','title'=>'Introduzione','roomId'=>1,'startsAt'=>date(DATE_ATOM)],
+ ]],JSON_THROW_ON_ERROR);
+ $roomEvent=one("INSERT INTO events(title,slug,venue,description,start_at,end_at,sessionize_id,agenda)
+  VALUES('Room QR','room-qr','Venue','',now(),now()+interval '1 day','source',CAST(? AS jsonb)) RETURNING *",[$agenda]);
+ $roomEventId=(int)$roomEvent['id'];
+ query("INSERT INTO gamification_settings(event_id,enabled,scores) VALUES(?,true,'{}')",[$roomEventId]);
+ query("INSERT INTO gamification_sessions(event_id,source,session_id,points) VALUES(?,'source','session-1',5)",[$roomEventId]);
+ $roomEmail='room-participant@example.test';
+ $roomAccount=one('INSERT INTO portal_accounts(email,password_hash) VALUES(?,?) RETURNING id',[$roomEmail,$hash]);
+ query("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,checked_in,portal_account_id)
+  VALUES(?,'Room','Participant',?,?,true,now(),?)",[$roomEventId,$roomEmail,bin2hex(random_bytes(16)),$roomAccount['id']]);
+ $roomPath='/i-miei-eventi/partecipazione/sala?'.http_build_query(['e'=>$roomEventId,'sala'=>gamificationRoomCode($roomEvent,'1')]);
+ $roomBalance='/i-miei-eventi/room-qr/saldo-punti';
+ expectOperator($redirectsTo($request($roomPath),'/accedi')&&
+  $redirectsTo($request('/accedi',['csrf'=>$csrf($request('/accedi')),'email'=>$roomEmail]),'/accedi/password')&&
+  $redirectsTo($request('/accedi/password',['csrf'=>$csrf($request('/accedi/password')),'password'=>$password]),$roomPath),
+  'Opening a room QR while logged out must restore the exact room URL after sign-in.');
+ $roomForm=$request($roomPath);
+ expectOperator(str_contains($roomForm[1],'Introduzione')&&str_contains($roomForm[1],'+5 punti')&&
+  $redirectsTo($request($roomPath,['csrf'=>$csrf($roomForm),'session'=>'session-1']),$roomBalance)&&
+  str_contains($request($roomBalance)[1],'Hai 5 punti'),
+  'The room confirmation must credit the displayed session and redirect to the updated balance.');
  expectOperator(file_put_contents(PARTICIPANT_MAIL,"<?php return ['mode'=>'graph'];",LOCK_EX)!==false,'Cannot restore test mail mode.');
 
  if(getenv('EVENTIZER_TEST_BROWSER')==='1'){

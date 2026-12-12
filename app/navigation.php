@@ -51,7 +51,6 @@ function portalAreaNavigation(?array $staff): string {
    ['desk','Cerca partecipante',$event+['vista'=>'registrazione']],
    ['desk-arrival','Nuovo arrivo',$event],
    ['desk-queue','Coda badge',$event],
-   ...(!empty($GLOBALS['desk_gamification_available'])?[['desk-gamification','Ingressi sessioni',$event]]:[]),
   ]:(standard()?[['desk-index','Postazioni']]:[]))),
   'sponsor'=>standard()?array_values(array_filter([
    ['sponsor-index','Eventi Sponsor'],
