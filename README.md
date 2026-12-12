@@ -116,6 +116,8 @@ Per il programma, salva l'ID o l'URL **All data** nella sezione **Agenda Session
 
 Vale il primo clic per evento da ciascun browser (cookie) e indirizzo IPv4 o prefisso IPv6 `/64`, anche tra referral diversi. Un clic può essere associato a una sola nuova iscrizione, completata dallo stesso browser, e ogni account può contribuire una sola volta per evento. Un link si apre comunque se il clic non è valido, ad esempio con browser che non segnalano l'attivazione esplicita o con una rete già conteggiata. Il controllo può accorpare utenti su reti condivise e non garantisce l'assenza di frodi. Il report non mostra gli IP: la tabella conserva identificatori pseudonimi, non gli indirizzi in chiaro. Dietro un proxy, configura il server web perché `REMOTE_ADDR` contenga l'indirizzo del visitatore proveniente soltanto da proxy fidati.
 
+L'attribuzione sopravvive all'accesso al portale nella stessa sessione anche se il browser non conserva il cookie Referral. L'indirizzo IP da solo non basta per collegare un'iscrizione a un clic.
+
 #### Attiva Gamification e stampa i QR per le sale
 
 1. Dalla **Panoramica** dell'evento, apri **Configura Gamification**, seleziona **Abilita Gamification** e spunta le sale da includere nelle missioni. In **Accrediti e missioni** puoi modificare i punteggi preimpostati (da 0 a 1000). Usa 0 per disattivare una voce; i punti già assegnati non cambiano.

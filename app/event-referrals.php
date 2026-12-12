@@ -5,8 +5,9 @@ defined('AMV') || exit;
 const EVENT_REFERRAL_COOKIE='amv_referral_device';
 
 function eventReferralDevice(): ?string {
- $device=$_COOKIE[EVENT_REFERRAL_COOKIE]??null;
- return is_string($device)&&preg_match('/\A[0-9a-f]{64}\z/',$device)?$device:null;
+ foreach([$_SESSION['event_referral_device']??null,$_COOKIE[EVENT_REFERRAL_COOKIE]??null] as $device)
+  if(is_string($device)&&preg_match('/\A[0-9a-f]{64}\z/',$device))return $device;
+ return null;
 }
 
 function eventReferralNetwork(string $address): ?string {
@@ -39,8 +40,10 @@ function eventReferral(int $eventId,?string $encodedRef): never {
   ($network=eventReferralNetwork($_SERVER['REMOTE_ADDR']??''))!==null){
   $device=eventReferralDevice()??bin2hex(random_bytes(32));
   recordEventReferralClick($eventId,$ref,$device,$network);
-  setcookie(EVENT_REFERRAL_COOKIE,$device,['expires'=>time()+31536000,'path'=>portalBase().'/',
-   'secure'=>!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off','httponly'=>true,'samesite'=>'Lax']);
+  $_SESSION['event_referral_device']=$device;
+  if(!setcookie(EVENT_REFERRAL_COOKIE,$device,['expires'=>time()+31536000,'path'=>portalBase().'/',
+   'secure'=>!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off','httponly'=>true,'samesite'=>'Lax']))
+   error_log('Eventizer: impossibile inviare il cookie Referral.');
  }
  amvRedirect('event',['e'=>$eventId]);
 }
