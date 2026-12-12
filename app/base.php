@@ -5,6 +5,7 @@ const STORAGE = __DIR__.'/../storage';
 const STATE = STORAGE.'/config.php';
 const PRODUCT_NAME = 'Eventizer';
 const PRODUCT_URL = 'https://eventizer.it';
+const EVENT_FEEDBACK_DEFAULT_DELAY_MINUTES=120;
 const PASSWORD_RULES = 'Almeno 10 caratteri, con una maiuscola, un numero e un carattere speciale tra . , - _ ! @ # ? $ % & * + ; : =';
 date_default_timezone_set('Europe/Rome');
 
@@ -179,12 +180,15 @@ function areaHome(): array {
  };
 }
 function error(int $code,string $m): never {
+ global $route;
  http_response_code($code);
- [$route,$section,$params]=areaHome();
- page('Operazione non completata','<div class="surface alert" role=alert>'.h($m).'</div>'.a($route,$section,$params));exit;
+ [$home,$section,$params]=areaHome();
+ $body='<div class="surface alert" role=alert>'.h($m).'</div>'.a($home,$section,$params);
+ if($route==='participant-gamification-room')$body='<div class=room-scan-error>'.$body.'</div>';
+ page('Operazione non completata',$body);exit;
 }
 function portalStylesheet(): string {
- return '<link rel=stylesheet href="'.h(asset('portal-v2.css').'?v=57').'">';
+ return '<link rel=stylesheet href="'.h(asset('portal-v2.css').'?v=58').'">';
 }
 function portalEditorAssets(): string {
  $extra=!empty($GLOBALS['campaign_assets'])?

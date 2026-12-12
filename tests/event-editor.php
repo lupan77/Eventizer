@@ -119,7 +119,7 @@ $xpath=new DOMXPath($document);
 $composer='//section[@data-event-panel="iscrizioni"][h2="Promemoria"]//*[@data-campaign-editor]';
 checkEditor($xpath->evaluate('string('.$composer.'/@data-email-endpoint)')===url('admin-reminder-test',['e'=>42])&&
  $xpath->evaluate('count('.$composer.'//button[@data-email-preview-toggle and @type="button"])')===1.0&&
- $xpath->evaluate('count(//section[@data-event-panel="iscrizioni"][h2="Feedback post-evento"])')===1.0,
+ $xpath->evaluate('count(//section[@data-event-panel="iscrizioni"][h2="Feedback evento"]//input[@name="feedback_delay_minutes"])')===1.0,
  'The reminder must use the shared composer with preview and separate feedback settings.');
 $testControl=emailEditor('reminder_body','Promemoria','',endpoint:url('admin-reminder-test',['e'=>42]),recipient:$event['contact_email']);
 checkEditor(str_contains($testControl,'type=button class=secondary data-email-test="info@example.org"')&&

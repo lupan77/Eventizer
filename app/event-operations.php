@@ -356,7 +356,8 @@ function adminEventReport(int $id): void {
 }
 
 function feedbackOpen(array $event): bool {
- return !flag($event['archived']??false)&&flag($event['feedback_enabled'])&&flag($event['attended'])&&eventCompleted($event);
+ return !flag($event['archived']??false)&&flag($event['feedback_enabled'])&&flag($event['attended'])&&
+  (eventCompleted($event)||time()>=strtotime($event['start_at'])+(int)$event['feedback_delay_minutes']*60);
 }
 
 function feedbackRatingField(string $field,string $label,?array $response): string {
@@ -379,7 +380,7 @@ function participantFeedback(array $event,array $account,bool $isPost): void {
   $comment=field('comment',8000);
   if(mb_strlen($comment)>2000)throw new DomainException('Il commento può contenere al massimo 2000 caratteri.');
   atomic(function()use($keys,$ratings,$comment,$account){
-   $current=one('SELECT feedback_enabled,end_at,archived,manually_completed FROM events WHERE id=? FOR UPDATE',[$keys[0]]);
+   $current=one('SELECT feedback_enabled,feedback_delay_minutes,start_at,end_at,archived,manually_completed FROM events WHERE id=? FOR UPDATE',[$keys[0]]);
    $booking=participantBookingRows((int)$keys[0],$account,false,true)[0]??null;
    if(!$current||!feedbackOpen($current+['attended'=>$booking!==null]))throw new DomainException('Feedback non disponibile.');
    query('INSERT INTO event_feedback(event_id,account_id,location_rating,organization_rating,sessions_rating,catering_rating,comment)

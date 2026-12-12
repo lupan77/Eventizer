@@ -291,6 +291,19 @@ try{
   str_contains($request($gamePath)[1],'name="points[tracks]" value="30"')&&
   gamificationScores(gamificationSettings(2))['feedback']===0,
   'Persist valid custom scores, including zero.');
+ $delayEvent=one("INSERT INTO events(title,slug,venue,description,start_at,end_at)
+  VALUES('Feedback delay','feedback-delay','Venue','',now(),now()+interval '1 day') RETURNING id");
+ $editorPath='/amministrazione/evento?e='.$delayEvent['id'];
+ $editor=$request($editorPath);
+ expectOperator(str_contains($editor[1],'name="feedback_delay_minutes" value="120"'),
+  'The event editor must show the two-hour default.');
+ $eventDraft=['csrf'=>$csrf($editor),'editor_tab'=>'iscrizioni','title'=>'Feedback delay','slug'=>'feedback-delay','locality'=>'Treviso',
+  'start'=>'2030-03-02T12:00','end'=>'2030-03-02T18:00','capacity'=>'10','pin_limit'=>'5','event_operations'=>'1','feedback_enabled'=>'1'];
+ $invalidDelay=$request($editorPath,$eventDraft+['feedback_delay_minutes'=>'-1']);
+ expectOperator(str_contains($invalidDelay[1],'Inserisci un numero intero di minuti non negativo')&&
+  $request($editorPath,$eventDraft+['feedback_delay_minutes'=>'30'])[0]===303&&
+  str_contains($request($editorPath)[1],'name="feedback_delay_minutes" value="30"'),
+  'The event editor must reject negative delays and retain a custom delay.');
  $cookies=[];
  query('UPDATE events SET archived=false,desk_open=true WHERE id=1');
  expectOperator(in_array('Location: '.$mfaPath,$adminLogin('/desk/event/accedi')[2],true)&&
@@ -489,13 +502,18 @@ try{
  expectOperator($redirectsTo($request($roomPath),'/accedi'),'Activity must not revive an expired attendee session.');
  expectOperator($redirectsTo($request('/accedi',['csrf'=>$csrf($request('/accedi')),'email'=>$roomEmail]),'/accedi/password')&&
   $redirectsTo($request('/accedi/password',['csrf'=>$csrf($request('/accedi/password')),'password'=>$password]),$roomPath),
-  'Sign in again before checking post-event feedback.');
+  'Sign in again before checking event feedback.');
 
  $feedbackPath='/i-miei-eventi/room-qr/feedback';
  expectOperator(!str_contains($request('/i-miei-eventi')[1],$feedbackPath),'Disabled feedback must not appear in My events.');
- query('UPDATE events SET feedback_enabled=true WHERE id=?',[$roomEventId]);
- expectOperator(!str_contains($request('/i-miei-eventi')[1],$feedbackPath),'The feedback link must not appear during the event.');
- query("UPDATE events SET start_at=now()-interval '2 hours',end_at=now()-interval '1 hour' WHERE id=?",[$roomEventId]);
+ query("UPDATE events SET feedback_enabled=true,start_at=now()-interval '119 minutes' WHERE id=?",[$roomEventId]);
+ expectOperator(!str_contains($request('/i-miei-eventi')[1],$feedbackPath)&&$request($feedbackPath)[0]===404,
+  'The link and direct page must remain unavailable before the two-hour default threshold.');
+ query("UPDATE events SET start_at=now()-interval '2 hours' WHERE id=?",[$roomEventId]);
+ expectOperator($request($feedbackPath)[0]===200,'Feedback must open at the default threshold while the event is in progress.');
+ query("UPDATE events SET feedback_delay_minutes=30,start_at=now()-interval '29 minutes' WHERE id=?",[$roomEventId]);
+ expectOperator($request($feedbackPath)[0]===404,'A custom delay must defer access until its own threshold.');
+ query("UPDATE events SET start_at=now()-interval '30 minutes' WHERE id=?",[$roomEventId]);
  query('UPDATE people SET checked_in=NULL WHERE event_id=?',[$roomEventId]);
  expectOperator(!str_contains($request('/i-miei-eventi')[1],$feedbackPath),'Participants without check-in must not see the feedback link.');
  query('UPDATE people SET checked_in=now() WHERE event_id=?',[$roomEventId]);
@@ -510,7 +528,7 @@ try{
   'Every feedback dimension is required and must be rated from 1 to 5.');
  expectOperator($redirectsTo($request($feedbackPath,$feedbackFields+['catering_rating'=>'1']),$feedbackPath)&&
   $redirectsTo($request($feedbackPath,$feedbackFields+['catering_rating'=>'4','comment'=>'Updated']),$feedbackPath),
-  'Participants can save and update the four category ratings.');
+  'Participants can save and update the four category ratings during an event.');
  $feedback=one('SELECT rating,location_rating,organization_rating,sessions_rating,catering_rating,comment FROM event_feedback WHERE event_id=?',[$roomEventId]);
  expectOperator($feedback['rating']===null&&(int)$feedback['location_rating']===5&&(int)$feedback['organization_rating']===3&&
   (int)$feedback['sessions_rating']===2&&(int)$feedback['catering_rating']===4&&$feedback['comment']==='Updated'&&
@@ -518,6 +536,8 @@ try{
    $request($feedbackPath)[1])===1&&
   (int)one("SELECT sum(points) AS total FROM gamification_points WHERE event_id=? AND kind='feedback'",[$roomEventId])['total']===10,
   'The saved ratings are displayed on return and updating them does not grant another feedback award.');
+ query("UPDATE events SET feedback_delay_minutes=120,end_at=now()-interval '1 minute' WHERE id=?",[$roomEventId]);
+ expectOperator($request($feedbackPath)[0]===200,'Feedback stays available when a short event ends before its threshold.');
  expectOperator(file_put_contents(PARTICIPANT_MAIL,"<?php return ['mode'=>'graph'];",LOCK_EX)!==false,'Cannot restore test mail mode.');
 
  if(getenv('EVENTIZER_TEST_BROWSER')==='1'){
