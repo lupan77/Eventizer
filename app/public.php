@@ -190,10 +190,10 @@ function publicCatalog(string $route): void {
   ORDER BY (NOT manually_completed AND end_at>CURRENT_TIMESTAMP) DESC,featured DESC,
   CASE WHEN NOT manually_completed AND end_at>CURRENT_TIMESTAMP THEN start_at END,
   end_at DESC,id DESC LIMIT 4");
- page('Eventi',homeBannerMarkup().'<section id=eventi class=featured-events><h2>In evidenza</h2>'.cards($featured,showEndTime:true).'</section>',catalogSeo('home'));
+ page('Eventi',homeBannerMarkup().'<section id=eventi class=featured-events><h2>In evidenza</h2>'.cards($featured).'</section>',catalogSeo('home'));
 }
 
-function cards(array $events,bool $showEndTime=false): string {
+function cards(array $events): string {
  if(!$events)return '<p class=catalog-empty>Nessun evento da mostrare.</p>';
  $s='<div class="cards catalog-grid">';
  foreach($events as $e){
@@ -206,7 +206,7 @@ function cards(array $events,bool $showEndTime=false): string {
    (eventHasCover($e)?publicCoverMarkup((int)$e['id'],'event-card-image'):
     '<div class="event-art art-'.(crc32($e['slug'])%4).'" aria-hidden=true></div>');
   $s.='<article class="surface event-card"><a class=cover-link href="'.h($href).'" tabindex="-1" aria-hidden=true>'.$art.'</a><div class=card-content>'.
-   '<p class=event-date>'.h($past?'Evento concluso':formatEventTime($e['start_at'],$showEndTime?$e['end_at']:null)).'</p><h3><a href="'.h($href).'">'.h($e['title']).'</a></h3>'.
+   '<p class=event-date>'.h($past?'Evento concluso':formatEventTime($e['start_at'],$e['end_at'])).'</p><h3><a href="'.h($href).'">'.h($e['title']).'</a></h3>'.
    '<p>'.h(eventLocation($e)).'</p>'.
    '</div></article>';
  }

@@ -54,14 +54,12 @@ try{
   'venue'=>'','online_url'=>'','test_only'=>false,'cover_present'=>false];
  $upcoming=['start_at'=>'2099-04-09T07:00:00Z','end_at'=>'2099-04-09T15:00:00Z']+$event;
  $overnight=['end_at'=>'2099-04-09T23:00:00Z']+$upcoming;
- checkBanner(str_contains(cards([$upcoming],showEndTime:true),'<p class=event-date>09/04/2099 · 09:00 – 17:00</p>'),
-  'Home cards must show both times in Italian local time without repeating the same date.');
- checkBanner(str_contains(cards([$overnight],showEndTime:true),'<p class=event-date>09/04/2099 · 09:00 – 10/04/2099 · 01:00</p>'),
-  'Home cards must include the end date when the event crosses midnight in Italian local time.');
- checkBanner(str_contains(cards([['manually_completed'=>true]+$upcoming],showEndTime:true),'<p class=event-date>Evento concluso</p>'),
-  'Completed home cards must keep the completion label.');
- checkBanner(str_contains(cards([$upcoming]),'<p class=event-date>09/04/2099 · 09:00</p>'),
-  'Catalog cards must keep the existing date and start time.');
+ checkBanner(str_contains(cards([$upcoming]),'<p class=event-date>09/04/2099 · 09:00 – 17:00</p>'),
+  'Public event cards must show both times in Italian local time without repeating the same date.');
+ checkBanner(str_contains(cards([$overnight]),'<p class=event-date>09/04/2099 · 09:00 – 10/04/2099 · 01:00</p>'),
+  'Public event cards must include the end date when the event crosses midnight in Italian local time.');
+ checkBanner(str_contains(cards([['manually_completed'=>true]+$upcoming]),'<p class=event-date>Evento concluso</p>'),
+  'Completed public event cards must keep the completion label.');
  routeEvent($event);
  $social=['hash'=>str_repeat('a',64),'alt'=>'Event image'];
  $default=PRODUCT_URL.'/assets/global-azure.jpg';
