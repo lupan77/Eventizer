@@ -408,6 +408,7 @@ main.account-entry { max-width:675px; }
 .ticket-card p{margin:0;color:var(--muted)}
 .ticket-qr{display:block;width:min(100%,13rem);height:auto;padding:.45rem;background:#fff;border-radius:10px}
 .desk-scan form+p{margin-top:1rem}
+.desk-scan>button,.desk-scan>form>button{display:flex;width:fit-content;margin-inline:auto}
 .desk-searchbar{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1.3fr) minmax(0,.65fr) auto}
 @media(max-width:760px){
  .desk-searchbar{grid-template-columns:repeat(2,minmax(0,1fr))}
