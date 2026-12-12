@@ -76,9 +76,9 @@ query("UPDATE events SET contact_email='info@example.test',kofi_enabled=true,kof
  [$events['conference']]);
 $event=publicSponsorRequest($path.'?invito=A1234');
 $sponsor=publicSponsorRequest($sponsorPath.'?invito=A1234');
-checkPublicSponsors(preg_match('~>Iscrizione</a></div><nav[^>]+><a[^>]+>Agenda</a><a[^>]+href="'.$sponsorPath.
- '\?invito=A1234">Sponsor</a><a[^>]+>Calendario</a><a[^>]+>Share</a><a[^>]+>Contatti</a><a[^>]+href="https://ko-fi.com/Custom123"[^>]*>Supportaci</a>~',$event)===1,
- 'The public menu must retain the Sponsor invitation and place the enabled Ko-fi link last.');
+checkPublicSponsors(preg_match('~>Vedi iscrizione</a></div><nav[^>]+><a[^>]+>Agenda</a><a[^>]+href="'.$sponsorPath.
+ '\?invito=A1234">Sponsor</a><a[^>]+>Calendario</a><a[^>]+>Share</a><a[^>]+>Contatti</a><a[^>]+href="https://ko-fi.com/Custom123"[^>]*><span aria-hidden=true>&#x2661;</span> Supportaci</a>~',$event)===1,
+ 'The public menu must show Vedi iscrizione, retain the Sponsor invitation and place the enabled Ko-fi link last.');
 checkPublicSponsors(str_contains($sponsor,'class="event-header-image"')&&str_contains($sponsor,'<h1>Global Azure &amp; CollabDays 2027</h1>')&&
  str_contains($sponsor,'href="'.$path.'?invito=A1234#agenda"')&&str_contains($sponsor,'href="'.$path.'?invito=A1234#condividi"')&&
  str_contains($sponsor,'href="'.$path.'/iscriviti?invito=A1234"')&&!str_contains($sponsor,'id=agenda'),
