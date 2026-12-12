@@ -122,9 +122,13 @@ function cancellationNoticeCurrent(array $cancellation): bool {
 }
 
 function expireQueuedMail(): void {
+ query("UPDATE mail_outbox SET state='uncertain',lease=NULL,lease_until=NULL,
+  last_result='Il worker si è interrotto durante l’invio. Verifica la traccia Exchange prima di riprovare.'
+  WHERE state='processing' AND dispatch_started AND lease_until<=clock_timestamp()");
  query("UPDATE mail_outbox SET state='expired',payload=NULL,lease=NULL,lease_until=NULL
-  WHERE expires_at<=clock_timestamp() AND state IN ('queued','simulated','processing')
-  AND (state<>'processing' OR lease_until<=clock_timestamp())");
+  WHERE expires_at<=clock_timestamp() AND (state IN ('queued','simulated') OR
+   (state='processing' AND NOT dispatch_started AND lease_until<=clock_timestamp()))");
+ query("UPDATE mail_outbox SET payload=NULL WHERE state='uncertain' AND payload IS NOT NULL AND expires_at<=clock_timestamp()");
 }
 
 function processOneMail(array $settings,int $id=0,?callable $transport=null): ?array {
@@ -134,7 +138,8 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null): ?a
  $lease=bin2hex(random_bytes(16));
  $row=one("UPDATE mail_outbox SET state='processing',attempts=attempts+1,lease=?,lease_until=clock_timestamp()+interval '2 minutes'
   WHERE id=(SELECT id FROM mail_outbox WHERE transport IN (?, 'live') AND expires_at>clock_timestamp()
-   AND ((state='queued' AND ready_at<=clock_timestamp()) OR (state='processing' AND lease_until<=clock_timestamp()))".
+   AND ((state='queued' AND ready_at<=clock_timestamp()) OR
+    (state='processing' AND NOT dispatch_started AND lease_until<=clock_timestamp()))".
    ($id?' AND id=?':'')."
    ORDER BY CASE WHEN kind='code' THEN 0 ELSE 1 END,id LIMIT 1 FOR UPDATE SKIP LOCKED)
   RETURNING *",$id?[$lease,$mode,$id]:[$lease,$mode]);
@@ -144,7 +149,7 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null): ?a
    ready_at=clock_timestamp()+CAST(? AS integer)*interval '1 second' WHERE id=? AND lease=?",[$wait,$row['id'],$lease]);
   return null;
  }
- $state='accepted';$detail='Accettata da Microsoft Graph.';$delay=0;
+ $state='accepted';$detail='Accettata da Microsoft Graph.';$delay=0;$dispatchStarted=false;
  try{
   $message=json_decode(openMailData($row['payload'],'message'),true,8,JSON_THROW_ON_ERROR);
   $ticket=$message['ticket']??null;
@@ -197,6 +202,9 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null): ?a
      ]);
     }
    }
+   $dispatchStarted=query("UPDATE mail_outbox SET dispatch_started=true
+    WHERE id=? AND lease=? AND lease_until>clock_timestamp() AND expires_at>clock_timestamp()",[$row['id'],$lease])->rowCount()===1;
+   if(!$dispatchStarted)return null;
    if($transport)$transport($row['recipient'],$message['subject'],$body,$html,$images);
    else sendGraphMail($settings['graph'],$row['recipient'],$message['subject'],$body,null,$html,$images);
   }
@@ -204,17 +212,18 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null): ?a
   $delay=max(15*2**min(6,(int)$row['attempts']-1),$failure->delay);
   if($failure->throttled)pauseMailDispatch($delay);
   $canRetry=$failure->retry&&(int)$row['attempts']<5&&($row['expires_at']==='infinity'||time()+$delay<strtotime($row['expires_at']));
-  $state=$canRetry?'queued':'failed';
+  $state=$failure->uncertain?'uncertain':($canRetry?'queued':'failed');
   $detail=$failure->getMessage();
  }catch(Throwable $exception){
-  $state='failed';
-  $detail='Errore del servizio email. Controlla la configurazione sul server.';
+  $state=$dispatchStarted?'uncertain':'failed';
+  $detail=$dispatchStarted?'Esito della richiesta di invio sconosciuto. Verifica la traccia Exchange.':
+   'Errore del servizio email. Controlla la configurazione sul server.';
   error_log('AMV email, errore interno. '.$exception::class);
  }
- query("UPDATE mail_outbox SET state=?,last_result=?,payload=?,lease=NULL,lease_until=NULL,
+ query("UPDATE mail_outbox SET state=?,last_result=?,payload=?,lease=NULL,lease_until=NULL,dispatch_started=false,
   ready_at=clock_timestamp()+CAST(? AS integer)*interval '1 second'
   WHERE id=? AND lease=?",
-  [$state,$detail,$state==='queued'?$row['payload']:null,$state==='queued'?$delay:0,$row['id'],$lease]);
+  [$state,$detail,in_array($state,['queued','uncertain'],true)?$row['payload']:null,$state==='queued'?$delay:0,$row['id'],$lease]);
  return ['state'=>$state,'detail'=>$detail];
 }
 

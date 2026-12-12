@@ -70,6 +70,14 @@ function waitlistHolds(int $eventId,int $exceptAccount=0): int {
 function promoteWaitlist(array $event): void {
  if(!waitlistOpen($event))return;
  $id=(int)$event['id'];
+ if(mailMode(participantMailSettings())==='graph'){
+  $unnotified=rows('SELECT w.account_id,w.offer_until,a.email FROM event_waitlist w
+   JOIN portal_accounts a ON a.id=w.account_id
+   WHERE w.event_id=? AND NOT w.expired AND w.offer_until>clock_timestamp() AND w.notified_at IS NULL
+   AND NOT a.email_unverified AND NOT a.test_only
+   ORDER BY w.offer_until,w.account_id LIMIT 25',[$id]);
+  foreach($unnotified as $offer)queueWaitlistOffer($event,(int)$offer['account_id'],$offer['email'],$offer['offer_until']);
+ }
  query('UPDATE event_waitlist SET expired=true WHERE event_id=? AND NOT expired AND offer_until<=clock_timestamp()',[$id]);
  $free=(int)$event['capacity']-eventFilled($id)-waitlistHolds($id);
  if($free<=0)return;
@@ -219,13 +227,16 @@ function queueEventOperations(): array {
     ($exception instanceof DomainException?$exception->getMessage():$exception::class.'.');
   }
  };
+ $recoverOffers=mailMode(participantMailSettings())==='graph';
  $list=rows('SELECT id FROM events WHERE waitlist_enabled AND published AND NOT archived AND start_at>clock_timestamp()
   AND NOT test_only AND NOT manually_completed
   AND (registrations_open_at IS NULL OR registrations_open_at<=clock_timestamp())
   AND coalesce(registrations_close_at,end_at)>clock_timestamp()
-  AND EXISTS(SELECT 1 FROM event_waitlist WHERE event_id=events.id AND NOT expired
-   AND (offer_until IS NULL OR offer_until<=clock_timestamp()))
-  ORDER BY start_at,id');
+  AND EXISTS(SELECT 1 FROM event_waitlist w JOIN portal_accounts a ON a.id=w.account_id
+   WHERE w.event_id=events.id AND NOT w.expired
+   AND (w.offer_until IS NULL OR w.offer_until<=clock_timestamp() OR
+    (CAST(? AS boolean) AND w.notified_at IS NULL AND NOT a.email_unverified AND NOT a.test_only)))
+  ORDER BY start_at,id',[(int)$recoverOffers]);
  foreach($list as $item)$prepare('lista d’attesa',(int)$item['id'],static function()use($item){
   $event=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$item['id']]);
   if($event)promoteWaitlist($event);

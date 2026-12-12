@@ -153,7 +153,7 @@ function finishAdminMfa(array $user,array $context): never {
   continueParticipantSignIn($context['event'],$context['destination'],$context['invite'],$context['room']??null);
  }
  $event=$context['event']?event($context['event']):null;
- if(!staffRouteAllowed($user,$context['route'],$event))error(403,'Accesso non più abilitato.');
+ if(!staffRouteAllowed($user,$context['route'],$event,$context['destination']))error(403,'Accesso non più abilitato.');
  finishStaffLogin($user,$context,true);
 }
 

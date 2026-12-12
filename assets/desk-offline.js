@@ -1,7 +1,8 @@
 (() => {
     const desk = document.querySelector("#desk-offline");
     if (!desk) return;
-    if (!matchMedia("(max-width: 760px), (hover: none) and (pointer: coarse)").matches) {
+    let recovering = desk.dataset.recovery === "1";
+    if (!recovering && !matchMedia("(max-width: 760px), (hover: none) and (pointer: coarse)").matches) {
         location.replace(desk.dataset.desktopScan);
         return;
     }
@@ -87,10 +88,14 @@
     }
 
     function ready() {
-        return !blocked && Date.now() - syncedAt < MAX_AGE;
+        return !recovering && !blocked && Date.now() - syncedAt < MAX_AGE;
     }
 
     function refreshControls() {
+        if (recovering) {
+            camera.hidden = true;
+            reprint.hidden = true;
+        }
         camera.disabled = !ready() || !video.hidden;
         if (!ready()) roster.clear();
     }
@@ -129,7 +134,7 @@
                         csrf: submittedCsrf, station,
                         pending: Math.min(waiting.length, 500),
                         scans: JSON.stringify(scans.map(({key, hash, person}) => ({key, hash, person}))),
-                        roster: snapshot ? "1" : "0"
+                        roster: snapshot && !recovering ? "1" : "0"
                     })
                 });
                 if (!refreshed && (response.status === 400 || response.status === 401 || response.redirected)) {
@@ -146,7 +151,11 @@
                     throw new Error("Sync unavailable");
                 }
                 const data = await response.json();
-                if (snapshot) {
+                if (data.recovery === true) {
+                    recovering = true;
+                    snapshot = false;
+                    refreshControls();
+                } else if (snapshot && !recovering) {
                     roster = new Map(data.roster);
                     syncedAt = Date.now();
                     snapshot = false;
@@ -172,14 +181,17 @@
                 if (!scans.length || !queue().length) break;
             }
             retry.hidden = true;
-            if (!latestKey && scanResult.dataset.initial === "1") {
+            if (recovering) {
+                scanResult.textContent = "Desk chiuso. Nessuna scansione in attesa su questo dispositivo.";
+            } else if (!latestKey && scanResult.dataset.initial === "1") {
                 scanResult.textContent = "";
                 delete scanResult.dataset.initial;
             }
             if (scanResult.textContent === syncError) scanResult.textContent = "";
             return true;
         } catch {
-            if (!ready()) scanResult.textContent = "Connessione necessaria per iniziare.";
+            if (recovering) scanResult.textContent = "Recupero non riuscito. Verifica la rete e usa il dispositivo e l’account originali.";
+            else if (!ready()) scanResult.textContent = "Connessione necessaria per iniziare.";
             else if (latestKey) scanResult.textContent = "Scansione in coda. Non ancora confermata.";
             else scanResult.textContent = syncError;
             retry.hidden = false;

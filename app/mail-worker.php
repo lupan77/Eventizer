@@ -36,7 +36,7 @@ try{
   $settings=participantMailSettings();
   $message=processOneMail($settings);
   if($message!==null){
-   if(in_array($message['state'],['failed','queued'],true))recordMailWorkerError($message['detail']);
+   if(in_array($message['state'],['failed','queued','uncertain'],true))recordMailWorkerError($message['detail']);
    $count++;
    continue;
   }

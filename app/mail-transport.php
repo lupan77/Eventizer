@@ -109,7 +109,8 @@ function graphRequest(string $url,string $data,array $headers): array {
  $status=(int)curl_getinfo($handle,CURLINFO_RESPONSE_CODE);
  $errno=curl_errno($handle);
  curl_close($handle);
- if($ok===false)throw new MailSendFailure('Connessione HTTPS a Microsoft non riuscita (cURL '.$errno.').',true);
+ if($ok===false)throw new MailSendFailure('Connessione HTTPS a Microsoft non riuscita (cURL '.$errno.').',true,
+  uncertain:!in_array($errno,[CURLE_COULDNT_RESOLVE_PROXY,CURLE_COULDNT_RESOLVE_HOST,CURLE_COULDNT_CONNECT],true));
  return ['status'=>$status,'body'=>$body,'retry'=>$retry];
 }
 
@@ -143,7 +144,12 @@ function sendGraphMail(array $settings,string $to,string $subject,string $body,?
   $form=http_build_query(['client_id'=>$settings['client'],'scope'=>'https://graph.microsoft.com/.default',
    'grant_type'=>'client_credentials','client_assertion_type'=>'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
    'client_assertion'=>graphAssertion($settings,$credential,$tokenUrl)]);
-  $answer=$request($tokenUrl,$form,['Content-Type: application/x-www-form-urlencoded']);
+  try{
+   $answer=$request($tokenUrl,$form,['Content-Type: application/x-www-form-urlencoded']);
+  }catch(MailSendFailure $failure){
+   if(!$failure->uncertain)throw $failure;
+   throw new MailSendFailure($failure->getMessage(),$failure->retry,$failure->delay,throttled:$failure->throttled);
+  }
   if($answer['status']!==200)graphFailure('Microsoft Entra',$answer);
   $response=json_decode($answer['body'],true);
   $access=$response['access_token']??null;
@@ -162,10 +168,10 @@ function sendGraphMail(array $settings,string $to,string $subject,string $body,?
   $answer=$request($endpoint,json_encode(['message'=>$message,'saveToSentItems'=>true],JSON_THROW_ON_ERROR),
    ['Content-Type: application/json','Authorization: Bearer '.$token['value']]);
  }catch(MailSendFailure $failure){
-  if($html)throw new MailSendFailure('Esito della richiesta di invio sconosciuto. Verifica la traccia Exchange.',false,0,true);
+  if($failure->uncertain)throw new MailSendFailure('Esito della richiesta di invio sconosciuto. Verifica la traccia Exchange.',uncertain:true);
   throw $failure;
  }
- if($html&&($answer['status']===408||$answer['status']>=500))
+ if($answer['status']===408||$answer['status']>=500)
   throw new MailSendFailure('Microsoft Graph ha risposto HTTP '.$answer['status'].' durante l’invio. Verifica la traccia Exchange.',false,0,true);
  if($answer['status']===401)unset($tokens[$cacheKey]);
  if($answer['status']!==202)graphFailure('Microsoft Graph',$answer);

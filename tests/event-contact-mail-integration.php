@@ -74,4 +74,24 @@ $deliveries=[];
 query("UPDATE events SET contact_email='' WHERE id=?",[$id]);
 checkContactMail(bookEvent($id,$account,$details,false)&&$process()==='accepted'&&$process()===null&&
  array_keys($deliveries)===[$address],'Without a public contact address, only the participant receives a registration confirmation.');
+
+$addMail=static fn()=>enqueuePortalMail('live','code',$address,'Test','Test',time()+300);
+$uncertain=$addMail();
+$failed=$addMail();
+$settings=['mode'=>'graph'];
+checkContactMail(processOneMail($settings,$uncertain,static fn()=>throw new MailSendFailure('Unknown',uncertain:true))['state']==='uncertain'&&
+ processOneMail($settings,$failed,static fn()=>throw new MailSendFailure('Rejected'))['state']==='failed'&&
+ one('SELECT payload FROM mail_outbox WHERE id=?',[$uncertain])['payload']!==null&&
+ one('SELECT payload FROM mail_outbox WHERE id=?',[$failed])['payload']===null&&$process($uncertain)===null,
+ 'An uncertain send must keep its encrypted payload until expiry and must not retry automatically.');
+$interrupted=$addMail();
+$notDispatched=$addMail();
+query("UPDATE mail_outbox SET state='processing',lease_until=clock_timestamp()-interval '1 second',
+ dispatch_started=(id=?) WHERE id IN (?,?)",[$interrupted,$interrupted,$notDispatched]);
+checkContactMail($process($interrupted)===null&&one('SELECT state FROM mail_outbox WHERE id=?',[$interrupted])['state']==='uncertain'&&
+ $process($notDispatched)==='accepted','Only the interrupted preparation may be retried automatically.');
+query('UPDATE mail_outbox SET expires_at=clock_timestamp() WHERE id=?',[$uncertain]);
+expireQueuedMail();
+checkContactMail(one('SELECT state,payload FROM mail_outbox WHERE id=?',[$uncertain])===['state'=>'uncertain','payload'=>null],
+ 'Normal expiry must purge the encrypted message but preserve the uncertain outcome.');
 echo "Event contact mail integration checks passed.\n";
