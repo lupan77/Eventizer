@@ -4,7 +4,7 @@ defined('AMV') || exit;
 
 const GAMIFICATION_RULES=[
  'checkin'=>['Check-in all’evento','Registra il tuo arrivo al desk. L’accredito è automatico.'],
- 'sponsor'=>['Rubrica Sponsor','Fatti inserire nella rubrica di uno sponsor. Vale una volta per sponsor.'],
+ 'sponsor'=>['Rubrica Sponsor','Fatti inserire nella rubrica di uno sponsor.'],
  'feedback'=>['Feedback sull’evento','Invia il questionario dell’evento.'],
  'explore'=>['Esplora l’evento','Entra nella rubrica di 2 sponsor e accedi a 2 track.'],
  'tracks'=>['Fuori dal track','Registra la presenza a 2 track diverse.'],
