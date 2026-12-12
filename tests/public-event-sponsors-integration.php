@@ -71,14 +71,17 @@ $inactiveId=one("INSERT INTO sponsors(event_id,name,active,logo) VALUES(?,'Hidde
 
 $path='/eventi/conference';
 $sponsorPath=$path.'/sponsor';
-checkPublicSponsors(!str_contains(publicSponsorRequest($path),'event-kofi-button'),'Ko-fi must be disabled by default.');
+$anonymous=publicSponsorRequest($path);
+checkPublicSponsors(!str_contains($anonymous,'event-kofi-button'),'Ko-fi must be disabled by default.');
+checkPublicSponsors(str_contains($anonymous,'href="'.$path.'/iscriviti">Iscriviti</a></div><nav'),
+ 'An anonymous visitor without an invitation must see Iscriviti.');
 query("UPDATE events SET contact_email='info@example.test',kofi_enabled=true,kofi_code='Custom123' WHERE id=?",
  [$events['conference']]);
 $event=publicSponsorRequest($path.'?invito=A1234');
 $sponsor=publicSponsorRequest($sponsorPath.'?invito=A1234');
-checkPublicSponsors(preg_match('~>Vedi iscrizione</a></div><nav[^>]+><a[^>]+>Agenda</a><a[^>]+href="'.$sponsorPath.
+checkPublicSponsors(preg_match('~href="'.$path.'/iscriviti\?invito=A1234">Iscriviti</a></div><nav[^>]+><a[^>]+>Agenda</a><a[^>]+href="'.$sponsorPath.
  '\?invito=A1234">Sponsor</a><a[^>]+>Calendario</a><a[^>]+>Share</a><a[^>]+>Contatti</a><a[^>]+href="https://ko-fi.com/Custom123"[^>]*><span aria-hidden=true>&#x2661;</span>&nbsp;Supportaci</a>~',$event)===1,
- 'The public menu must show Vedi iscrizione, retain the Sponsor invitation and place the enabled Ko-fi link last.');
+ 'The public menu must show Iscriviti, retain the invitation in both links and place the enabled Ko-fi link last.');
 checkPublicSponsors(str_contains($sponsor,'class="event-header-image"')&&str_contains($sponsor,'<h1>Global Azure &amp; CollabDays 2027</h1>')&&
  str_contains($sponsor,'href="'.$path.'?invito=A1234#agenda"')&&str_contains($sponsor,'href="'.$path.'?invito=A1234#condividi"')&&
  str_contains($sponsor,'href="'.$path.'/iscriviti?invito=A1234"')&&!str_contains($sponsor,'id=agenda'),
@@ -124,6 +127,14 @@ foreach([$attendee,$other] as $email){
  $people[$email]=one("INSERT INTO people(event_id,portal_account_id,email,first_name,last_name,badge,registered,checked_in)
   VALUES(?,?,?,'Test','Participant',?,true,now()) RETURNING id",[$private,$account['id'],$email,bin2hex(random_bytes(16))])['id'];
 }
+checkPublicSponsors(str_contains(publicSponsorRequest($path,200,$other),'href="'.$path.'/iscriviti">Iscriviti</a></div><nav'),
+ 'A signed-in participant without a booking for this event must see Iscriviti.');
+query("INSERT INTO people(event_id,portal_account_id,email,first_name,last_name,badge,registered)
+ SELECT ?,id,email,'Test','Participant',?,true FROM portal_accounts WHERE identity_email=?",
+ [$events['conference'],bin2hex(random_bytes(16)),$attendee]);
+checkPublicSponsors(str_contains(publicSponsorRequest($path.'?invito=A1234',200,$attendee),
+ 'href="/i-miei-eventi/conference">Vedi iscrizione</a></div><nav'),
+ 'A participant already registered for this event must see Vedi iscrizione, even with an invitation.');
 foreach([$stand['id'],$textStand] as $id)
  query('INSERT INTO contacts(event_id,sponsor_id,person_id) VALUES(?,?,?)',[$private,$id,$people[$attendee]]);
 $detailsPath='/i-miei-eventi/private';
@@ -159,7 +170,7 @@ checkPublicSponsors(str_contains(publicSponsorRequest($bookPath,200,$other),'Nes
  'A different participant registered at the same event must see an empty address book.');
 publicSponsorRequest($logoPath,404,$other);
 publicSponsorRequest($logoPath,303);
-publicSponsorRequest('/i-miei-eventi/conference/rubrica',404,$attendee);
+publicSponsorRequest('/i-miei-eventi/conference/rubrica',404,$other);
 
 $emptySponsor=one("INSERT INTO sponsors(event_id,name) VALUES(?,'Stand senza storico') RETURNING id",[$events['conference']])['id'];
 $downloadSponsor=one("INSERT INTO sponsors(event_id,name) VALUES(?,'Stand con download') RETURNING id",[$private])['id'];
