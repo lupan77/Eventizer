@@ -491,6 +491,9 @@ try{
   one("SELECT 1 FROM gamification_points WHERE event_id=? AND kind='mission' AND target='all_rooms'",[$roomEventId])!==null,
   'The room confirmation must record the visit and redirect to the updated balance.');
  $leaderboard=$request($roomBalance.'/classifica');
+ expectOperator(substr_count($leaderboard[1],'href="'.$roomBalance.'"')===1&&
+  str_contains($leaderboard[1],'href="'.$roomBalance.'" aria-current=page>Saldo punti</a>'),
+  'The points tab must be the only link back to the balance from the leaderboard.');
  expectOperator($leaderboard[0]===200&&str_contains($leaderboard[1],'Room Participant (tu)')&&
   !str_contains($leaderboard[1],'name=join')&&!str_contains($leaderboard[1],'La partecipazione alla classifica')&&
   !str_contains($leaderboard[1],'Chi ottiene punti entra automaticamente in classifica')&&

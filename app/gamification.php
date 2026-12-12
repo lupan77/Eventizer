@@ -248,8 +248,7 @@ function participantGamification(array $event,array $account,bool $ranking,bool 
  $GLOBALS['event_assets']=true;
  $body='<article class="participant-area booking-detail">'.participantEventHeader($event,'points');
  if($ranking){
-  $body.='<div class=toolbar>'.a('participant-gamification','Torna al saldo punti',$params).'</div>'.
-   gamificationRanking($id,$person);
+  $body.=gamificationRanking($id,$person);
  }else{
   $earned=rows("SELECT kind,target,label,points FROM gamification_points
    WHERE event_id=? AND person_id=? ORDER BY earned_at DESC,kind,target",
