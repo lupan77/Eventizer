@@ -29,15 +29,23 @@ function recordEventReferralClick(int $eventId,string $ref,string $device,string
   eventReferralKey($eventId,'network',$network)]);
 }
 
-function eventReferral(int $eventId,?string $encodedRef): never {
+function eventReferral(int $eventId,?string $encodedRef,bool $isPost): never {
  $ref=$encodedRef===null?'':rawurldecode($encodedRef);
  if(!preg_match('/\A[^\p{Cc}]{1,120}\z/u',$ref)||!preg_match('/\S/u',$ref))
   error(404,'Link referral non valido.');
  $event=event($eventId);
  if(!publicEventVisible($event))error(404,'Evento non disponibile.');
- // Browser activation excludes speculative loads and ordinary link previews, not all automation.
- if(!eventCompleted($event)&&($_SERVER['HTTP_SEC_FETCH_USER']??null)==='?1'&&
-  ($network=eventReferralNetwork($_SERVER['REMOTE_ADDR']??''))!==null){
+ if(!eventCompleted($event)&&($network=eventReferralNetwork($_SERVER['REMOTE_ADDR']??''))!==null){
+  // A pasted URL may lack browser activation. Require a CSRF-protected confirmation rather than counting previews.
+  if(!$isPost&&($_SERVER['HTTP_SEC_FETCH_USER']??null)!=='?1'){
+   $title='Link Referral';
+   page($title,heading($title,$event['title']).'<section class="surface setup">'.
+    '<p>Conferma il clic sul link Referral per aprire la scheda dell’evento.</p>'.
+    post('event-referral',['e'=>$eventId,'ref'=>$ref]).
+    '<div class=row><button>Conferma e prosegui</button>'.
+    a('event','Prosegui senza confermare',['e'=>$eventId],'button secondary').'</div></form></section>');
+   exit;
+  }
   $device=eventReferralDevice()??bin2hex(random_bytes(32));
   recordEventReferralClick($eventId,$ref,$device,$network);
   $_SESSION['event_referral_device']=$device;
