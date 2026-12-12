@@ -352,7 +352,9 @@ function stand(string $r,bool $p): void {
   if(!is_string($kind)||!($available[$kind]??false))error(403,'CSV non disponibile per questo sponsor.');
   $select='SELECT p.first_name,p.last_name,'.STAND_COMPANY.' AS company,'.STAND_JOB.' AS job,p.email';
   $data=match($kind){
-   'contacts'=>rows($select.',c.notes,c.tags,assignee.name AS assignee,c.follow_up'.STAND_CONTACTS.
+   'contacts'=>rows($select.",c.notes,c.tags,assignee.name AS assignee,c.follow_up,
+    to_char(c.appointment_at AT TIME ZONE 'Europe/Rome','YYYY-MM-DD') AS appointment_date,
+    to_char(c.appointment_at AT TIME ZONE 'Europe/Rome','HH24:MI') AS appointment_time,c.appointment_mode".STAND_CONTACTS.
     ' ORDER BY p.last_name,p.first_name,p.id',[$sid,$eid]),
    'registrants'=>rows($select.' FROM people p'.STAND_PROFILE.' WHERE p.event_id=? AND p.registered
     AND (p.checked_in IS NOT NULL OR p.sharing_registrants) AND '.SPONSOR_CONSENT.' ORDER BY p.last_name,p.first_name,p.id',[$eid]),
@@ -366,8 +368,11 @@ function stand(string $r,bool $p): void {
   });
   $columns=['Nome','Cognome','Azienda','Ruolo','Email'];
   if($kind==='contacts'){
-   array_push($columns,'Note','Tag','Assegnatario','Stato');
-   foreach($data as &$row)$row['follow_up']=SPONSOR_FOLLOW_UP[$row['follow_up']];
+   array_push($columns,'Note','Tag','Assegnatario','Stato','Data appuntamento','Orario appuntamento (ora italiana)','Modalità appuntamento');
+   foreach($data as &$row){
+    $row['follow_up']=SPONSOR_FOLLOW_UP[$row['follow_up']];
+    if($row['appointment_mode']!==null)$row['appointment_mode']=STAND_APPOINTMENT_MODES[$row['appointment_mode']];
+   }
    unset($row);
   }
   csv(match($kind){'contacts'=>'contatti-sponsor.csv','registrants'=>'iscritti-sponsor.csv','present'=>'presenze-sponsor.csv'},$columns,$data);
