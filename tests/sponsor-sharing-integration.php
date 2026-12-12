@@ -290,11 +290,15 @@ checkSponsorSharing(one('SELECT company,job FROM portal_accounts WHERE id=?',[$a
 $saveContact=fn(array $post): string=>runSponsorRequest('stand-contact',$firstStand['s'],$person,post:$post+[
  'notes'=>'Saved note','tags'=>'Demo, Call','follow_up'=>'in_progress','assignee'=>(string)$candidateUser]);
 $downloadAppointment=fn(): string=>runSponsorRequest('stand-appointment',$firstStand['s'],$person);
+$readSponsorCsv=fn(string $csv): array=>array_map(fn(string $line): array=>str_getcsv($line,escape:''),
+ explode("\n",rtrim(substr($csv,3),"\n")));
 $saveContact(['revision'=>'3','remove_appointment'=>'1','appointment_date'=>'2027-07-14',
  'appointment_time'=>'14:30','appointment_mode'=>'online']);
+$withoutAppointment=$readSponsorCsv(runSponsorRequest('stand-csv',$firstStand['s'],$person,'contacts'));
 checkSponsorSharing(str_contains($downloadAppointment(),'Appuntamento non disponibile')&&
- !str_contains(runSponsorRequest('stand-contact',$firstStand['s'],$person),'Scarica appuntamento (.ics)'),
- 'Removing an appointment must also remove its download, even when the form includes the old fields.');
+ !str_contains(runSponsorRequest('stand-contact',$firstStand['s'],$person),'Scarica appuntamento (.ics)')&&
+ count($withoutAppointment[1])===count($withoutAppointment[0])&&array_slice($withoutAppointment[1],-3)===['','',''],
+ 'Removing an appointment must remove its download and clear the CSV cells.');
 $invalidAppointment=$saveContact(['revision'=>'4','appointment_date'=>'2027-07-15','notes'=>'Unsaved draft']);
 checkSponsorSharing(str_contains($invalidAppointment,'indica una data')&&
  str_contains($invalidAppointment,'href="#stand-appointment">Torna al modulo</a>')&&
@@ -327,6 +331,16 @@ foreach(['contacts','registrants','present'] as $kind){
  $output=runSponsorRequest('stand-csv',$firstStand['s'],$person,$kind);
  checkSponsorSharing(str_contains($output,'Blocked,Participant,"New company","New role",blocked@example.test')&&
   !str_contains($output,'Event company'),'Each sponsor CSV must prefer the verified profile: '.$kind);
+ [$columns,$contactRow]=$readSponsorCsv($output);
+ if($kind==='contacts'){
+  checkSponsorSharing(array_slice($columns,5)===['Note','Tag','Assegnatario','Stato',
+   'Data appuntamento','Orario appuntamento (ora italiana)','Modalità appuntamento']&&
+   count($contactRow)===count($columns)&&array_slice($contactRow,-3)===['2027-08-03','11:15','In presenza'],
+   'The stand contact export must include all appointment fields in Italian local time.');
+ }else{
+  checkSponsorSharing($columns===['Nome','Cognome','Azienda','Ruolo','Email']&&count($contactRow)===5,
+   'Extended sponsor exports must not include private stand fields: '.$kind);
+ }
 }
 query("UPDATE portal_accounts SET company=' ' WHERE id=?",[$account]);
 foreach(['contacts','registrants','present'] as $kind)
@@ -356,7 +370,8 @@ checkSponsorSharing(str_contains(runSponsorRequest('stand-contact',$firstStand['
 query('UPDATE people SET sharing=false WHERE id=?',[$person]);
 checkSponsorSharing(!completeStandProfile($firstStand,$person,'Revoked company',''),
  'A stand must not complete a contact after sharing is revoked.');
-checkSponsorSharing(str_contains(runSponsorRequest('stand-appointment',$firstStand['s'],$person),'Appuntamento non disponibile'),
- 'Revoking sharing must also stop appointment downloads.');
+checkSponsorSharing(str_contains(runSponsorRequest('stand-appointment',$firstStand['s'],$person),'Appuntamento non disponibile')&&
+ !str_contains(runSponsorRequest('stand-csv',$firstStand['s'],$person,'contacts'),'blocked@example.test'),
+ 'Revoking sharing must also stop appointment downloads and remove the contact from the export.');
 
 echo "Sponsor sharing integration checks passed.\n";
