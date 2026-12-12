@@ -5,6 +5,7 @@ const STORAGE = __DIR__.'/../storage';
 const STATE = STORAGE.'/config.php';
 const PRODUCT_NAME = 'Eventizer';
 const PRODUCT_URL = 'https://eventizer.it';
+const EVENT_FEEDBACK_DEFAULT_DELAY_MINUTES=120;
 const PASSWORD_RULES = 'Almeno 10 caratteri, con una maiuscola, un numero e un carattere speciale tra . , - _ ! @ # ? $ % & * + ; : =';
 date_default_timezone_set('Europe/Rome');
 

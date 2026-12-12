@@ -288,9 +288,12 @@ function eventEditorForm(int $id,array $event,bool $globalAdmin,string $tab,?arr
      '<option value=custom'.($customReminder?' selected':'').'>Personalizza messaggio</option></select></label>').
    ($reminderEndpoint&&!$reminderRecipient?'<p class=muted>Per inviare una prova servono Exchange Online attivo e un indirizzo di contatto salvato.</p>':'').
    (!$id?'<p class=muted>Salva l’evento per aprire l’anteprima completa e inviare una prova.</p>':'').
-   '</section><section class=surface data-event-panel=iscrizioni><h2>Feedback post-evento</h2>'.
-   $toggle('Chiedi un feedback ai presenti dopo l’evento','feedback_enabled',flag($event['feedback_enabled']??false)).
-   '<p class=muted>Il link «Lascia un feedback» compare in «I miei eventi» dopo la conclusione, solo per chi ha fatto il check-in e finché l’evento non è archiviato.</p>'.
+   '</section><section class=surface data-event-panel=iscrizioni><h2>Feedback evento</h2>'.
+   $toggle('Abilita il feedback per chi ha fatto il check-in','feedback_enabled',flag($event['feedback_enabled']??false)).
+   $input('Minuti dall’inizio prima di aprire il feedback','feedback_delay_minutes',
+    (string)($event['feedback_delay_minutes']??EVENT_FEEDBACK_DEFAULT_DELAY_MINUTES),'number',true,'min=0 max=2147483647 step=1').
+   '<p class=muted>Usa 0 per aprire il feedback all’inizio. Se l’evento si conclude prima della soglia, il feedback si apre alla conclusione. '.
+   'Il link in «I miei eventi» resta disponibile fino all’archiviazione.</p>'.
    '</section><section class=surface data-event-panel=desk><h2>Impostazioni Desk</h2>'.
    $toggle('Abilita Desk','desk_open',flag($event['desk_open']??false)).
    $input('Tentativi PIN per due minuti','pin_limit',(string)($event['pin_limit']??5),'number',true,'min=1 max=30').
@@ -361,6 +364,9 @@ function saveEventEditor(int $id): never {
  $offerHours=isset($_POST['waitlist_offer_hours'])?filter_var(eventEditorField('waitlist_offer_hours',8),FILTER_VALIDATE_INT,
   ['options'=>['min_range'=>1,'max_range'=>168]]):null;
  if($offerHours===false)throw new EventEditorFieldError('waitlist_offer_hours','Imposta da 1 a 168 ore per confermare un posto riservato.');
+ $feedbackDelay=array_key_exists('feedback_delay_minutes',$_POST)?
+  filter_var(eventEditorField('feedback_delay_minutes',10),FILTER_VALIDATE_INT,['options'=>['min_range'=>0,'max_range'=>2147483647]]):null;
+ if($feedbackDelay===false)throw new EventEditorFieldError('feedback_delay_minutes','Inserisci un numero intero di minuti non negativo.');
  $reminderBody=null;
  if(array_key_exists('reminder_body',$_POST)){
   $reminderBody=eventEditorValidate('reminder_body','reminderDraftBody');
@@ -397,7 +403,7 @@ function saveEventEditor(int $id): never {
   if($removeSocial)throw new EventEditorFieldError('social_image','Scegli se sostituire o rimuovere l’immagine social.');
  }
  if($remove&&$contents!==null)throw new EventEditorFieldError('cover','Scegli se sostituire o rimuovere l’immagine.');
- $id=atomic(function()use($id,$params,$contents,$remove,$socialImage,$removeSocial,$socialAlt,$days,$window,$reminderBody,$offerHours){
+ $id=atomic(function()use($id,$params,$contents,$remove,$socialImage,$removeSocial,$socialAlt,$days,$window,$reminderBody,$offerHours,$feedbackDelay){
   query('SELECT pg_advisory_xact_lock(68170425)');
   query('SELECT pg_advisory_xact_lock(68170434)');
   if(one('SELECT 1 FROM events WHERE slug=? AND id<>?',[$params['slug'],$id]))
@@ -444,8 +450,8 @@ function saveEventEditor(int $id): never {
     $params['capacity']<eventFilled($id)+$reserved)
     throw new EventEditorFieldError('capacity','La nuova capienza deve includere i posti già riservati in lista d’attesa.');
    query('UPDATE events SET waitlist_enabled=?,reminder_days=?,feedback_enabled=?,reminder_body=coalesce(?,reminder_body),
-    waitlist_offer_hours=coalesce(?,waitlist_offer_hours) WHERE id=?',
-    [(int)$enabled,$days,(int)isset($_POST['feedback_enabled']),$reminderBody,$offerHours,$id]);
+    waitlist_offer_hours=coalesce(?,waitlist_offer_hours),feedback_delay_minutes=coalesce(?,feedback_delay_minutes) WHERE id=?',
+    [(int)$enabled,$days,(int)isset($_POST['feedback_enabled']),$reminderBody,$offerHours,$feedbackDelay,$id]);
    if(!$enabled||!$params['published'])query('UPDATE event_waitlist SET expired=true
     WHERE event_id=? AND offer_until IS NOT NULL AND NOT expired',[$id]);
   }
