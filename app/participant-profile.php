@@ -147,7 +147,8 @@ function participantEventList(array $events): string {
   $sections[$key].='<li><article class="surface participant-event-row">'.
    '<a class=participant-event-cover href="'.h($link).'" tabindex="-1" aria-hidden=true>'.$cover.'</a>'.
    '<div><p class=participant-event-date>'.h($past?'Evento concluso':formatEventTime($event['start_at'])).'</p>'.
-   '<h3>'.a('participant-event',$event['title'],$params).'</h3><p class=muted>'.h(eventLocation($event)).'</p></div>'.
+   '<h3>'.a('participant-event',$event['title'],$params).'</h3><p class=muted>'.h(eventLocation($event)).'</p>'.
+   (!$historical&&feedbackOpen($event)?'<p>'.a('participant-feedback','Lascia un feedback',$params).'</p>':'').'</div>'.
    '<span class=pill>'.($historical?'Iscrizione storica':(flag($event['attended'])?'Presenza registrata':'Iscrizione confermata')).'</span>'.
    ($historical?a('participant-event','Vedi storico',$params,'button secondary'):a('participant-ticket-view','Mostra QR',$params,$qrClass)).'</article></li>';
  }

@@ -151,4 +151,15 @@ query('UPDATE gamification_settings SET enabled=true WHERE event_id=?',[$eventId
 checkGamification(recordGamificationRoom($eventId,$email,$code2)===0&&
  (int)one('SELECT sum(points) AS total FROM gamification_points WHERE person_id=?',[$person])['total']===(int)$points['total'],
  'Re-enabling preserves the balance and does not allow repeating previous activities.');
+
+query("UPDATE gamification_settings SET scores=scores||'{\"checkin\":27,\"feedback\":0,\"tracks\":35,\"afternoon\":0,\"all_rooms\":0}'::jsonb
+ WHERE event_id=?",[$eventId]);
+[$new,$newAccount]=addGamificationParticipant($eventId,'Nuovo','Partecipante');
+query('UPDATE people SET checked_in=now() WHERE id=?',[$new]);
+query("INSERT INTO event_feedback(event_id,account_id,rating,comment) VALUES(?,?,3,'')",[$eventId,$newAccount]);
+checkGamification(recordGamificationRoom($eventId,'nuovo@example.test',$code)===0&&
+ recordGamificationRoom($eventId,'nuovo@example.test',$code2)===35&&
+ (int)one('SELECT sum(points) AS total FROM gamification_points WHERE person_id=?',[$new])['total']===62&&
+ (int)one('SELECT sum(points) AS total FROM gamification_points WHERE person_id=?',[$person])['total']===(int)$points['total'],
+ 'Custom accrual and mission scores apply to future activities, zero disables scoring and past points remain unchanged.');
 echo "Gamification integration checks passed.\n";
