@@ -126,6 +126,7 @@ function migratePortalSchema(): bool {
    if($version<15&&!one("SELECT to_regclass('amv_web.gamification_room_visits') AS name")['name'])
     $GLOBALS['db']->exec(require __DIR__.'/gamification-rooms-schema.php');
    if($version<16)query('ALTER TABLE event_feedback
+    ALTER COLUMN rating DROP NOT NULL,
     ADD COLUMN IF NOT EXISTS location_rating smallint CHECK(location_rating BETWEEN 1 AND 5),
     ADD COLUMN IF NOT EXISTS organization_rating smallint CHECK(organization_rating BETWEEN 1 AND 5),
     ADD COLUMN IF NOT EXISTS sessions_rating smallint CHECK(sessions_rating BETWEEN 1 AND 5),
