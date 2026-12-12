@@ -19,6 +19,7 @@ require __DIR__.'/app/admin-reports.php';
 require __DIR__.'/app/desk.php';
 require __DIR__.'/app/desk-scan.php';
 require __DIR__.'/app/desk-offline.php';
+require __DIR__.'/app/desk-totem.php';
 require __DIR__.'/app/event-operations.php';
 require __DIR__.'/app/event-engagement.php';
 require __DIR__.'/app/pwa.php';

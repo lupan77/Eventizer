@@ -134,7 +134,7 @@ function reception(string $r,bool $p): void {
   }
   page('Desk',$html);return;
  }
- if(!$p&&$id&&!me()&&in_array($r,['desk-fast','desk-scan'],true))
+ if(!$p&&$id&&!me()&&in_array($r,['desk-fast','desk-scan','desk-totem'],true))
   amvRedirect('desk-login',deskLoginParams($id,$r)+['scaduta'=>1]);
  if($r==='desk-sync'&&$p)deskSync($id);
  if($r==='desk-fast'&&!$p){
@@ -152,6 +152,10 @@ function reception(string $r,bool $p): void {
  case 'desk-live':if($p)break; deskLive($id);return;
  case 'desk-queue':printQueue($id,$event,$p);return;
  case 'desk-scan':deskScan($event,$p);return;
+ case 'desk-totem':deskTotem($event,$p);return;
+ case 'desk-totem-print':if(!$p)break; deskTotemPrint($event);
+ case 'desk-totem-settings':deskTotemSettings($event,$p);return;
+ case 'desk-totem-admin':if(!$p)break; deskTotemAdmin($event);
  case 'desk-checkin':
  case 'desk-deliver':
  case 'desk-reset-pdf':

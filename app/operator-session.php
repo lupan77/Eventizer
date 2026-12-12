@@ -74,12 +74,12 @@ function deskOperatorAllowed(array $user,int $eventId,array $session,bool $allow
 }
 
 function deskLoginParams(int $eventId,string $route): array {
- return ['e'=>$eventId]+(in_array($route,['desk-fast','desk-scan'],true)?['torna'=>$route]:[]);
+ return ['e'=>$eventId]+(in_array($route,['desk-fast','desk-scan','desk-totem'],true)?['torna'=>$route]:[]);
 }
 
 function deskLoginDestination(): string {
  $return=$_GET['torna']??'';
- return in_array($return,['desk-fast','desk-scan'],true)?$return:'desk';
+ return in_array($return,['desk-fast','desk-scan','desk-totem'],true)?$return:'desk';
 }
 
 function operatorExpiredNotice(): string {

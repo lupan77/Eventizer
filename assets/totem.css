@@ -1,0 +1,233 @@
+@font-face{font-family:Oxanium;src:url(fonts/oxanium-latin.woff2) format("woff2");font-weight:200 800;font-display:swap}
+@font-face{font-family:Raleway;src:url(fonts/raleway-latin.woff2) format("woff2");font-weight:100 900;font-display:swap}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#091522;color:#eef4fb;font-family:Raleway,system-ui,sans-serif;overflow:hidden;
+ user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+body{background:radial-gradient(120% 60% at 50% 0%,#12355a 0%,#091522 60%) fixed}
+#totem{height:100dvh;display:grid;grid-template-rows:auto 1fr auto;padding:2.5vh 5vw 1.5vh}
+button{font-family:inherit}
+
+/* Intestazione con marchio */
+.totem-head{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:1.4vh 1rem;
+ padding-bottom:2vh;border-bottom:1px solid #1f3651}
+.totem-cover{grid-column:1/-1;width:100%;aspect-ratio:3/1;object-fit:cover;border-radius:18px;box-shadow:0 10px 30px #0007}
+.totem-brand{display:flex;align-items:center;gap:1rem;min-width:0}
+.totem-brand>span,.totem-brand>img{flex:none;width:3.4rem;height:3.4rem;border-radius:14px;background:#1d7bd6;display:grid;place-items:center;
+ font:800 1.8rem Oxanium,sans-serif;color:white;object-fit:contain}
+.totem-brand>img{background:white;padding:.3rem}
+.totem-brand div{display:grid;gap:.2rem;min-width:0}
+.totem-event{font-family:Oxanium,sans-serif;font-weight:700;font-size:clamp(1.3rem,4vw,2.2rem);color:#eef4fb;line-height:1.1;overflow-wrap:anywhere}
+.totem-when{color:#9fb7d1;font-size:clamp(.9rem,2.4vw,1.2rem)}
+.totem-tools{display:flex;gap:.6rem;align-self:center}
+.totem-tool{min-width:4rem;min-height:3.2rem;padding:.4rem .9rem;border-radius:14px;border:2px solid #355574;background:#0f2135e6;color:#eef4fb;
+ font-weight:700;font-size:1.1rem;cursor:pointer}
+.totem-tool:active{transform:scale(.96)}
+
+/* Schermate */
+.totem-screen{display:flex;flex-direction:column;align-items:center;justify-content:safe center;text-align:center;gap:2.2vh;min-height:0;
+ overflow-y:auto;overscroll-behavior:contain;padding-block:1vh}
+.totem-screen[hidden]{display:none}
+.totem-screen h1{font-family:Oxanium,sans-serif;font-size:clamp(2.2rem,8vw,4.6rem);margin:0;line-height:1.05;overflow-wrap:anywhere}
+.totem-screen p{font-size:clamp(1.1rem,3.4vw,1.8rem);margin:0}
+.totem-hint{color:#c8d7e8;font-size:clamp(1.2rem,4vw,2.1rem)!important}
+.totem-camera{position:relative;width:min(80vw,46vh);aspect-ratio:1;border-radius:28px;overflow:hidden;background:#000;
+ box-shadow:0 0 0 4px #1f3651,0 20px 60px #0008}
+.totem-camera video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.totem-frame{position:absolute;inset:16%;border:6px solid #7cc4ff;border-radius:22px;box-shadow:0 0 0 999px #0006;animation:totem-pulse 2s ease-in-out infinite}
+@keyframes totem-pulse{50%{border-color:#ffffff;inset:15%}}
+.no-camera .totem-camera{display:none}
+.totem-status{min-height:1.5em;color:#ffcf70;font-size:1.1rem!important}
+.totem-status:empty{display:none}
+.totem-tip{color:#7f98b3;font-size:clamp(.9rem,2.4vw,1.15rem)!important}
+.totem-info{max-width:80vw;margin-inline:auto;padding:1.2vh 2.5vw;border:1px solid #2b5a86;border-radius:14px;background:#10263d;color:#e7f0fa;font-size:clamp(1.05rem,3.2vw,1.6rem)!important;line-height:1.35}
+.totem-info[hidden]{display:none}
+.totem-info-small{font-size:clamp(.95rem,2.7vw,1.3rem)!important}
+.totem-spinner{width:90px;height:90px;border-radius:50%;border:10px solid #1f3651;border-top-color:#7cc4ff;animation:totem-spin 1s linear infinite}
+@keyframes totem-spin{to{transform:rotate(360deg)}}
+.totem-welcome{color:#7cc4ff;font-size:clamp(1.4rem,4.5vw,2.4rem)!important;font-weight:700}
+#totem-detail{color:#c8d7e8}
+.totem-message{color:#9be7b0}
+.totem-points{color:#ffd76a;font-weight:800;font-family:Oxanium,sans-serif;font-size:clamp(1.3rem,4.4vw,2.2rem)!important;
+ padding:.4rem 1.2rem;border-radius:99px;background:#ffd76a1f}
+.totem-points[hidden]{display:none}
+.totem-print{--left:1;position:relative;overflow:hidden;width:min(86vw,620px);min-height:15vh;border:0;border-radius:28px;
+ background:#1d7bd6;color:white;font:800 clamp(1.8rem,6.5vw,3.4rem) Oxanium,sans-serif;display:flex;flex-direction:column;
+ align-items:center;justify-content:center;gap:.4rem;cursor:pointer;box-shadow:0 14px 40px #1d7bd655}
+.totem-print::before{content:"";position:absolute;left:0;bottom:0;height:10px;width:calc(var(--left,1) * 100%);background:#9be7b0;transition:width 1s linear}
+#totem[data-state=result] .totem-print::before{width:calc(var(--left,1) * 100%)}
+.totem-print:active{transform:scale(.98)}
+.totem-print[hidden],.totem-cancel[hidden]{display:none}
+.totem-countdown{font-size:clamp(1rem,3vw,1.5rem);font-weight:600;opacity:.85}
+.totem-cancel{background:none;border:2px solid #355574;color:#c8d7e8;border-radius:18px;padding:1.2vh 6vw;
+ font:600 clamp(1rem,3vw,1.5rem) Raleway,sans-serif;cursor:pointer}
+.totem-error h1{color:#ff8a8a}
+
+/* Tastierino PIN */
+.totem-pin-value{min-height:3.2rem;font-size:3rem;letter-spacing:.5rem;color:#ffd76a}
+.totem-pin-error{color:#ff8a8a;min-height:1.4em}
+.totem-keypad{display:grid;grid-template-columns:repeat(3,min(22vw,8.5rem));gap:1.2vh 3vw}
+.totem-keypad button{aspect-ratio:1.4;border-radius:20px;border:2px solid #355574;background:#0f2135;color:#eef4fb;
+ font:700 clamp(1.6rem,5vw,2.6rem) Oxanium,sans-serif;cursor:pointer}
+.totem-keypad button:active{background:#1d7bd6}
+.totem-keypad .totem-key-ok{background:#1d7bd6;border-color:#1d7bd6}
+
+/* Wi-Fi */
+.totem-wifi-qr{background:white;padding:1.2rem;border-radius:24px}
+.totem-wifi-qr svg{width:min(60vw,34vh);height:min(60vw,34vh);display:block}
+.totem-wifi-data{display:grid;grid-template-columns:auto auto;gap:.4rem 1.2rem;margin:0;font-size:clamp(1.1rem,3.6vw,1.8rem);text-align:left}
+.totem-wifi-data dt{color:#9fb7d1}
+.totem-wifi-data dd{margin:0;font-weight:800;font-family:Oxanium,sans-serif;overflow-wrap:anywhere;user-select:text}
+.totem-wifi-data [hidden]{display:none}
+
+/* Sponsor */
+.totem-sponsors{display:grid;gap:1vh;justify-items:center;padding-top:1.5vh;border-top:1px solid #1f3651;color:#7f98b3;
+ font-size:clamp(.85rem,2.2vw,1.05rem);text-transform:uppercase;letter-spacing:.08em}
+.totem-sponsors{width:100vw;margin-inline:-5vw}
+.totem-sponsor-strip{width:100%;height:9vh;overflow:hidden;
+ -webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+.totem-sponsor-track{display:flex;width:max-content;height:100%;animation:totem-marquee var(--duration,20s) linear infinite}
+.totem-sponsor-track img{flex:none;height:100%;width:24vw;margin-right:4vw;object-fit:contain;background:white;border-radius:12px;padding:.6rem 1rem}
+@keyframes totem-marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media (prefers-reduced-motion:reduce){.totem-sponsor-track{animation-duration:calc(var(--duration,20s) * 3)}}
+#totem:not([data-state=idle]):not([data-state=agenda]) .totem-sponsors{visibility:hidden}
+
+
+/* Etichetta 100 x 62 mm, uguale a quella del Desk */
+.label-card{width:100mm;height:62mm;padding:4mm 5mm;background:white;color:black;overflow:hidden;display:grid;grid-template-rows:auto minmax(0,1fr);
+ text-align:left;border-radius:3mm;box-shadow:0 20px 60px #0009;zoom:1.35}
+.label-brand{font-size:9pt;font-weight:800;display:flex;align-items:center;min-height:8mm;padding-bottom:1mm;border-bottom:1px solid black;
+ overflow-wrap:anywhere;line-height:1.15;font-family:Raleway,sans-serif}
+.label-content{display:grid;grid-template-columns:1fr 32mm;align-items:center;gap:3mm}
+.label-content strong{font-size:17pt;overflow-wrap:anywhere;font-family:Raleway,sans-serif}
+.label-content p{font-size:9pt!important;overflow-wrap:anywhere;margin:.2rem 0!important;color:black}
+.label-code{display:grid;justify-items:center;gap:1.5mm}
+.label-category{font-size:11pt;font-weight:800;line-height:1.1}
+.qr svg{width:30mm;height:30mm;display:block}
+
+/* Pulsante staff: discreto, in alto a destra */
+.totem-tool-staff{opacity:.45;min-width:3rem}
+.totem-tool-staff:focus-visible,.totem-tool-staff:active{opacity:1}
+
+/* Pausa */
+.totem-pause .totem-pause-icon{font-size:clamp(4rem,16vw,8rem);color:#ffd76a;line-height:1}
+.totem-pause p{color:#c8d7e8;max-width:75vw;margin-inline:auto}
+
+/* Pannello staff */
+.totem-staff{gap:1.2vh}
+.totem-staff-label{color:#7f98b3;text-transform:uppercase;letter-spacing:.08em;font-size:clamp(.8rem,2.2vw,1rem)!important;margin:1.2vh 0 0}
+.totem-segment{display:flex;gap:2vw;justify-content:center;flex-wrap:wrap}
+.totem-segment button,.totem-stepper button{background:#10263d;border:2px solid #2b5a86;color:#e7f0fa;border-radius:14px;
+ padding:1.4vh 3vw;font:inherit;font-size:clamp(1rem,3vw,1.4rem);min-width:20vw;cursor:pointer}
+.totem-segment button[aria-pressed=true]{background:#1f78d1;border-color:#5fb0ff;color:#fff;font-weight:700}
+.totem-stepper{display:flex;gap:3vw;justify-content:center;align-items:center}
+.totem-stepper button{min-width:14vw;font-size:clamp(1.6rem,5vw,2.4rem);padding:.6vh 3vw}
+.totem-stepper output{font-family:Oxanium,sans-serif;font-size:clamp(1.6rem,5vw,2.4rem);min-width:18vw}
+.totem-staff-status{color:#9be7b0;min-height:1.5em}
+.totem-staff-actions{display:grid;gap:1.5vh;justify-items:center;margin-top:1vh}
+.totem-staff-actions .totem-print{font-size:clamp(1.2rem,4vw,2rem)}
+
+/* Agenda nella schermata di attesa */
+.totem-agenda{width:min(86vw,46rem);margin-inline:auto;text-align:left;background:#0f2135;border:1px solid #1f3651;border-radius:14px;padding:1.2vh 3vw}
+.totem-agenda[hidden]{display:none}
+.totem-agenda-head{color:#7f98b3;text-transform:uppercase;letter-spacing:.08em;font-size:clamp(.8rem,2.2vw,1rem)!important;margin:0 0 .6vh}
+.totem-agenda ul{list-style:none;margin:0;padding:0;display:grid;gap:.8vh}
+.totem-agenda li{display:grid;grid-template-columns:auto 1fr;column-gap:3vw;align-items:baseline;font-size:clamp(1rem,2.8vw,1.35rem)}
+.totem-agenda-time{font-family:Oxanium,sans-serif;font-weight:700;color:#5fb0ff;min-width:12vw}
+.totem-agenda li.live .totem-agenda-time{color:#ffd76a}
+.totem-agenda-title{color:#e7f0fa}
+.totem-agenda-room{grid-column:2;color:#7f98b3;font-size:.85em}
+.totem-staff-actions .totem-print{min-height:8vh}
+
+/* Modalità Solo agenda: agenda a tutto schermo */
+.totem-agenda-screen{justify-content:flex-start;padding-top:3vh}
+.totem-agenda-full{width:min(90vw,52rem);padding:2vh 4vw}
+.totem-agenda-full li{font-size:clamp(1.15rem,3.6vw,1.8rem);padding:.6vh 0;border-bottom:1px solid #1f3651}
+.totem-agenda-full li:last-child{border-bottom:0}
+.totem-agenda-full .totem-agenda-time{min-width:16vw}
+.totem-agenda-empty{color:#c8d7e8;text-align:center;margin:0}
+
+/* ===== Risoluzioni diverse =====
+   Progettato per il totem verticale 800x1200; qui gli adattamenti per tablet orizzontali e cellulari. */
+
+/* Tablet e schermi orizzontali: fotocamera a sinistra, testi e agenda a destra */
+@media (orientation:landscape){
+ .totem-cover{display:none}
+ #totem{padding:2vh 3vw 1vh}
+ .totem-head{padding-bottom:1.2vh}
+ .totem-idle:not([hidden]){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:4vw;row-gap:1.6vh;
+  align-content:safe center;justify-items:start;text-align:left}
+ .totem-idle>*{grid-column:2}
+ .totem-idle .totem-camera{grid-column:1;grid-row:1/span 7;align-self:center;width:min(38vw,56vh)}
+ .no-camera .totem-idle:not([hidden]){grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center}
+ .no-camera .totem-idle>*{grid-column:1}
+ .totem-idle .totem-info,.totem-idle .totem-agenda{margin-inline:0;max-width:none;width:100%}
+ .totem-screen h1{font-size:clamp(2rem,5vw,4rem)}
+ .totem-screen p{font-size:clamp(1rem,2.2vw,1.6rem)}
+ .totem-hint{font-size:clamp(1.1rem,2.6vw,1.9rem)!important}
+ .totem-print{min-height:12vh;font-size:clamp(1.6rem,4vw,3rem)}
+ .totem-keypad{grid-template-columns:repeat(3,min(14vw,7.5rem))}
+ .totem-keypad button{aspect-ratio:auto;height:min(11vh,5.5rem)}
+ .totem-pin-value{min-height:2.4rem;font-size:2.4rem}
+ .totem-wifi-qr svg{width:min(34vw,46vh);height:min(34vw,46vh)}
+ .totem-sponsor-strip{height:11vh}
+ .totem-sponsor-track img{width:18vw;margin-right:3vw}
+ .totem-segment button{min-width:12vw;padding:1vh 2vw}
+ .totem-stepper button,.totem-stepper output{min-width:8vw}
+ .totem-agenda-full{width:min(94vw,80rem)}
+ .totem-agenda-full ul{grid-template-columns:1fr 1fr;column-gap:4vw}
+ .totem-agenda-full li{font-size:clamp(1rem,2.2vw,1.5rem)}
+ .totem-agenda-full .totem-agenda-time,.totem-agenda-time{min-width:7vw}
+ .label-card{zoom:1}
+}
+
+/* Schermi orizzontali bassi (tablet piccoli, cellulari girati) */
+@media (orientation:landscape) and (max-height:620px){
+ .totem-brand>span,.totem-brand>img{width:2.6rem;height:2.6rem;font-size:1.4rem}
+ .totem-tip{display:none}
+ .totem-sponsor-strip{height:9vh}
+ .totem-sponsors>span{display:none}
+ .label-card{zoom:.8}
+}
+
+/* Cellulari e schermi stretti */
+@media (max-width:560px){
+ #totem{padding:1.5vh 4vw 1vh}
+ .totem-brand{gap:.6rem}
+ .totem-brand>span,.totem-brand>img{width:2.6rem;height:2.6rem;font-size:1.4rem;border-radius:10px}
+ .totem-tools{gap:.35rem}
+ .totem-tool{min-width:2.8rem;min-height:2.6rem;padding:.3rem .5rem;font-size:.95rem;border-radius:10px}
+ .totem-tool [data-i18n=wifi]{display:none}
+ .totem-screen{gap:1.6vh}
+ .totem-camera{width:min(84vw,40vh)}
+ .totem-print{min-height:11vh;border-radius:20px}
+ .totem-cancel{padding:1vh 5vw}
+ .totem-keypad{grid-template-columns:repeat(3,26vw);gap:1.2vh 3vw}
+ .totem-sponsors{margin-inline:-4vw}
+ .totem-sponsor-strip{height:7vh}
+ .totem-sponsor-track img{width:30vw;margin-right:4vw;padding:.3rem .5rem;border-radius:8px}
+ .totem-segment{gap:2vw}
+ .totem-segment button{min-width:26vw;padding:1.2vh 2vw}
+ .totem-agenda li{column-gap:4vw}
+ .totem-agenda-time,.totem-agenda-full .totem-agenda-time{min-width:16vw}
+ .label-card{zoom:.82}
+}
+@media (max-width:380px){.label-card{zoom:.74}}
+
+/* Colonna dell'orario a larghezza fissa: righe allineate anche con data ("13/12 00:00") */
+.totem-agenda li{grid-template-columns:6.6em minmax(0,1fr)}
+.totem-agenda .totem-agenda-time,.totem-agenda-full .totem-agenda-time{min-width:0;white-space:nowrap}
+@media (orientation:landscape){.no-camera .totem-idle .totem-info,.no-camera .totem-idle .totem-agenda{width:auto;max-width:min(80vw,46rem);margin-inline:auto}}
+@media (orientation:landscape){
+ .totem-pin{gap:1vh}
+ .totem-pin h1{font-size:clamp(1.6rem,3.6vw,2.8rem)}
+ .totem-pin-value{min-height:2rem;font-size:2rem}
+ .totem-pin-error{min-height:1.2em}
+ .totem-keypad{gap:1vh 1.6vw}
+ .totem-keypad button{height:min(8.6vh,4.4rem);font-size:clamp(1.3rem,3vw,2rem)}
+ .totem-pin .totem-cancel{padding:.8vh 4vw}
+}
+@media (max-width:560px){
+ .totem-event{font-size:1.15rem}
+ .totem-when{font-size:.78rem;line-height:1.25}
+ .totem-status{font-size:.95rem!important}
+}
