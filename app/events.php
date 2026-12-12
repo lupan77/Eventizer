@@ -511,7 +511,7 @@ function eventKofiButton(array $event): string {
  if(!flag($event['kofi_enabled']??false))return '';
  $code=($event['kofi_code']??'')?:EVENT_KOFI_DEFAULT_CODE;
  return '<a class="button secondary event-kofi-button" href="https://ko-fi.com/'.rawurlencode($code).
-  '" target=_blank rel="noopener noreferrer"><span aria-hidden=true>&#x2661;</span> Supportaci</a>';
+  '" target=_blank rel="noopener noreferrer"><span aria-hidden=true>&#x2661;</span>&nbsp;Supportaci</a>';
 }
 
 function publicEventPage(array $event,bool $preview=false,?string $invite=null,bool $sponsors=false): void {

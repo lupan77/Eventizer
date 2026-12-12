@@ -63,8 +63,8 @@ $kofiButton=eventKofiButton(['kofi_enabled'=>true,'kofi_code'=>$kofiCode]);
 checkEditor(eventKofiButton(['kofi_enabled'=>false,'kofi_code'=>$kofiCode])===''&&
  str_contains($kofiButton,'class="button secondary event-kofi-button"')&&
  str_contains($kofiButton,'href="https://ko-fi.com/Custom123"')&&
- str_contains($kofiButton,'><span aria-hidden=true>&#x2661;</span> Supportaci</a>')&&!str_contains($kofiButton,'<script'),
- 'Only enabled events must show a secondary Ko-fi link with a decorative heart and no widget script.');
+ str_contains($kofiButton,'><span aria-hidden=true>&#x2661;</span>&nbsp;Supportaci</a>')&&!str_contains($kofiButton,'<script'),
+ 'Only enabled events must show a secondary Ko-fi link with a decorative heart, visible spacing and no widget script.');
 checkEditor(str_contains(eventKofiButton(['kofi_enabled'=>true,'kofi_code'=>eventKofiCode('')]),'https://ko-fi.com/U0C32CAR2A'),
  'An enabled button with no custom code must link to the default Ko-fi account.');
 foreach(['<script>alert(1)</script>',"kofiwidget2.init('Supportaci', '#78b2de', 'https://example.test')"] as $invalidKofi){
