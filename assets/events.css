@@ -2,6 +2,7 @@
 .event-editor > .surface+.surface{margin-top:1rem}
 .event-editor .split{align-items:end}
 .event-publication-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.event-publication-settings > .surface+.surface{margin-top:0}
 .event-editor > .surface+.event-publication-settings{margin-top:1rem}
 .event-cover-preview{display:block;width:100%;aspect-ratio:3/1;object-fit:cover;border-radius:.9rem;margin-bottom:.75rem}
 .event-social-preview{aspect-ratio:40/21;object-fit:contain;max-width:24rem}
