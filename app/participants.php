@@ -2,9 +2,12 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-function activeParticipant(): ?string {
+const PARTICIPANT_SESSION_IDLE_SECONDS=12*3600;
+
+function activeParticipant(bool $renew=false): ?string {
  $identity=$_SESSION['participant']??null;
- if(!is_array($identity)||$identity['expires']<=time()||participantSessionIsTest())return null;
+ $now=time();
+ if(!is_array($identity)||$identity['expires']<=$now||participantSessionIsTest())return null;
  if(!array_key_exists('operator',$identity)||!isset($identity['account_id'])||!one(
   'SELECT 1 FROM portal_accounts WHERE id=? AND identity_email=? AND password_version=? AND NOT test_only',
   [$identity['account_id'],$identity['email'],$identity['password_version']??0])){
@@ -17,6 +20,7 @@ function activeParticipant(): ?string {
   return null;
  }
  if(!empty($identity['unverified'])&&mailMode(participantMailSettings())==='graph')return null;
+ if($renew&&$operator===null)$_SESSION['participant']['expires']=$now+PARTICIPANT_SESSION_IDLE_SECONDS;
  return $identity['email'];
 }
 
@@ -55,7 +59,8 @@ function clearParticipantSession(): void {
 
 function setParticipantSession(array $account,?array $operator=null): void {
  clearParticipantSession();
- $_SESSION['participant']=['email'=>$account['identity_email'],'account_id'=>(int)$account['id'],'expires'=>time()+8*3600,
+ $_SESSION['participant']=['email'=>$account['identity_email'],'account_id'=>(int)$account['id'],
+  'expires'=>time()+($operator===null?PARTICIPANT_SESSION_IDLE_SECONDS:8*3600),
   'unverified'=>$operator===null&&flag($account['email_unverified']),'operator'=>$operator,
   'password_version'=>(int)$account['password_version']];
 }
@@ -395,7 +400,7 @@ function participantPortal(string $route,bool $isPost): void {
  if($route==='participant-password-code'){finishPasswordReset($isPost);return;}
  if($route==='participant-operating-password'){requestPasswordReset($isPost,true);return;}
  if($route==='participant-operating-password-code'){finishPasswordReset($isPost,true);return;}
- $identity=activeParticipant();
+ $identity=activeParticipant(renew:true);
  if($route==='participant-enrol'){eventEnrolment(id('e'),$identity,$isPost);return;}
  if($route==='participant-activate'){
   if($identity)amvRedirect('participant-home');

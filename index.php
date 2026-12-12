@@ -52,6 +52,8 @@ if(!$https && !(PHP_SAPI==='cli-server' && in_array($_SERVER['REMOTE_ADDR']??'',
 }
 ini_set('display_errors','0');
 ini_set('session.use_strict_mode','1');
+if((int)ini_get('session.gc_maxlifetime')<PARTICIPANT_SESSION_IDLE_SECONDS)
+ ini_set('session.gc_maxlifetime',(string)PARTICIPANT_SESSION_IDLE_SECONDS);
 [$route,$routeParams]=requestRoute();
 if(in_array($route,['app-manifest','app-icon'],true))serveAppAsset($route);
 $area=routeArea($route);

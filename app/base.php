@@ -199,7 +199,7 @@ function page(string $title,string $body,array $meta=[]): void {
  $portal=$area!=='setup';
  $schemaReady=$portal&&($GLOBALS['portalSchemaReady']??false);
  $staff=$schemaReady?me():null;
- $identity=$schemaReady&&standard()?activeParticipant():null;
+ $identity=$schemaReady&&standard()?activeParticipant(renew:$area==='public'&&http_response_code()<400):null;
  $nav=$portal?portalNavigation($identity,$staff):'';
  $search=$portal?publicSearchBar($route==='catalog'?publicSearchTerm():''):'';
  $subnav=$portal?portalAreaNavigation($staff):'';

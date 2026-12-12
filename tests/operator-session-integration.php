@@ -58,7 +58,8 @@ try{
  chmod(STATE,0600);
  $args=[PHP_BINARY];
  if($ini=php_ini_loaded_file())$args=[...$args,'-c',$ini];
- $server=proc_open([...$args,'-d','session.save_path='.$sessionDir,'-S',$address,'-t',dirname(__DIR__)],
+ $server=proc_open([...$args,'-d','session.save_path='.$sessionDir,'-d','session.gc_maxlifetime=1440',
+  '-d','session.gc_probability=1','-d','session.gc_divisor=1','-S',$address,'-t',dirname(__DIR__)],
   [0=>['file','/dev/null','r'],1=>['file',$sessionDir.'/server.log','a'],2=>['file',$sessionDir.'/server.log','a']],$pipes);
  expectOperator(is_resource($server),'Cannot start HTTP test server.');
  $ready=false;
@@ -436,15 +437,35 @@ try{
   VALUES(?,'Room','Participant',?,?,true,now(),?)",[$roomEventId,$roomEmail,bin2hex(random_bytes(16)),$roomAccount['id']]);
  $roomPath='/i-miei-eventi/partecipazione/sala?'.http_build_query(['e'=>$roomEventId,'sala'=>gamificationRoomCode($roomEvent,'1')]);
  $roomBalance='/i-miei-eventi/room-qr/saldo-punti';
+ $beforeSignIn=time();
  expectOperator($redirectsTo($request($roomPath),'/accedi')&&
   $redirectsTo($request('/accedi',['csrf'=>$csrf($request('/accedi')),'email'=>$roomEmail]),'/accedi/password')&&
   $redirectsTo($request('/accedi/password',['csrf'=>$csrf($request('/accedi/password')),'password'=>$password]),$roomPath),
   'Opening a room QR while logged out must restore the exact room URL after sign-in.');
+ $afterSignIn=time();
+ session_id($cookies['amv_portale']);
+ session_start();
+ $expiry=$_SESSION['participant']['expires'];
+ expectOperator($expiry>=$beforeSignIn+43200&&$expiry<=$afterSignIn+43200,'Attendee sign-in starts a 12-hour window.');
+ $_SESSION['participant']['expires']=time()+60;
+ session_write_close();
+ expectOperator(touch($sessionDir.'/sess_'.$cookies['amv_portale'],time()-43140),'Cannot age the session file.');
+ $beforeActivity=time();
  $roomForm=$request($roomPath);
+ $afterActivity=time();
+ session_start();
+ $expiry=$_SESSION['participant']['expires'];
+ session_write_close();
+ expectOperator($expiry>=$beforeActivity+43200&&$expiry<=$afterActivity+43200,
+  'Opening a room QR while signed in must preserve an almost 12-hour-old PHP session and renew its expiry.');
  expectOperator(str_contains($roomForm[1],'Introduzione')&&str_contains($roomForm[1],'+5 punti')&&
   $redirectsTo($request($roomPath,['csrf'=>$csrf($roomForm),'session'=>'session-1']),$roomBalance)&&
   str_contains($request($roomBalance)[1],'Hai 5 punti'),
   'The room confirmation must credit the displayed session and redirect to the updated balance.');
+ session_start();
+ $_SESSION['participant']['expires']=time();
+ session_write_close();
+ expectOperator($redirectsTo($request($roomPath),'/accedi'),'Activity must not revive an expired attendee session.');
  expectOperator(file_put_contents(PARTICIPANT_MAIL,"<?php return ['mode'=>'graph'];",LOCK_EX)!==false,'Cannot restore test mail mode.');
 
  if(getenv('EVENTIZER_TEST_BROWSER')==='1'){
