@@ -100,6 +100,12 @@ Se l'evento è pieno, entrare in lista non conferma l'iscrizione e non chiede le
 
 Per il programma, salva l'ID o l'URL **All data** nella sezione **Agenda Sessionize**. Il [worker Sessionize](Installazione_Eventizer.md#agenda-sessionize), se pianificato sul server, importa gli aggiornamenti circa ogni 15 minuti per gli eventi in programma o in corso. **Aggiorna da Sessionize** resta disponibile per forzare l'importazione. La pagina mostra l'ultimo tentativo e l'ultimo aggiornamento riuscito; un errore di Sessionize non sostituisce l'ultima agenda valida. Da **I miei eventi**, apri un'iscrizione e scegli **Agenda**: puoi cercare e salvare sessioni, rivederle nella scheda **Sessioni salvate** accanto ad **Agenda** e individuare orari sovrapposti.
 
+#### Attiva Gamification e stampa i QR per le sale
+
+1. Dalla **Panoramica** dell'evento, apri **Configura Gamification**, seleziona **Abilita Gamification** e imposta i punti. Usa `0` per escludere un'attività o una missione. Per assegnare punti a una sessione, assicurati che abbia una sala nell'agenda Sessionize e imposta il suo punteggio.
+2. Salva e apri **QR da stampare per sala**. Stampa un QR per ogni sala in cui assegni punti e affiggilo all'ingresso. Il codice non cambia tra una sessione e l'altra della stessa sala.
+3. I partecipanti fanno il normale check-in al Desk. Alla sala, scansionano il QR con il telefono, accedono a Eventizer se necessario e selezionano **Registra partecipazione**. Non serve un operatore all'ingresso e non viene chiesto di votare la sessione. L'accredito compare in **I miei eventi → Saldo punti**.
+
 Se configurati, **Apple Wallet** e **Google Wallet** permettono di salvare lo stesso QR del badge da **I miei eventi → Mostra QR** o dal link **Salva il biglietto nel Wallet** nell'email. Serve una connessione per aggiungerlo; una volta salvato lo puoi mostrare al Desk anche offline. Annullare l'iscrizione invalida il QR al Desk, anche se il pass rimane sul telefono. Vedi [come attivare i Wallet](Installazione_Eventizer.md#biglietti-in-apple-wallet-e-google-wallet).
 
 ### 3. Prepara postazioni, ruoli e stand
@@ -319,6 +325,8 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
 ## Aggiornamenti e backup
 
 ### Aggiornare un'installazione esistente
+
+**Gamification (schema 14).** Esegui `php app/migrate.php` prima di riaprire il portale. L'aggiornamento non abilita la raccolta punti per gli eventi esistenti e non assegna punti retroattivi.
 
 **2FA obbligatoria per gli amministratori (schema 13).** Esegui `php app/migrate.php` prima di riaprire il portale. La migrazione revoca le sessioni amministrative esistenti. Al primo accesso, ogni admin entra con la propria password, scansiona il QR in Microsoft Authenticator scegliendo **Altro account** (o usa un'altra app TOTP compatibile) e conferma con un codice a sei cifre. Il pannello resta bloccato fino alla conferma. Salva offline gli otto codici di recupero monouso, mostrati solo al termine della configurazione.
 
