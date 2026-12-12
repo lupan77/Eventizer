@@ -163,4 +163,19 @@ checkGamification(recordGamificationRoom($eventId,'nuovo@example.test',$code)===
  (int)one('SELECT sum(points) AS total FROM gamification_points WHERE person_id=?',[$new])['total']===62&&
  (int)one('SELECT sum(points) AS total FROM gamification_points WHERE person_id=?',[$person])['total']===(int)$points['total'],
  'Custom accrual and mission scores apply to future activities, zero disables scoring and past points remain unchanged.');
+
+[$laterTotal]=addGamificationParticipant($eventId,'Paolo','Parità');
+[$earlierTotal]=addGamificationParticipant($eventId,'Elena','Parità');
+[$higherTotal]=addGamificationParticipant($eventId,'Marco','Vetta');
+query("INSERT INTO gamification_points(event_id,person_id,kind,points,earned_at) VALUES
+ (?,?,'checkin',50,'2026-04-17 09:00:00+02'),
+ (?,?,'feedback',150,'2026-04-17 12:00:00+02'),
+ (?,?,'checkin',50,'2026-04-17 10:00:00+02'),
+ (?,?,'feedback',150,'2026-04-17 11:00:00+02'),
+ (?,?,'checkin',300,'2026-04-17 13:00:00+02')",
+ [$eventId,$laterTotal,$eventId,$laterTotal,$eventId,$earlierTotal,$eventId,$earlierTotal,$eventId,$higherTotal]);
+$podium=array_slice(gamificationRankRows($eventId,$laterTotal),0,3);
+checkGamification(array_map('intval',array_column($podium,'person_id'))===[$higherTotal,$earlierTotal,$laterTotal]&&
+ array_map('intval',array_column($podium,'place'))===[1,2,3],
+ 'Rank by total first, then by when that total was reached, not by the first accrual or participant ID.');
 echo "Gamification integration checks passed.\n";
