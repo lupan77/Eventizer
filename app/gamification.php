@@ -126,7 +126,7 @@ function gamificationFindRoom(array $event,array $rooms,string $code): ?string {
 function gamificationRoomSvg(string $url,string $name): string {
  $svg='<svg xmlns="http://www.w3.org/2000/svg" width="160mm" height="180mm" viewBox="0 0 640 720" role="img">'.
   '<title>'.h($name).'</title><rect width="640" height="720" fill="#fff"/>'.
-  '<image x="120" y="24" width="400" height="400" href="data:image/png;base64,'.base64_encode(qrPng($url)).'"/>'.
+  '<image x="120" y="24" width="400" height="400" href="data:image/png;base64,'.base64_encode(qrPng($url,16)).'"/>'.
   '<g text-anchor="middle" fill="#000" font-family="sans-serif">';
  $extra=mb_strlen($name)>22?' textLength="568" lengthAdjust="spacingAndGlyphs"':'';
  return $svg.'<text x="320" y="470" font-size="36"'.$extra.'>'.h($name).'</text></g></svg>';

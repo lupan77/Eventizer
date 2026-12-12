@@ -303,7 +303,18 @@ const EVENT_FEEDBACK_CATEGORIES=[
 
 function adminEventReport(int $id): void {
  $event=adminScopedEvent($id);
- if(id('csv')===3)exportAdminRoster($event,report:true);
+ $exportType=id('csv');
+ if($exportType===3)exportAdminRoster($event,report:true);
+ $categories=array_keys(EVENT_FEEDBACK_CATEGORIES);
+ if($exportType===2){
+  admin();
+  $feedbackColumns=implode(',',array_map(fn($field)=>"f.$field",$categories));
+  $responses=query("SELECT a.first_name,a.last_name,a.email,f.rating,f.comment,$feedbackColumns
+   FROM event_feedback f JOIN portal_accounts a ON a.id=f.account_id
+   WHERE f.event_id=? ORDER BY f.updated_at DESC,f.account_id",[$id]);
+  audit('export feedback evento',$id);
+  csv('feedback-evento.csv',['Nome','Cognome','Email','Voto complessivo (storico)','Commento',...array_values(EVENT_FEEDBACK_CATEGORIES)],$responses);
+ }
  $params=['e'=>$id];
  $identity=eventPersonKey();
  $counts=one("SELECT count(*) FILTER(WHERE confirmed) AS iscritti,
@@ -321,42 +332,26 @@ function adminEventReport(int $id): void {
    count(*) FILTER(WHERE NOT expired AND offer_until>clock_timestamp()) AS posti_riservati
    FROM event_waitlist WHERE event_id=?',[$id]);
  }
- $categories=array_keys(EVENT_FEEDBACK_CATEGORIES);
- $feedbackColumns='rating,comment,'.implode(',',$categories);
  $categoryAverages=implode(',',array_map(fn($field)=>"round(avg($field),2) AS media_$field",$categories));
  $feedback=one("SELECT count(*) AS risposte,$categoryAverages FROM event_feedback WHERE event_id=?",[$id]);
- if(id('csv')===2)csv('feedback-evento.csv',['Voto complessivo (storico)','Commento',...array_values(EVENT_FEEDBACK_CATEGORIES)],
-  query("SELECT $feedbackColumns FROM event_feedback WHERE event_id=? ORDER BY updated_at DESC,account_id",[$id]));
- if(id('csv')===1){
+ if($exportType===1){
   $export=$counts+$feedback;
   csv('report-evento.csv',['Evento',...array_keys($export)],[[$event['title'],...array_values($export)]]);
  }
  $labels=['iscritti'=>'Iscritti confermati','presenti'=>'Presenti','annullati'=>'Iscrizioni annullate',
   'assenti'=>'Iscritti assenti','ingressi_desk'=>'Presenti non iscritti',
   'in_attesa'=>'In lista d’attesa','posti_riservati'=>'Posti riservati','risposte'=>'Risposte al questionario'];
- foreach(EVENT_FEEDBACK_CATEGORIES as $field=>$label)$labels['media_'.$field]=$label.' · media su 5';
+ foreach(EVENT_FEEDBACK_CATEGORIES as $field=>$label)$labels['media_'.$field]=$label;
  $body=heading('Report evento',$event['title']).'<div class=toolbar>'.a('admin-event','Torna all’evento',$params).
   a('admin-event-report','Esporta report CSV completo',$params+['csv'=>3],'button').
-  a('admin-event-report','Esporta riepilogo CSV',$params+['csv'=>1],'button secondary').'</div>'.
-  '<dl class="desk-metrics event-report-metrics">';
+  a('admin-event-report','Esporta riepilogo CSV',$params+['csv'=>1],'button secondary').
+  (flag(me()['admin'])&&(int)$feedback['risposte']>0?
+   a('admin-event-report','Esporta feedback CSV',$params+['csv'=>2],'button secondary'):'').
+  '</div><dl class="desk-metrics event-report-metrics">';
  foreach($counts+$feedback as $field=>$value)$body.='<div><dt>'.h($labels[$field]).'</dt><dd>'.h($value??'—').'</dd></div>';
  $body.='</dl><p class=muted>Il report completo include assenti, cancellati e ingressi al Desk senza iscrizione. È riservato all’uso amministrativo. '.
   'Le risposte eliminate all’annullamento non sono recuperabili.'.
   ($ended?'':' Prima della fine dell’evento, Assente indica che il check-in non è ancora registrato.').'</p>';
- if((int)$feedback['risposte']>0){
-  $body.='<section class=surface><div class=section-head><h2>Feedback dei partecipanti</h2>'.
-   a('admin-event-report','Esporta feedback CSV',$params+['csv'=>2],'button secondary').'</div><ul class=list>';
-  foreach(rows("SELECT $feedbackColumns FROM event_feedback WHERE event_id=? ORDER BY updated_at DESC,account_id LIMIT 100",[$id]) as $reply){
-   $details=[];
-   foreach(EVENT_FEEDBACK_CATEGORIES as $field=>$label)
-    if($reply[$field]!==null)$details[]=$label.': '.$reply[$field].' / 5';
-   $body.='<li><div>'.
-    ($reply['rating']!==null?'<strong>Voto complessivo (storico): '.h($reply['rating']).' / 5</strong>':'').
-    ($details?'<p class=description>'.h(implode(' · ',$details)).'</p>':'').
-    '<p class=description>'.h($reply['comment']).'</p></div></li>';
-  }
-  $body.='</ul></section>';
- }
  page('Report evento',$body);
 }
 
@@ -400,6 +395,7 @@ function participantFeedback(array $event,array $account,bool $isPost): void {
  $fields='';
  foreach(EVENT_FEEDBACK_CATEGORIES as $field=>$label)$fields.=feedbackRatingField($field,$label,$response);
  page('Feedback',heading('Feedback',$event['title']).'<section class="surface setup">'.
+  '<p>Gli amministratori possono esportare le tue risposte con nome, cognome ed email.</p>'.
   post('participant-feedback',$params).$fields.
   '<label>Commento facoltativo<textarea name=comment maxlength=2000 rows=5>'.h($response['comment']??'').'</textarea></label>'.
   button($response?'Aggiorna feedback':'Invia feedback').'</form><p>'.a('participant-event','Torna all’iscrizione',$params).'</p></section>');
