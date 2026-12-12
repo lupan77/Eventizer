@@ -118,6 +118,8 @@ Vale il primo clic per evento da ciascun browser (cookie) e indirizzo IPv4 o pre
 
 L'attribuzione sopravvive all'accesso al portale nella stessa sessione anche se il browser non conserva il cookie Referral. L'indirizzo IP da solo non basta per collegare un'iscrizione a un clic.
 
+Sotto il box **Referral**, scegli **Azzera statistiche Referral** e conferma per cancellare clic e attribuzioni del solo evento. Le iscrizioni restano intatte; per un evento pubblico non concluso, lo stesso browser e la stessa rete possono generare un nuovo clic valido.
+
 #### Attiva Gamification e stampa i QR per le sale
 
 1. Dalla **Panoramica** dell'evento, apri **Configura Gamification**, seleziona **Abilita Gamification** e spunta le sale da includere nelle missioni. In **Accrediti e missioni** puoi modificare i punteggi preimpostati (da 0 a 1000). Usa 0 per disattivare una voce; i punti già assegnati non cambiano.
