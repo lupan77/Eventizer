@@ -6,6 +6,12 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 
 ## Funzionalità
 
+### Gamification
+
+- **Attivazione per evento:** è disattivata per impostazione predefinita. Un amministratore la configura dalla panoramica dell’evento, dove può impostare i punti per check-in, nuovi contatti sponsor, primo feedback e sessioni importate da Sessionize. Lo staff registra gli ingressi alle sessioni in **Desk → Ingressi sessioni**, con lo stesso QR del badge.
+- **Missioni e classifica:** le missioni opzionali combinano contatti e ingressi che hanno assegnato punti. In **I miei eventi → Saldo punti** compaiono totale, missioni e storico; da lì si apre la classifica riservata agli iscritti. La presenza in classifica è facoltativa: agli altri iscritti si mostrano nome, cognome sostituito da `***` e punti; l’amministratore ha una vista con i nomi completi.
+- **Accrediti:** ogni attività è conteggiata una sola volta per la relativa fonte (evento, sponsor o sessione). I punti sponsor richiedono un nuovo contatto salvato secondo le normali preferenze di condivisione; gli ingressi in sessione non richiedono questa condivisione. La disattivazione ferma gli accrediti e nasconde l’area, senza cancellare i punti già ottenuti. Non si assegnano punti alle attività già registrate.
+
 ### Sito pubblico
 
 - **Home e catalogo:** la home mostra fino a quattro eventi pubblicati: prima quelli attivi messi in evidenza, poi gli altri appuntamenti attivi. Le schede degli eventi attivi mostrano gli orari di inizio e fine in ora italiana, con la data di fine se diversa da quella di inizio. Gli eventi conclusi occupano solo i posti rimasti; tra questi hanno priorità quelli messi in evidenza. Nel catalogo puoi cercare per titolo o sede e filtrare per tag.

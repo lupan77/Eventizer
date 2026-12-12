@@ -123,10 +123,13 @@ function reception(string $r,bool $p): void {
  if(!$p&&$id&&!me()&&in_array($r,['desk-fast','desk-scan'],true))
   amvRedirect('desk-login',deskLoginParams($id,$r)+['scaduta'=>1]);
  $event=desk($id,!$p&&in_array($r,['desk','desk-live'],true));
+ if(!$p&&!flag($event['archived']))
+  $GLOBALS['desk_gamification_available']=flag(gamificationSettings($id)['enabled']??false);
  switch($r){
  case 'desk-live':if($p)break; deskLive($id);return;
  case 'desk-queue':printQueue($id,$event,$p);return;
  case 'desk-scan':deskScan($event,$p);return;
+ case 'desk-gamification':deskGamification($event,$p);return;
  case 'desk-fast':if($p)break;deskFast($event);return;
  case 'desk-sync':if(!$p)break;deskSync($id);
  case 'desk-checkin':

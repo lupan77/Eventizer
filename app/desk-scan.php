@@ -30,18 +30,23 @@ function deskScan(array $event,bool $isPost): void {
     deskPrintButton($id,(int)$person['id'],$outcome==='duplicate').'</section>';
   }
  }
- $body=heading('Scansiona QR',$event['title']).$result.
-  '<section class="surface setup desk-scan"><button type=button id=camera-start>Apri fotocamera</button>'.
+ page('Scansiona QR',heading('Scansiona QR',$event['title']).$result.deskScanner(deskReaderForm($id)));
+}
+
+function deskScanner(string $form): string {
+ return '<section class="surface setup desk-scan"><button type=button id=camera-start>Apri fotocamera</button>'.
   '<video id=camera-video hidden playsinline muted></video><p id=camera-status role=status></p>'.
-  deskReaderForm($id).'</section><script defer src="'.h(asset('jsqr.js')).'"></script>'.
+  $form.'</section><script defer src="'.h(asset('jsqr.js')).'"></script>'.
   '<script defer src="'.h(asset('scanner.js?v=4')).'"></script>';
- page('Scansiona QR',$body);
 }
 
 function deskReaderForm(int $id): string {
- return post('desk-scan',['e'=>$id]).in('Codice biglietto','code','','text',true,
-  'id=badge-code maxlength=32 autocomplete=off autocapitalize=none spellcheck=false data-submit-scan').
-  button('Registra QR').'</form>';
+ return post('desk-scan',['e'=>$id]).deskBadgeCodeInput().button('Registra QR').'</form>';
+}
+
+function deskBadgeCodeInput(): string {
+ return in('Codice biglietto','code','','text',true,
+  'id=badge-code maxlength=32 autocomplete=off autocapitalize=none spellcheck=false data-submit-scan');
 }
 
 function deskPrintButton(int $eventId,int $person,bool $reprint=false): string {

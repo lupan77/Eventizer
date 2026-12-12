@@ -51,6 +51,7 @@ function portalAreaNavigation(?array $staff): string {
    ['desk','Cerca partecipante',$event+['vista'=>'registrazione']],
    ['desk-arrival','Nuovo arrivo',$event],
    ['desk-queue','Coda badge',$event],
+   ...(!empty($GLOBALS['desk_gamification_available'])?[['desk-gamification','Ingressi sessioni',$event]]:[]),
   ]:(standard()?[['desk-index','Postazioni']]:[]))),
   'sponsor'=>standard()?array_values(array_filter([
    ['sponsor-index','Eventi Sponsor'],
@@ -90,7 +91,7 @@ function adminEventNavigation(?array $staff): string {
   'admin-event'=>adminEventTab($_POST['editor_tab']??$_GET['scheda']??null),
   'admin-registrations','admin-attendance','admin-participants','admin-cancelled','admin-registration-links','admin-event-waitlist','admin-event-report'=>'iscrizioni',
   'admin-agenda'=>'agenda',
-  'admin-desk-stations'=>'panoramica',
+  'admin-desk-stations','admin-gamification'=>'panoramica',
   'admin-sponsors','admin-sponsor-edit','admin-sponsor-log'=>'sponsor',
   'admin-event-preview','admin-archive','admin-complete','admin-delete'=>'pubblicazione',
   default=>null,

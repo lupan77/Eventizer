@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=13;
+const PORTAL_SCHEMA_VERSION=14;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -121,6 +121,8 @@ function migratePortalSchema(): bool {
     query('DELETE FROM operator_tokens WHERE user_id IN (SELECT id FROM users WHERE admin)');
     query('UPDATE users SET version=version+1 WHERE admin');
    }
+   if($version<14&&!one("SELECT to_regclass('amv_web.gamification_settings') AS name")['name'])
+    $GLOBALS['db']->exec(require __DIR__.'/gamification-schema.php');
    query('INSERT INTO portal_schema_version(singleton,version) VALUES(true,?)
     ON CONFLICT(singleton) DO UPDATE SET version=excluded.version',[PORTAL_SCHEMA_VERSION]);
   });
