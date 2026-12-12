@@ -126,4 +126,24 @@ foreach(['/amministrazione/report/portale',$path] as $export)
  checkCancelledRoster(str_contains(runReport($export,$event,'organizer@example.test'),'riservata agli amministratori'),
   'An organizer must not be able to download the administrative exports.');
 
+query("INSERT INTO event_feedback(event_id,account_id,rating,comment)
+ SELECT ?,id,1,'Legacy response' FROM portal_accounts WHERE email='legacy@example.test'",[$event]);
+query("INSERT INTO event_feedback(event_id,account_id,comment,location_rating,organization_rating,sessions_rating,catering_rating)
+ SELECT ?,id,'New response',5,4,3,2 FROM portal_accounts WHERE email='portal@example.test'",[$event]);
+$reportPath='/amministrazione/evento/report';
+$feedbackCsv=runReport($reportPath.'?csv=2',$event);
+$feedbackRows=array_map(fn($line)=>str_getcsv($line,escape:''),explode("\n",trim(substr($feedbackCsv,3))));
+checkCancelledRoster($feedbackRows===[
+ ['Voto complessivo (storico)','Commento','Location','Organizzazione','Qualità sessioni','Catering e servizio'],
+ ['','New response','5','4','3','2'],
+ ['1','Legacy response','','','',''],
+ ],'The feedback CSV must include category ratings and leave missing legacy values blank.');
+$report=runReport($reportPath,$event,'organizer@example.test');
+checkCancelledRoster(str_contains($report,'Location · media su 5</dt><dd>5.00')&&
+ str_contains($report,'Voto complessivo (storico): 1 / 5')&&!str_contains($report,'Valutazione media su 5')&&
+ str_contains($report,'Catering e servizio: 2 / 5')&&
+ runReport($reportPath.'?csv=2',$event,'organizer@example.test')===$feedbackCsv&&
+ !str_contains(runReport($reportPath.'?csv=2',$other,'organizer@example.test'),'New response'),
+ 'Organizers can view averages and export anonymous responses only for assigned events.');
+
 echo "Cancelled roster integration checks passed.\n";

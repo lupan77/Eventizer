@@ -464,6 +464,28 @@ try{
  $_SESSION['participant']['expires']=time();
  session_write_close();
  expectOperator($redirectsTo($request($roomPath),'/accedi'),'Activity must not revive an expired attendee session.');
+ expectOperator($redirectsTo($request('/accedi',['csrf'=>$csrf($request('/accedi')),'email'=>$roomEmail]),'/accedi/password')&&
+  $redirectsTo($request('/accedi/password',['csrf'=>$csrf($request('/accedi/password')),'password'=>$password]),$roomPath),
+  'Sign in again before checking post-event feedback.');
+
+ query("UPDATE events SET start_at=now()-interval '2 hours',end_at=now()-interval '1 hour',feedback_enabled=true WHERE id=?",[$roomEventId]);
+ $feedbackPath='/i-miei-eventi/room-qr/feedback';
+ $feedbackPage=$request($feedbackPath);
+ $feedbackFields=['csrf'=>$csrf($feedbackPage),'location_rating'=>'5','organization_rating'=>'3','sessions_rating'=>'2'];
+ expectOperator(!str_contains($feedbackPage[1],'name="rating"')&&str_contains($feedbackPage[1],'Catering e servizio')&&
+  $request($feedbackPath,$feedbackFields)[0]===400&&
+  $request($feedbackPath,$feedbackFields+['catering_rating'=>'6'])[0]===400,
+  'Every feedback dimension is required and must be rated from 1 to 5.');
+ expectOperator($redirectsTo($request($feedbackPath,$feedbackFields+['catering_rating'=>'1']),$feedbackPath)&&
+  $redirectsTo($request($feedbackPath,$feedbackFields+['catering_rating'=>'4','comment'=>'Updated']),$feedbackPath),
+  'Participants can save and update the four category ratings.');
+ $feedback=one('SELECT rating,location_rating,organization_rating,sessions_rating,catering_rating,comment FROM event_feedback WHERE event_id=?',[$roomEventId]);
+ expectOperator($feedback['rating']===null&&(int)$feedback['location_rating']===5&&(int)$feedback['organization_rating']===3&&
+  (int)$feedback['sessions_rating']===2&&(int)$feedback['catering_rating']===4&&$feedback['comment']==='Updated'&&
+  preg_match('~<select name="catering_rating" required>[^<]*(?:<option[^>]*>[^<]*</option>)*<option selected>4</option>~',
+   $request($feedbackPath)[1])===1&&
+  (int)one("SELECT sum(points) AS total FROM gamification_points WHERE event_id=? AND kind='feedback'",[$roomEventId])['total']===10,
+  'The saved ratings are displayed on return and updating them does not grant another feedback award.');
  expectOperator(file_put_contents(PARTICIPANT_MAIL,"<?php return ['mode'=>'graph'];",LOCK_EX)!==false,'Cannot restore test mail mode.');
 
  if(getenv('EVENTIZER_TEST_BROWSER')==='1'){
