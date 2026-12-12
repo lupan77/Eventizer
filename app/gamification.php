@@ -10,7 +10,7 @@ const GAMIFICATION_RULES=[
  'tracks'=>['Fuori dal track','Registra la presenza a 2 track diverse.'],
  'afternoon'=>['Anche nel pomeriggio','Registra la presenza a una track nel pomeriggio.'],
  'passport'=>['Passaporto Sponsor','Fatti inserire nella rubrica di 4 sponsor diversi.'],
- 'all_rooms'=>['Tutte per uno','Accedi a tutte le sale abilitate, con almeno 30 minuti tra una scansione valida e la successiva.'],
+ 'all_rooms'=>['Tutte per uno','Accedi a tutte le sale abilitate.'],
 ];
 
 function gamificationSettings(int $eventId): ?array {
