@@ -590,14 +590,25 @@ function standAppointment(string $date,string $time,string $mode): array {
  return [$start->format(DATE_ATOM),$mode];
 }
 
-function standAppointmentFields(?string $at=null,?string $mode=null,array $detail=[]): string {
+function standAppointmentInput(): array {
+ return [field('appointment_date',10),field('appointment_time',5),field('appointment_mode',12)];
+}
+
+function standAppointmentError(string $message): string {
+ http_response_code(400);
+ return '<div class=operation-error><div class="surface alert" role=alert>'.h($message).
+  '</div><a href="#stand-appointment">Torna al modulo</a></div>';
+}
+
+function standAppointmentFields(?string $at=null,?string $mode=null,array $detail=[],?array $draft=null): string {
  $local=$at===null?null:(new DateTimeImmutable($at))->setTimezone(new DateTimeZone('Europe/Rome'));
+ [$date,$time,$mode]=$draft??[$local?->format('Y-m-d')??'',$local?->format('H:i')??'',$mode];
  $options='<option value="">Scegli una modalità</option>';
  foreach(STAND_APPOINTMENT_MODES as $value=>$label)
   $options.='<option value='.$value.($value===$mode?' selected':'').'>'.$label.'</option>';
- return '<fieldset><legend>Appuntamento (facoltativo)</legend><div class=split>'.
-  in('Data','appointment_date',$local?->format('Y-m-d')??'','date',false).
-  in('Orario (ora italiana)','appointment_time',$local?->format('H:i')??'','time',false).
+ return '<fieldset'.($draft===null?'':' id=stand-appointment tabindex=-1').'><legend>Appuntamento (facoltativo)</legend><div class=split>'.
+  in('Data','appointment_date',$date,'date',false).
+  in('Orario (ora italiana)','appointment_time',$time,'time',false).
   '</div><label>Modalità<select name=appointment_mode>'.$options.'</select></label>'.
   ($local===null?'':check('Rimuovi appuntamento al salvataggio','remove_appointment').
    '<p>'.standAppointmentDownload($detail).'</p>').'</fieldset>';
@@ -651,11 +662,11 @@ function completeStandProfile(array $params,int $person,string $company,string $
   [$company,$job,$params['s'],$params['e'],$person])->rowCount()>0;
 }
 
-function standProfileFields(array $person): string {
+function standProfileFields(array $person,string $company='',string $job=''): string {
  if($person['account_id']===null)return '';
  $fields='';
- if($person['profile_company']===null)$fields.=in('Azienda (facoltativo)','company','','text',false,'maxlength=160');
- if($person['profile_job']===null)$fields.=in('Ruolo (facoltativo)','job','','text',false,'maxlength=160');
+ if($person['profile_company']===null)$fields.=in('Azienda (facoltativo)','company',$company,'text',false,'maxlength=160');
+ if($person['profile_job']===null)$fields.=in('Ruolo (facoltativo)','job',$job,'text',false,'maxlength=160');
  return $fields===''?'':'<p class=muted>Con il suo accordo, puoi aggiungere questi dati al profilo del partecipante.</p>'.$fields;
 }
 
@@ -673,20 +684,27 @@ function standCapture(array $stand,array $params): void {
   flash('Contatto già acquisito da questo stand.');
   amvRedirect('stand-contact',$detail);
  }
+ $alert=$company=$job='';
+ $draft=null;
  if(isset($_POST['confirm'])){
-  [$appointmentAt,$appointmentMode]=standAppointment(field('appointment_date',10),field('appointment_time',5),field('appointment_mode',12));
-  $written=saveStandCapture($params,(int)$person['id'],$code,(int)me()['id'],field('company',160),field('job',160),
-   $appointmentAt,$appointmentMode);
-  if(!$written&&!one('SELECT 1'.STAND_CONTACTS.' AND p.id=?',[$params['s'],$params['e'],$person['id']]))
-   error(404,'Contatto non più disponibile per questo stand.');
-  flash($written?'Contatto registrato.':'Contatto già acquisito da questo stand.');
-  amvRedirect('stand-contact',$detail);
+  $draft=standAppointmentInput();
+  try{[$appointmentAt,$appointmentMode]=standAppointment(...$draft);}
+  catch(DomainException $ex){$alert=standAppointmentError($ex->getMessage());}
+  $company=field('company',160);
+  $job=field('job',160);
+  if($alert===''){
+   $written=saveStandCapture($params,(int)$person['id'],$code,(int)me()['id'],$company,$job,$appointmentAt,$appointmentMode);
+   if(!$written&&!one('SELECT 1'.STAND_CONTACTS.' AND p.id=?',[$params['s'],$params['e'],$person['id']]))
+    error(404,'Contatto non più disponibile per questo stand.');
+   flash($written?'Contatto registrato.':'Contatto già acquisito da questo stand.');
+   amvRedirect('stand-contact',$detail);
+  }
  }
  $known=implode(' · ',array_filter([$person['company'],$person['job']],fn(string $value)=>$value!==''));
- page('Conferma contatto',heading('Conferma contatto',$stand['name']).'<section class=surface><p>'.
+ page('Conferma contatto',$alert.heading('Conferma contatto',$stand['name']).'<section class=surface><p>'.
   h($person['first_name'].' '.$person['last_name']).'</p>'.($known===''?'':'<p>'.h($known).'</p>').post('stand-capture',$params).
   '<input type=hidden name=code value="'.h($code).'"><input type=hidden name=confirm value=1>'.
-  standProfileFields($person).standAppointmentFields().
+  standProfileFields($person,$company,$job).standAppointmentFields(draft:$draft).
   button('Registra contatto').'</form><p>'.a('stand','Torna alla rubrica',$params+['scheda'=>'rubrica']).'</p></section>');
 }
 
@@ -718,7 +736,8 @@ function standContact(array $stand,array $params,bool $saving): void {
   }
   if($action!=='')error(405,'Operazione non disponibile.');
   $notes=field('notes',8000);
-  $tags=standTags(field('tags',1360));
+  $tagInput=field('tags',1360);
+  $tags=standTags($tagInput);
   $status=field('follow_up',20);
   $revision=filter_var(field('revision',10),FILTER_VALIDATE_INT,['options'=>['min_range'=>0,'max_range'=>2147483647]]);
   $assigned=field('assignee',19);
@@ -731,9 +750,16 @@ function standContact(array $stand,array $params,bool $saving): void {
   if(field('remove_appointment',1)==='1'){
    $appointmentAt=$appointmentMode=null;
   }elseif(isset($_POST['appointment_date'])||isset($_POST['appointment_time'])||isset($_POST['appointment_mode'])){
-   [$appointmentAt,$appointmentMode]=standAppointment(field('appointment_date',10),field('appointment_time',5),field('appointment_mode',12));
-   if($appointmentAt===null&&$contact['appointment_at']!==null)
-    throw new DomainException('Per eliminare l’appuntamento, seleziona «Rimuovi appuntamento al salvataggio».');
+   $draft=standAppointmentInput();
+   try{
+    [$appointmentAt,$appointmentMode]=standAppointment(...$draft);
+    if($appointmentAt===null&&$contact['appointment_at']!==null)
+     throw new DomainException('Per eliminare l’appuntamento, seleziona «Rimuovi appuntamento al salvataggio».');
+   }catch(DomainException $ex){
+    $contact=['notes'=>$notes,'tags'=>$tagInput,'follow_up'=>$status,'assignee_id'=>$assignee,'revision'=>$revision]+$contact;
+    standContactForm($stand,$params,$detail,$contact,standAppointmentError($ex->getMessage()),$draft);
+    return;
+   }
   }
   $saved=atomic(function()use($params,$person,$keys,$notes,$tags,$status,$assignee,$revision,$appointmentAt,$appointmentMode){
    if($assignee!==null&&!one('SELECT 1 FROM sponsor_users m JOIN users u ON u.id=m.user_id
@@ -773,8 +799,12 @@ function standContact(array $stand,array $params,bool $saving): void {
    standAppointmentSummary($contact,$detail).'</section>');
   return;
  }
+ standContactForm($stand,$params,$detail,$contact);
+}
+
+function standContactForm(array $stand,array $params,array $detail,array $contact,string $alert='',?array $draft=null): void {
  $fields=standProfileFields($contact);
- $html=heading($name,$stand['name']).standTabs($params,'rubrica').'<div class=stand-workspace>'.
+ $html=$alert.heading($contact['first_name'].' '.$contact['last_name'],$stand['name']).standTabs($params,'rubrica').'<div class=stand-workspace>'.
   '<section class=surface><h2>Scheda contatto</h2><p>'.
   h(implode(' · ',array_filter([$contact['company'],$contact['job'],$contact['email']]))).'</p>'.
   ($fields===''?'':'<details><summary>Completa azienda e ruolo</summary>'.post('stand-contact',$detail).
@@ -790,7 +820,7 @@ function standContact(array $stand,array $params,bool $saving): void {
  $html.='</select></label></div>'.in('Tag (separati da virgole)','tags',$contact['tags'],'text',false,
   'maxlength=340 placeholder="Demo, Partnership"').'<p class=muted>Fino a 10 tag, di massimo 32 caratteri ciascuno.</p>'.
   '<label>Nota privata dello stand<textarea name=notes maxlength=2000>'.h($contact['notes']).'</textarea></label>'.
-  standAppointmentFields($contact['appointment_at'],$contact['appointment_mode'],$detail).
+  standAppointmentFields($contact['appointment_at'],$contact['appointment_mode'],$detail,$draft).
   button('Salva scheda').'</form></section>'.standScanner($params,'Scansiona un altro badge').'</div>';
  page('Scheda contatto',$html);
 }
