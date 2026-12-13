@@ -131,7 +131,7 @@ function expireQueuedMail(): void {
  query("UPDATE mail_outbox SET payload=NULL WHERE state='uncertain' AND payload IS NOT NULL AND expires_at<=clock_timestamp()");
 }
 
-function processOneMail(array $settings,int $id=0,?callable $transport=null): ?array {
+function processOneMail(array $settings,int $id=0,?callable $transport=null,bool $codesOnly=false): ?array {
  $mode=mailMode($settings);
  if($mode!=='graph')return null;
  expireQueuedMail();
@@ -140,7 +140,7 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null): ?a
   WHERE id=(SELECT id FROM mail_outbox WHERE transport IN (?, 'live') AND expires_at>clock_timestamp()
    AND ((state='queued' AND ready_at<=clock_timestamp()) OR
     (state='processing' AND NOT dispatch_started AND lease_until<=clock_timestamp()))".
-   ($id?' AND id=?':'')."
+   ($id?' AND id=?':'').($codesOnly?" AND kind='code'":'')."
    ORDER BY CASE WHEN kind='code' THEN 0 ELSE 1 END,id LIMIT 1 FOR UPDATE SKIP LOCKED)
   RETURNING *",$id?[$lease,$mode,$id]:[$lease,$mode]);
  if(!$row)return null;

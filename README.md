@@ -88,7 +88,7 @@ In **Pubblicazione → Supportaci** puoi abilitare il pulsante **♡ Supportaci*
 
 In **Pubblicazione → Gestione evento**, **Segna come concluso** chiude le iscrizioni senza cambiare le date salvate. Alla fine prevista, oppure dopo la conclusione manuale, il sito mostra **Evento concluso** al posto di data e ora.
 
-L'amministratore può **Archiviare** un evento per nasconderlo dal sito e dall'area partecipanti. Admin, organizer assegnati e operatori con accesso a desk o stand continuano a consultare i dati autorizzati; per riabilitare l'evento occorre prima **Rimuoverlo dall'archivio**. Il desk resta disattivato dopo il ripristino: puoi riabilitarlo dalla scheda **Desk**. Per consultare il desk archiviato si usa l'account operativo, non il PIN.
+L'amministratore può **Archiviare** un evento per nasconderlo dal sito e dall'area partecipanti. Admin, organizer assegnati e operatori con accesso a desk o stand continuano a consultare i dati autorizzati; per riabilitare l'evento occorre prima **Rimuoverlo dall'archivio**. Se l'evento è ancora in programma o in corso, il ripristino riallinea le iscrizioni Staff degli amministratori attivi. Il desk resta disattivato dopo il ripristino: puoi riabilitarlo dalla scheda **Desk**. Per consultare il desk archiviato si usa l'account operativo, non il PIN.
 
 **Elimina evento** non richiede l'archiviazione. La pagina di conferma avvisa che l'operazione è irreversibile e richiede un codice di otto cifre generato al momento. Vengono rimossi i dati legati all'evento, incluse iscrizioni, presenze, badge, contatti, campagne e messaggi tracciati per quell'evento. Gli utenti e i profili globali rimangono; le email già consegnate non possono essere ritirate. Per le email anteriori alla migrazione, il collegamento può essere recuperato solo quando il riferimento all'evento è ancora presente.
 
@@ -105,7 +105,7 @@ I nuovi link riservati usano cinque caratteri alfanumerici dopo `?invito=` e dis
 
 Se l'evento è pieno, entrare in lista non conferma l'iscrizione e non chiede le risposte. Compila le domande attive quando confermi il posto riservato. In **Gestisci lista d'attesa** l'admin può spostare una persona su o giù, oppure selezionare più persone nella stessa pagina e offrire loro un posto anche oltre capienza. La riserva resta valida fino alla scadenza indicata, anche se nel frattempo entra qualcuno con un link riservato o al Desk.
 
-Per il programma, salva l'ID o l'URL **All data** nella sezione **Agenda Sessionize**. Il [worker Sessionize](Installazione_Eventizer.md#agenda-sessionize), se pianificato sul server, importa gli aggiornamenti circa ogni 15 minuti per gli eventi in programma o in corso. **Aggiorna da Sessionize** resta disponibile per forzare l'importazione. La pagina mostra l'ultimo tentativo e l'ultimo aggiornamento riuscito; un errore di Sessionize non sostituisce l'ultima agenda valida. Da **I miei eventi**, apri un'iscrizione e scegli **Agenda**: puoi cercare e salvare sessioni, rivederle nella scheda **Sessioni salvate** accanto ad **Agenda** e individuare orari sovrapposti.
+Per il programma, salva l'ID o l'URL **All data** nella sezione **Agenda Sessionize**. Il [worker Sessionize](Installazione_Eventizer.md#agenda-sessionize), se pianificato sul server, importa gli aggiornamenti circa ogni 15 minuti per gli eventi in programma o in corso. **Aggiorna da Sessionize** resta disponibile per forzare l'importazione. Le sessioni devono rientrare nelle giornate dell'evento (ora italiana). La pagina mostra l'ultimo tentativo e l'ultimo aggiornamento riuscito; un errore di Sessionize non sostituisce l'ultima agenda valida. Da **I miei eventi**, apri un'iscrizione e scegli **Agenda**: puoi cercare e salvare sessioni, rivederle nella scheda **Sessioni salvate** accanto ad **Agenda** e individuare orari sovrapposti.
 
 #### Contest Referral
 
@@ -125,7 +125,7 @@ Sotto il box **Referral**, scegli **Azzera statistiche Referral** e conferma per
 
 #### Attiva Gamification e stampa i QR per le sale
 
-1. Dalla **Panoramica** dell'evento, apri **Configura Gamification**, seleziona **Abilita Gamification** e spunta le sale da includere nelle missioni. In **Accrediti e missioni** puoi modificare i punteggi preimpostati (da 0 a 1000). Usa 0 per disattivare una voce; i punti già assegnati non cambiano.
+1. Dalla **Panoramica** dell'evento, apri **Configura Gamification**, seleziona **Abilita Gamification** e spunta le sale da includere nelle missioni. In **Accrediti e missioni** puoi modificare i punteggi preimpostati (da 0 a 1000). Usa 0 per non assegnare punti a una voce; le visite agli sponsor contano comunque per le missioni abilitate. I punti già assegnati non cambiano.
 2. Salva e apri **QR da stampare per sala**. I QR hanno il doppio dei pixel per lato, a parità di dimensioni di stampa. Stampa e affiggi all'ingresso il QR di ogni sala abilitata.
 3. I partecipanti fanno il normale check-in al Desk. Alla sala, scansionano il QR con il telefono, accedono a Eventizer se necessario e selezionano **Registra partecipazione**. Il progresso delle missioni compare in **I miei eventi → Saldo punti**.
 
@@ -169,7 +169,7 @@ Desk, capienza, report e coda badge contano una persona una sola volta per event
 
 Al ritorno della rete il Desk verifica la sessione dell'operatore e invia automaticamente le scansioni con il token CSRF aggiornato. Per accodare un QR nel browser non serve una verifica online. Il contatore mostra quante scansioni sono in attesa; solo dopo la risposta del server viene mostrato **Presenza registrata**. Le scansioni respinte restano nel browser sotto **Scansioni da verificare** anche dopo aver ricaricato la pagina. Usa **Cerca per nome** e, dopo il controllo, **Segna come verificata**. Nuovi arrivi, ricerca, scansione desktop, etichette e consegna richiedono la connessione. In **Amministrazione → Evento → Postazioni Desk** il coordinatore vede ultimo contatto, coda dichiarata dalla postazione e possibili duplicati ricevuti.
 
-Se il Desk è già chiuso o l'evento è archiviato, torna alla pagina di scansione oppure apri **Recupera scansioni** da **Aree operative** sullo stesso browser. Accedi con lo stesso account operatore ancora autorizzato (password, non PIN). La pagina sincronizza la coda senza riaprire la fotocamera né scaricare l'elenco dei biglietti.
+Se il Desk è già chiuso o l'evento è archiviato, torna alla pagina di scansione oppure apri **Recupera scansioni** da **Aree operative** sullo stesso browser. Accedi con lo stesso account operatore ancora autorizzato (password, non PIN). La pagina sincronizza la coda senza riaprire la fotocamera né scaricare l'elenco dei biglietti. La presenza usa l'ora acquisita dal dispositivo; per gli eventi archiviati la scansione deve risalire a una giornata dell'evento. I punti di check-in sono riconosciuti anche dopo l'archiviazione se l'ora è precedente o uguale a quella di archiviazione registrata. Le richieste dei client precedenti senza orario conservano il comportamento precedente.
 
 ### 5. Scegli la comunicazione o l'esportazione giusta
 
@@ -322,7 +322,7 @@ Una nuova installazione non contiene eventi, iscrizioni o dati dimostrativi. Per
 
 3. Su un'istanza di collaudo separata con l'invio **Disattivato**, crea un evento con dati fittizi. Parti da **Iscriviti**, inserisci un'email nuova e completa profilo e password. Al ritorno all'evento, rispondi alle domande e conferma. Apri il QR da **I miei eventi** per il check-in. Prova anche **Accedi** dal menu e scegli l'evento dopo l'accesso.
 
-I codici di verifica e di recupero password passano dalla coda. In **Comunicazioni → Servizio email → Stato del worker** controlla l'ultimo passaggio completato (anche a coda vuota), l'ultimo errore e da quanto aspetta il messaggio più vecchio. Un errore nella preparazione di un evento viene segnalato con il suo ID e non interrompe la preparazione degli altri eventi o l'elaborazione della coda email. Il pannello segnala se non c'è stato un passaggio negli ultimi 3 minuti, se una campagna è ancora programmata dopo l'orario previsto o se un codice in attesa scade entro 2 minuti.
+Il worker elabora i codici di verifica e di recupero password pronti in coda prima di preparare liste d'attesa e promemoria. In **Comunicazioni → Servizio email → Stato del worker** controlla l'ultimo passaggio completato (anche a coda vuota), l'ultimo errore e da quanto aspetta il messaggio più vecchio. Un errore nella preparazione di un evento, incluso un lock che non si libera in tempo, viene segnalato con il suo ID e non interrompe la preparazione degli altri eventi o l'elaborazione della coda email. Il pannello segnala se non c'è stato un passaggio negli ultimi 3 minuti, se una campagna è ancora programmata dopo l'orario previsto o se un codice in attesa scade entro 2 minuti.
 
 I limiti iniziali per le campagne sono 20 tentativi al minuto e 4.000 in 24 ore; quelli complessivi del portale sono 30 e 10.000, rispettivamente. Sono limiti applicativi, non garanzie di recapito né quote del tenant: confrontali con i limiti effettivi di Exchange. Per la configurazione del certificato, le autorizzazioni ristrette alla singola casella e i dettagli della coda, consulta la [guida Microsoft 365](Installazione_Eventizer.md#configura-microsoft-365--exchange-online).
 
@@ -359,6 +359,8 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
 **Referral (schema 19).** Esegui `php app/migrate.php` prima di riaprire il portale. I clic e le iscrizioni precedenti non vengono attribuiti retroattivamente.
 
 **Feedback per voce (schema 16).** Esegui `php app/migrate.php` prima di riaprire il portale. I voti complessivi e i commenti già raccolti restano invariati.
+
+**Desk e missioni sponsor (schema 22).** Esegui `php app/migrate.php` prima di riaprire il portale. L'aggiornamento conserva i punti esistenti e riparte dalle visite sponsor già accreditate per il progresso delle missioni. Non ricostruisce l'ora di archiviazione degli eventi già archiviati.
 
 **Gamification (schema 15).** Esegui `php app/migrate.php` prima di riaprire il portale. L’aggiornamento conserva lo storico dei punti, abilita per le missioni le sale che avevano almeno una sessione con punti nell’agenda corrente e non converte gli accrediti delle sessioni in presenze in sala.
 

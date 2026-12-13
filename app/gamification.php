@@ -62,6 +62,7 @@ function adminGamification(int $id,bool $isPost): void {
     one('SELECT event_id FROM gamification_settings WHERE event_id=? FOR UPDATE',[$id]);
     query('DELETE FROM gamification_points WHERE event_id=?',[$id]);
     query('DELETE FROM gamification_room_visits WHERE event_id=?',[$id]);
+    query('DELETE FROM gamification_sponsor_visits WHERE event_id=?',[$id]);
     audit('classifica gamification azzerata',$id);
    });
    flash('Classifica Gamification azzerata.');
@@ -69,7 +70,7 @@ function adminGamification(int $id,bool $isPost): void {
   }
   $title='Azzera classifica Gamification';
   page($title,heading($title,$event['title']).'<section class="surface setup">'.
-   '<p>Verranno eliminati definitivamente i punti, le missioni completate e le scansioni delle sale di questo evento. '.
+   '<p>Verranno eliminati definitivamente i punti, le missioni completate e i progressi delle visite a sale e sponsor. '.
    'Iscrizioni, check-in al desk, impostazioni Gamification e statistiche Referral non verranno modificati.</p>'.
    post('admin-gamification',$resetParams).
    '<div class=row>'.a('admin-gamification','Annulla',$params,'button secondary').

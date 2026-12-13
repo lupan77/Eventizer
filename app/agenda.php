@@ -30,19 +30,38 @@ function syncSessionizeAgenda(int $id,string $source,bool $automatic): bool {
  $attempt=one('UPDATE events SET agenda_attempted=clock_timestamp() WHERE id=? AND sessionize_id=? AND NOT archived'.
   ($automatic?" AND NOT test_only AND NOT manually_completed AND end_at>now()
    AND (agenda_attempted IS NULL OR agenda_attempted<=now()-interval '15 minutes')":"").
-  ' RETURNING agenda_attempted',[$id,$source]);
+  ' RETURNING agenda_attempted,start_at,end_at',[$id,$source]);
  if(!$attempt)return false;
- $keys=[$id,$source,$attempt['agenda_attempted']];
+ $keys=[$id,$source,$attempt['agenda_attempted'],$attempt['start_at'],$attempt['end_at']];
  try{
   $data=loadSessionizeAgenda($source);
+  validateSessionizeAgendaDates($data,$attempt);
  }catch(DomainException $exception){
-  query('UPDATE events SET agenda_sync_error=? WHERE id=? AND sessionize_id=? AND agenda_attempted=? AND NOT archived',
-   [$exception->getMessage(),...$keys]);
+  if(!query('UPDATE events SET agenda_sync_error=? WHERE id=? AND sessionize_id=? AND agenda_attempted=?
+   AND start_at=? AND end_at=? AND NOT archived',[$exception->getMessage(),...$keys])->rowCount())return false;
   throw $exception;
  }
  return query('UPDATE events SET agenda=?,agenda_updated=clock_timestamp(),agenda_sync_error=NULL
-  WHERE id=? AND sessionize_id=? AND agenda_attempted=? AND NOT archived',
+  WHERE id=? AND sessionize_id=? AND agenda_attempted=? AND NOT archived AND start_at=? AND end_at=?',
   [json_encode($data,JSON_THROW_ON_ERROR),...$keys])->rowCount()===1;
+}
+
+function validateSessionizeAgendaDates(array $data,array $event): void {
+ $zone=new DateTimeZone('Europe/Rome');
+ $first=(new DateTimeImmutable($event['start_at']))->setTimezone($zone)->format('Y-m-d');
+ $last=(new DateTimeImmutable($event['end_at']))->setTimezone($zone)->format('Y-m-d');
+ foreach($data['sessions'] as $entry){
+  $session=(array)$entry;
+  foreach(['startsAt','endsAt'] as $field){
+   $value=$session[$field]??null;
+   if($value===null||$value==='')continue;
+   $time=agendaTime($value)??throw new DomainException('Sessionize contiene una data di sessione non valida.');
+   $day=$time->format('Y-m-d');
+   if($day<$first||$day>$last)
+    throw new DomainException('Sessionize contiene una sessione del '.$time->format('d/m/Y').
+     ' fuori dalle date dell’evento. Verifica l’ID Sessionize e le date.');
+  }
+ }
 }
 
 function agendaAdmin(int $id,bool $save): void {
@@ -74,7 +93,10 @@ function sessionizeList(mixed $value): array {
 function agendaTime(mixed $value): ?DateTimeImmutable {
  if(!is_string($value)||!preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}/',$value))return null;
  $zone=new DateTimeZone('Europe/Rome');
- try{return (new DateTimeImmutable($value,$zone))->setTimezone($zone);}
+ try{
+  $time=new DateTimeImmutable($value,$zone);
+  return DateTimeImmutable::getLastErrors()===false?$time->setTimezone($zone):null;
+ }
  catch(Exception $exception){return null;}
 }
 
@@ -147,12 +169,10 @@ function renderAgenda(array $event,bool $showEmpty=true,?array $personal=null): 
   $html.='</select></label>';
  }
  $html.='</div><p data-agenda-empty role=status hidden>Nessuna sessione corrispondente.</p>';
- $spansDays=count($groups)>1;
  ksort($groups);
  foreach($groups as $day=>$slots){
   ksort($slots);
-  $html.='<div data-agenda-day>';
-  if($spansDays)$html.='<h3 class=agenda-day>'.h(date('d/m/Y',strtotime($day))).'</h3>';
+  $html.='<div data-agenda-day><h3 class=agenda-day>'.h(date('d/m/Y',strtotime($day))).'</h3>';
   foreach($slots as $slot=>$sessions){
    usort($sessions,fn($a,$b)=>$a['room']['order']<=>$b['room']['order']);
    $html.='<section class=agenda-slot data-agenda-slot><p class=agenda-time>'.h(date('H:i',$slot)).'</p><div class=agenda-parallel>';

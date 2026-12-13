@@ -22,24 +22,27 @@ try{
  $db->exec('SET search_path TO amv_web, pg_catalog');
  if(!flag(one('SELECT pg_try_advisory_lock(68170431) AS acquired')['acquired']))exit;
  requirePortalSchema();
+ $deadline=microtime(true)+53;
  expireQueuedMail();
+ $count=0;
+ $settings=participantMailSettings();
+ $processPortalMail=static function(bool $codesOnly=false)use(&$count,$settings): bool {
+  $message=processOneMail($settings,codesOnly:$codesOnly);
+  if($message===null)return false;
+  if(in_array($message['state'],['failed','queued','uncertain'],true))recordMailWorkerError($message['detail']);
+  $count++;
+  return true;
+ };
+ while($count<100&&microtime(true)<$deadline&&$processPortalMail(true)){}
  try{
-  $eventErrors=queueEventOperations();
+  $eventErrors=queueEventOperations($deadline);
  }catch(Throwable $exception){
   $eventErrors=['Preparazione di lista d’attesa e promemoria non riuscita: '.
    ($exception instanceof DomainException?$exception->getMessage():$exception::class.'.')];
  }
  foreach($eventErrors as $detail)fwrite(STDERR,'AMV: '.$detail."\n");
- $deadline=microtime(true)+53;
- $count=0;
  while($count<100&&microtime(true)<$deadline){
-  $settings=participantMailSettings();
-  $message=processOneMail($settings);
-  if($message!==null){
-   if(in_array($message['state'],['failed','queued','uncertain'],true))recordMailWorkerError($message['detail']);
-   $count++;
-   continue;
-  }
+  if($processPortalMail())continue;
   $campaign=processCampaignMail($settings);
   if($campaign===null)break;
   if(in_array($campaign,['failed','queued','uncertain'],true))
