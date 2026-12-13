@@ -159,7 +159,9 @@ function sendGraphMail(array $settings,string $to,string $subject,string $body,?
  }
  $endpoint='https://graph.microsoft.com/v1.0/users/'.rawurlencode($settings['mailbox']).'/sendMail';
  $message=['subject'=>$subject,'body'=>['contentType'=>$html?'HTML':'Text','content'=>$body],
-  'toRecipients'=>[['emailAddress'=>['address'=>$to]]]];
+  'toRecipients'=>[['emailAddress'=>['address'=>$to]]],
+  // Exchange derives Content-Language from PidTagMessageLocaleId (1040 = it-IT).
+  'singleValueExtendedProperties'=>[['id'=>'Integer 0x3FF1','value'=>'1040']]];
  foreach($images as $contentId=>$image)$message['attachments'][]=[
   '@odata.type'=>'#microsoft.graph.fileAttachment','name'=>$image['name'],'isInline'=>true,
   'contentId'=>$contentId,'contentType'=>$image['type'],'contentBytes'=>base64_encode($image['data'])
