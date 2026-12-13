@@ -337,6 +337,8 @@ Il portale invia un messaggio per indirizzo. Per impostazione iniziale riserva a
 
 **Accettata dal servizio** indica che Graph ha risposto HTTP 202. Per verificare la consegna apri **Exchange Admin Center → Mail flow → Message trace** e filtra per indirizzo del mittente, periodo e oggetto della comunicazione. Confronta gli esiti **Delivered** e **Failed** con gli indirizzi nel CSV del portale. Il report dell’app registra gli esiti del proprio invio. La verifica del recapito si consulta in Exchange. [Microsoft Graph sendMail](https://learn.microsoft.com/en-us/graph/api/user-sendmail?view=graph-rest-1.0) · [Message trace](https://learn.microsoft.com/en-us/exchange/monitoring/trace-an-email-message/message-trace-modern-eac)
 
+Eventizer indica a Exchange che le email del portale sono in italiano (`it-IT`). Per controllare l’intestazione `Content-Language`, invia una nuova email di prova da **Comunicazioni → Servizio email** e apri il sorgente del messaggio ricevuto.
+
 ### Prova senza Exchange
 
 In **Amministrazione → Comunicazioni → Servizio email** scegli **Disattivata**. Puoi salvare bozze e collaudare le iscrizioni, ma per inviare comunicazioni è necessario Exchange Online. Le comunicazioni già programmate per Exchange riprendono quando lo riattivi; quelle programmate nella precedente modalità Test non vengono inviate.
