@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=21;
+const PORTAL_SCHEMA_VERSION=22;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -133,7 +133,6 @@ function migratePortalSchema(): bool {
     ADD COLUMN IF NOT EXISTS organization_rating smallint CHECK(organization_rating BETWEEN 1 AND 5),
     ADD COLUMN IF NOT EXISTS sessions_rating smallint CHECK(sessions_rating BETWEEN 1 AND 5),
     ADD COLUMN IF NOT EXISTS catering_rating smallint CHECK(catering_rating BETWEEN 1 AND 5)');
-   if($version<17)$GLOBALS['db']->exec(require __DIR__.'/gamification-scores-schema.php');
    if($version<18)query('ALTER TABLE events ADD COLUMN IF NOT EXISTS feedback_delay_minutes integer NOT NULL
     DEFAULT '.EVENT_FEEDBACK_DEFAULT_DELAY_MINUTES.' CHECK(feedback_delay_minutes>=0)');
    if($version<19)query('CREATE TABLE IF NOT EXISTS event_referral_clicks (
@@ -151,6 +150,12 @@ function migratePortalSchema(): bool {
      ADD CONSTRAINT mail_outbox_state_check CHECK(state IN ('queued','processing','accepted','failed','simulated','expired','uncertain')),
      ADD COLUMN IF NOT EXISTS dispatch_started boolean NOT NULL DEFAULT false");
     query("UPDATE mail_outbox SET dispatch_started=true WHERE state='processing'");
+   }
+   if($version<22){
+    query('ALTER TABLE events ADD COLUMN IF NOT EXISTS archived_at timestamptz');
+    query("ALTER TABLE desk_scan_receipts DROP CONSTRAINT desk_scan_receipts_outcome_check,
+     ADD CONSTRAINT desk_scan_receipts_outcome_check CHECK(outcome IN ('recorded','duplicate','invalid','invalid_time'))");
+    $GLOBALS['db']->exec(require __DIR__.'/gamification-scores-schema.php');
    }
    query('INSERT INTO portal_schema_version(singleton,version) VALUES(true,?)
     ON CONFLICT(singleton) DO UPDATE SET version=excluded.version',[PORTAL_SCHEMA_VERSION]);

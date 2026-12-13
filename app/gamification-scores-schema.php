@@ -7,9 +7,18 @@ ALTER TABLE gamification_settings
 UPDATE gamification_settings SET scores=gamification_scores() || scores
  WHERE NOT scores ?& ARRAY(SELECT jsonb_object_keys(gamification_scores()));
 
+CREATE TABLE IF NOT EXISTS gamification_sponsor_visits (
+ event_id bigint NOT NULL, person_id bigint NOT NULL, sponsor_id text NOT NULL,
+ PRIMARY KEY(event_id,person_id,sponsor_id),
+ FOREIGN KEY(event_id,person_id) REFERENCES people(event_id,id) ON DELETE CASCADE
+);
+INSERT INTO gamification_sponsor_visits(event_id,person_id,sponsor_id)
+ SELECT event_id,person_id,target FROM gamification_points WHERE kind='sponsor' ON CONFLICT DO NOTHING;
+
+DROP FUNCTION IF EXISTS gamification_award(bigint,text,text,text,text,text[]);
 CREATE OR REPLACE FUNCTION gamification_award(
  event_key bigint, identity text, activity text, item text DEFAULT '', item_label text DEFAULT '',
- enabled_rooms text[] DEFAULT '{}'
+ enabled_rooms text[] DEFAULT '{}', checked_at timestamptz DEFAULT NULL
 ) RETURNS integer LANGUAGE plpgsql SET search_path = amv_web, pg_catalog AS $$
 DECLARE
  scores jsonb;
@@ -27,11 +36,12 @@ DECLARE
 BEGIN
  SELECT g.scores,g.room_ids,g.room_source,e.sessionize_id INTO scores,configured_rooms,configured_source,agenda_source
  FROM gamification_settings g JOIN events e ON e.id=g.event_id
- WHERE g.event_id=event_key AND g.enabled AND NOT e.archived AND NOT e.test_only FOR SHARE OF g;
+ WHERE g.event_id=event_key AND g.enabled AND NOT e.test_only
+ AND (NOT e.archived OR (activity='checkin' AND checked_at<=e.archived_at)) FOR SHARE OF g;
  IF NOT FOUND THEN RETURN 0; END IF;
  IF activity<>'room' THEN
-  total := (scores->>activity)::integer;
-  IF coalesce(total,0)=0 THEN RETURN 0; END IF;
+  total := coalesce((scores->>activity)::integer,0);
+  IF total=0 AND activity<>'sponsor' THEN RETURN 0; END IF;
  END IF;
  recipient := gamification_person(event_key,identity);
  IF recipient IS NULL THEN RETURN 0; END IF;
@@ -53,14 +63,19 @@ BEGIN
    ) THEN
    all_rooms := gamification_all_rooms(event_key,recipient,agenda_source,enabled_rooms,item,scanned);
   END IF;
- ELSE
-  INSERT INTO gamification_points(event_id,person_id,kind,target,label,points)
-  VALUES(event_key,recipient,activity,item,item_label,total) ON CONFLICT DO NOTHING;
+ ELSIF activity='sponsor' THEN
+  INSERT INTO gamification_sponsor_visits VALUES(event_key,recipient,item) ON CONFLICT DO NOTHING;
+  IF NOT FOUND THEN RETURN 0; END IF;
+ END IF;
+ IF activity<>'room' AND total>0 THEN
+  INSERT INTO gamification_points(event_id,person_id,kind,target,label,points,earned_at)
+  VALUES(event_key,recipient,activity,item,item_label,total,coalesce(checked_at,clock_timestamp()))
+  ON CONFLICT DO NOTHING;
   IF NOT FOUND THEN RETURN 0; END IF;
  END IF;
  IF activity IN ('sponsor','room') THEN
-  SELECT count(*) INTO sponsor_count FROM gamification_points
-   WHERE event_id=event_key AND person_id=recipient AND kind='sponsor';
+  SELECT count(*) INTO sponsor_count FROM gamification_sponsor_visits
+   WHERE event_id=event_key AND person_id=recipient;
   SELECT count(DISTINCT room_id) INTO room_count FROM gamification_room_visits
    WHERE event_id=event_key AND person_id=recipient AND source=agenda_source;
   WITH awarded AS (
@@ -78,6 +93,19 @@ BEGIN
   total := total+mission_points;
  END IF;
  RETURN total;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION gamification_on_checkin() RETURNS trigger LANGUAGE plpgsql
+ SET search_path = amv_web, pg_catalog AS $$
+BEGIN
+ IF NEW.eligible AND NEW.registered AND NEW.checked_in IS NOT NULL THEN
+  IF TG_OP='INSERT' OR OLD.checked_in IS NULL THEN
+   PERFORM gamification_award(NEW.event_id,p.identity_email,'checkin',checked_at=>NEW.checked_in)
+    FROM gamification_people p JOIN events e ON e.id=p.event_id WHERE p.id=NEW.id AND NOT e.archived;
+  END IF;
+ END IF;
+ RETURN NULL;
 END;
 $$;
 SQL;

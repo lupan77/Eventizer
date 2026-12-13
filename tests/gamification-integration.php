@@ -195,6 +195,15 @@ checkGamification(recordGamificationRoom($eventId,'nuovo@example.test',$code)===
  (int)one('SELECT sum(points) AS total FROM gamification_points WHERE person_id=?',[$person])['total']===(int)$points['total'],
  'Custom accrual and mission scores apply to future activities, zero disables scoring and past points remain unchanged.');
 
+query("UPDATE gamification_settings SET scores=scores||'{\"sponsor\":0,\"passport\":15}'::jsonb WHERE event_id=?",[$eventId]);
+[$visitor,,$visitorBadge]=addGamificationParticipant($eventId,'Visite','Sponsor');
+query('UPDATE people SET checked_in=now() WHERE id=?',[$visitor]);
+foreach($sponsors as $sponsor)
+ checkGamification(saveStandCapture(['e'=>$eventId,'s'=>$sponsor['id']],$visitor,$visitorBadge,$operator,'',''),
+  'A distinct sponsor contact must be accepted even without individual points.');
+checkGamification(rows("SELECT kind,target,points FROM gamification_points WHERE person_id=? AND kind IN ('sponsor','mission')",[$visitor])===
+ [['kind'=>'mission','target'=>'passport','points'=>15]],'Four visits must award the passport but no individual points.');
+
 [$laterTotal]=addGamificationParticipant($eventId,'Paolo','Parità');
 [$earlierTotal]=addGamificationParticipant($eventId,'Elena','Parità');
 [$higherTotal]=addGamificationParticipant($eventId,'Marco','Vetta');
@@ -235,8 +244,9 @@ checkGamification(gamificationRankRows($eventId,null,true)!==[],
 query('UPDATE events SET archived=false WHERE id=?',[$eventId]);
 gamificationAdminRequest($eventId,'reset');
 checkGamification(gamificationRankRows($eventId,null,true)===[]&&gamificationRankRows($eventId,$person)===[]&&
- !one('SELECT 1 FROM gamification_room_visits WHERE event_id=?',[$eventId]),
- 'The reset must clear the admin and participant rankings and all room visits.');
+ !one('SELECT 1 FROM gamification_room_visits WHERE event_id=?',[$eventId])&&
+ !one('SELECT 1 FROM gamification_sponsor_visits WHERE event_id=?',[$eventId]),
+ 'The reset must clear the rankings and the progress from room and sponsor visits.');
 checkGamification(gamificationRankRows($otherEvent,null,true)!==[]&&
  one('SELECT 1 FROM gamification_room_visits WHERE event_id=?',[$otherEvent])!==null&&
  one('SELECT 1 FROM event_referral_clicks WHERE event_id=?',[$eventId])!==null&&

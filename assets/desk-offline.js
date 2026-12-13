@@ -23,7 +23,8 @@
     const labels = {
         recorded: "Presenza registrata.",
         duplicate: "Presenza già registrata.",
-        invalid: "Biglietto non valido."
+        invalid: "Biglietto non valido.",
+        invalid_time: "Orario della scansione non valido."
     };
     const uuid = () => crypto.randomUUID().replaceAll("-", "");
     const MAX_AGE = 12 * 60 * 60 * 1000;
@@ -48,11 +49,11 @@
         renderedRejections = signature;
         review.hidden = rejected.length === 0;
         reviewStatus.textContent = `Scansioni respinte da verificare: ${rejected.length}.`;
-        reviewList.replaceChildren(...rejected.map(({key, at, suffix, person}) => {
+        reviewList.replaceChildren(...rejected.map(({key, at, suffix, person, outcome}) => {
             const item = document.createElement("li");
             const message = document.createElement("p");
             const reference = suffix ? `Biglietto …${suffix}` : (person ? `Partecipante #${person}` : `Scansione #${key.slice(-8)}`);
-            message.textContent = `${labels.invalid} ${reference} · ${scanTime.format(at)}`;
+            message.textContent = `${labels[outcome] ?? labels.invalid} ${reference} · ${scanTime.format(at)}`;
             const search = document.createElement("a");
             search.className = "button secondary";
             search.href = desk.dataset.search;
@@ -133,7 +134,7 @@
                     body: new URLSearchParams({
                         csrf: submittedCsrf, station,
                         pending: Math.min(waiting.length, 500),
-                        scans: JSON.stringify(scans.map(({key, hash, person}) => ({key, hash, person}))),
+                        scans: JSON.stringify(scans.map(({key, hash, person, at}) => ({key, hash, person, at}))),
                         roster: snapshot && !recovering ? "1" : "0"
                     })
                 });
@@ -163,9 +164,9 @@
                 if (data.outcomes.length !== scans.length || data.outcomes.some(({ key, outcome }, i) =>
                     key !== scans[i].key || !Object.hasOwn(labels, outcome))) throw new Error("Invalid receipts");
                 data.outcomes.forEach(({ key, outcome, reprint: printUrl }, index) => {
-                    if (outcome === "invalid" && localStorage.getItem(operation + key) !== null) {
+                    if ((outcome === "invalid" || outcome === "invalid_time") && localStorage.getItem(operation + key) !== null) {
                         const {at, suffix, person} = scans[index];
-                        localStorage.setItem(rejection + key, JSON.stringify({key, at: at ?? Date.now(), suffix, person}));
+                        localStorage.setItem(rejection + key, JSON.stringify({key, at: at ?? Date.now(), suffix, person, outcome}));
                     }
                     localStorage.removeItem(operation + key);
                     if (key === latestKey) {

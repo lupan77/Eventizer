@@ -14,9 +14,27 @@ require __DIR__.'/../app/event-services.php';
 require __DIR__.'/../app/mail-transport.php';
 require __DIR__.'/../app/mail-queue.php';
 require __DIR__.'/../app/covers.php';
+require __DIR__.'/../app/agenda.php';
 
 function checkEditor(bool $condition,string $message): void {
  if(!$condition)throw new RuntimeException($message);
+}
+
+$agendaEvent=['start_at'=>'2027-04-17T09:00:00+02:00','end_at'=>'2027-04-17T18:00:00+02:00'];
+$agenda=['sessions'=>[(object)['id'=>'session','title'=>'Apertura','startsAt'=>'2027-04-16T22:30:00Z','endsAt'=>'2027-04-17T10:00:00+02:00']]];
+validateSessionizeAgendaDates($agenda,$agendaEvent);
+checkEditor(str_contains(renderAgenda($agendaEvent+['agenda'=>json_encode($agenda,JSON_THROW_ON_ERROR)]),'17/04/2027'),
+ 'A single-day agenda must show its date in the event time zone.');
+foreach(['startsAt'=>'2026-04-17T09:00:00','endsAt'=>'2027-04-18T10:00:00'] as $key=>$value){
+ $wrongEdition=$agenda;
+ $wrongEdition['sessions'][0]=clone $agenda['sessions'][0];
+ $wrongEdition['sessions'][0]->$key=$value;
+ try{
+  validateSessionizeAgendaDates($wrongEdition,$agendaEvent);
+  throw new RuntimeException('An agenda outside the event dates was accepted.');
+ }catch(DomainException $exception){
+  checkEditor(str_contains($exception->getMessage(),'fuori dalle date'), 'The import must explain the mismatch.');
+ }
 }
 
 $_POST=[

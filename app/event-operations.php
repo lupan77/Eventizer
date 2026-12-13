@@ -218,15 +218,26 @@ function eventReminderPreview(array $event): string {
   (walletProviders()&&walletEventOpen($event)?eventMailLinks(['Salva il biglietto nel Wallet'=>'#']):'');
 }
 
-function queueEventOperations(): array {
+function queueEventOperations(?float $deadline=null): array {
  $errors=[];
+ $hasTime=static fn(): bool => $deadline===null||microtime(true)<$deadline;
  $prepare=static function(string $operation,int $eventId,callable $work)use(&$errors): void {
-  try{atomic($work);}
+  try{
+   atomic(static function()use($work){
+    query("SET LOCAL lock_timeout='500ms'");
+    $work();
+   });
+  }
   catch(Throwable $exception){
+   $detail=match((string)$exception->getCode()){
+    '55P03'=>'Attesa del lock del database scaduta.',
+    default=>$exception instanceof DomainException?$exception->getMessage():$exception::class.'.',
+   };
    $errors[$operation.'-'.$eventId]='Preparazione '.$operation.' non riuscita per l’evento #'.$eventId.': '.
-    ($exception instanceof DomainException?$exception->getMessage():$exception::class.'.');
+    $detail;
   }
  };
+ if(!$hasTime())return [];
  $recoverOffers=mailMode(participantMailSettings())==='graph';
  $list=rows('SELECT id FROM events WHERE waitlist_enabled AND published AND NOT archived AND start_at>clock_timestamp()
   AND NOT test_only AND NOT manually_completed
@@ -237,10 +248,14 @@ function queueEventOperations(): array {
    AND (w.offer_until IS NULL OR w.offer_until<=clock_timestamp() OR
     (CAST(? AS boolean) AND w.notified_at IS NULL AND NOT a.email_unverified AND NOT a.test_only)))
   ORDER BY start_at,id',[(int)$recoverOffers]);
- foreach($list as $item)$prepare('lista d’attesa',(int)$item['id'],static function()use($item){
-  $event=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$item['id']]);
-  if($event)promoteWaitlist($event);
- });
+ foreach($list as $item){
+  if(!$hasTime())return array_values($errors);
+  $prepare('lista d’attesa',(int)$item['id'],static function()use($item){
+   $event=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$item['id']]);
+   if($event)promoteWaitlist($event);
+  });
+ }
+ if(!$hasTime())return array_values($errors);
  $reminders=rows("SELECT e.*,p.id AS person_id,p.badge,p.email FROM events e JOIN people p ON p.event_id=e.id
   CROSS JOIN LATERAL (SELECT ((e.start_at AT TIME ZONE 'Europe/Rome')-interval '1 day'*e.reminder_days)
    AT TIME ZONE 'Europe/Rome' AS due) reminder
@@ -251,16 +266,19 @@ function queueEventOperations(): array {
    AND NOT a.test_only AND a.email_unverified)
   AND NOT EXISTS(SELECT 1 FROM event_reminders r WHERE r.person_id=p.id AND r.badge=p.badge AND r.starts_at=e.start_at)
   ORDER BY e.start_at,p.id LIMIT 100",[EVENT_REMINDER_CATCHUP_HOURS]);
- foreach($reminders as $event)$prepare('promemoria',(int)$event['id'],static function()use($event){
-  $inserted=query('INSERT INTO event_reminders(person_id,badge,starts_at)
-   SELECT id,badge,CAST(? AS timestamptz) FROM people WHERE id=? AND badge=? AND eligible AND registered AND checked_in IS NULL
-   ON CONFLICT DO NOTHING',[$event['start_at'],$event['person_id'],$event['badge']])->rowCount();
-  if(!$inserted)return;
-  [$body,$links,$formatted]=eventReminderMessage($event);
-  $expires=strtotime($event['start_at']);
-  enqueuePortalMail('live','reminder',$event['email'],'Promemoria | '.$event['title'],$body,$expires,
-   ['badge'=>$event['badge'],'event_id'=>(int)$event['id'],'reminder_start'=>$event['start_at']],[],$links,$formatted);
- });
+ foreach($reminders as $event){
+  if(!$hasTime())break;
+  $prepare('promemoria',(int)$event['id'],static function()use($event){
+   $inserted=query('INSERT INTO event_reminders(person_id,badge,starts_at)
+    SELECT id,badge,CAST(? AS timestamptz) FROM people WHERE id=? AND badge=? AND eligible AND registered AND checked_in IS NULL
+    ON CONFLICT DO NOTHING',[$event['start_at'],$event['person_id'],$event['badge']])->rowCount();
+   if(!$inserted)return;
+   [$body,$links,$formatted]=eventReminderMessage($event);
+   $expires=strtotime($event['start_at']);
+   enqueuePortalMail('live','reminder',$event['email'],'Promemoria | '.$event['title'],$body,$expires,
+    ['badge'=>$event['badge'],'event_id'=>(int)$event['id'],'reminder_start'=>$event['start_at']],[],$links,$formatted);
+  });
+ }
  return array_values($errors);
 }
 
