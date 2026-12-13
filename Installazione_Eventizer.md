@@ -181,7 +181,7 @@ Il comando non crea account, non cambia ruoli o permessi e non reimposta la 2FA.
 
    I nuovi certificati riportano il nome `Eventizer Email`. Se hai già un certificato valido, non sostituirlo per il solo cambio di nome: il nuovo nome verrà usato al rinnovo.
 3. In Exchange Online assegna `Application Mail.Send` al service principal con un ambito limitato alla casella. Usa il solo permesso con ambito circoscritto. Eventuali assegnazioni `Mail.Send` a livello di tenant in Entra si sommano ai permessi applicativi di Exchange. [Exchange Online Application RBAC](https://learn.microsoft.com/exchange/permissions-exo/application-rbac)
-4. Nel portale seleziona **Exchange Online** e salvalo, poi usa **Invia una prova alla mia email**. La pagina mostra se Microsoft Graph ha accettato il messaggio. Controlla la ricezione nella casella di destinazione.
+4. Nel portale seleziona **Exchange Online** e salvalo, poi usa **Invia una prova alla mia email** oppure inserisci un indirizzo e premi **Invia a indirizzo test**. La pagina mostra se Microsoft Graph ha accettato il messaggio. Controlla la ricezione nella casella di destinazione.
 
 Esempio PowerShell per una nuova assegnazione. Sostituisci i tre valori iniziali con quelli del tuo tenant. I comandi richiedono un account con i permessi di amministrazione Exchange appropriati. [Proprietà utilizzabili nei filtri Exchange](https://learn.microsoft.com/en-us/powershell/exchange/recipientfilter-properties?view=exchange-ps)
 

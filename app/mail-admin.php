@@ -23,9 +23,9 @@ function mailAdminForm(bool $isPost): void {
  $mode=mailMode($saved);
  if($isPost){
   $action=field('action');
-  if($action==='send-test'){
+  if($action==='send-test'||$action==='send-test-address'){
    if($mode==='off')throw new DomainException('Attiva prima una modalità email.');
-   $to=me()['email'];
+   $to=$action==='send-test-address'?email():me()['email'];
    $id=queuePortalMail($saved,'probe',$to,'Prova email '.PRODUCT_NAME,'Messaggio di prova inviato da '.PRODUCT_NAME.'.',time()+600);
    $result=processOneMail($saved,$id);
    flash($result['detail']??'Messaggio in coda.');
@@ -74,8 +74,11 @@ function mailAdminForm(bool $isPost): void {
   '<input type=hidden name=action value=save-mode>'.$select.
   '<p class=muted>Con l’invio disattivato non partono email. In collaudo, i nuovi partecipanti scelgono una password e si iscrivono senza verifica via email.</p>'.
   button('Salva modalità').'</form>'.
-  ($mode!=='off'?'<hr>'.post('admin-mail').'<input type=hidden name=action value=send-test>'.
-   button('Invia una prova alla mia email','secondary').'</form>':'').'</section>'.
+  ($mode!=='off'?'<hr><div class=row>'.post('admin-mail').'<input type=hidden name=action value=send-test>'.
+   button('Invia una prova alla mia email','button secondary').'</form>'.
+   post('admin-mail').'<input type=hidden name=action value=send-test-address><div class=row>'.
+   '<input type=email name=email required maxlength=254 autocomplete=email aria-label="Indirizzo email di test" placeholder="Indirizzo email di test">'.
+   button('Invia a indirizzo test','button secondary').'</div></form></div>':'').'</section>'.
   '<section class=surface><h2>Codici email</h2>'.post('admin-mail').
   '<input type=hidden name=action value=save-code-duration>'.
   in('Validità del codice (minuti)','code_minutes',(string)emailCodeMinutes($saved),'number',true,
