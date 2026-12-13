@@ -105,7 +105,7 @@ function recordDeskQueuedScan(int $id,array $scan,?array $event=null): string {
  $archived=$event!==null&&flag($event['archived']);
  if($event!==null&&array_key_exists('at',$scan)){
   $at=$scan['at'];
-  if(!is_int($at)||$at<=0||$at>floor(microtime(true)*1000))return 'invalid_time';
+  if(!is_int($at)||$at<=0||$at>floor(microtime(true)*1000)+5000)return 'invalid_time';
   $checkedAt=gmdate('Y-m-d\TH:i:s',intdiv($at,1000)).sprintf('.%03dZ',$at%1000);
   if($archived&&!one("SELECT 1 FROM events WHERE id=?
    AND (CAST(? AS timestamptz) AT TIME ZONE 'Europe/Rome')::date BETWEEN
@@ -125,7 +125,7 @@ function adminDeskStations(int $id): void {
  $event=adminScopedEvent($id);
  $stations=rows("SELECT s.station,u.name,s.seen,s.pending,s.seen>clock_timestamp()-interval '90 seconds' AS online,
   count(r.scan) FILTER (WHERE r.outcome='duplicate') AS duplicates,
-  count(r.scan) FILTER (WHERE r.outcome='invalid') AS rejected
+  count(r.scan) FILTER (WHERE r.outcome IN ('invalid','invalid_time')) AS rejected
   FROM desk_stations s JOIN users u ON u.id=s.user_id
   LEFT JOIN desk_scan_receipts r USING(event_id,user_id,station)
   WHERE s.event_id=? GROUP BY s.event_id,s.user_id,s.station,u.name ORDER BY s.seen DESC",[$id]);
