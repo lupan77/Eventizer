@@ -130,13 +130,22 @@ try{
  expectOperator($request('/amministrazione')[0]===303&&$request('/desk/other-event/sessione')[0]===401&&
   $request('/sponsor/event/sessione')[0]===401,'A restored operator must remain scoped to its operational event and area.');
  $sync['csrf']=$restored['csrf'];
+ $futureScan=array_replace($scan,['key'=>str_repeat('0',32),'at'=>(int)floor(microtime(true)*1000)+60000]);
+ [$status,$body]=$request('/desk/event/sincronizza',array_replace($sync,['scans'=>json_encode([$futureScan],JSON_THROW_ON_ERROR)]));
+ expectOperator($status===200&&json_decode($body,true,flags:JSON_THROW_ON_ERROR)['outcomes']===[
+  ['key'=>$futureScan['key'],'outcome'=>'invalid_time']]&&one('SELECT checked_in FROM people WHERE id=1')['checked_in']===null,
+  'A scan too far ahead of the server must not mark the participant present.');
+ $scan['at']=(int)floor(microtime(true)*1000)+3000;
+ $sync['scans']=json_encode([$scan],JSON_THROW_ON_ERROR);
  foreach([1,2] as $attempt){
   [$status,$body]=$request('/desk/event/sincronizza',$sync);
   expectOperator($status===200&&json_decode($body,true,flags:JSON_THROW_ON_ERROR)['outcomes']===[['key'=>$scan['key'],'outcome'=>'recorded']],
-   'Both the original and replay must return the same successful receipt.');
+   'A scan three seconds ahead must succeed and replay the same receipt.');
  }
  expectOperator((int)one("SELECT count(*) AS n FROM audit WHERE action='desk-checkin'")['n']===1&&
-  (int)one('SELECT count(*) AS n FROM desk_scan_receipts')['n']===1,'The offline scan must be registered exactly once.');
+  (int)one('SELECT count(*) AS n FROM desk_scan_receipts')['n']===2&&
+  one('SELECT (extract(epoch FROM checked_in)*1000)::bigint AS at FROM people WHERE id=1')['at']===$scan['at'],
+  'The offline scan must be registered exactly once at the device time.');
 
  query("UPDATE operator_tokens SET expires_at=clock_timestamp()-interval '1 second' WHERE token_hash=?",[$token]);
  expectOperator($deskStatus()[0]===401,'At 24 hours the restored PHP session must stop authorizing access.');
@@ -290,6 +299,9 @@ try{
  $recoveryCodes=$match[1];
  expectOperator(!str_contains($request($mfaPath)[1],$recoveryCodes[0])&&$submitMfa([])[0]===303&&
   $request('/amministrazione')[0]===200,'The recovery codes must be shown once and the verified admin can continue.');
+ $stations=$request('/amministrazione/evento/postazioni-desk?e=1');
+ expectOperator($stations[0]===200&&str_contains($stations[1],'0 possibili duplicati · 2 rifiutate'),
+  'The station summary must count both invalid-time receipts as rejected, not as duplicates.');
  expectOperator(in_array('Location: '.$mfaPath,$adminLogin($adminPath)[2],true)&&
   $submitMfa(['code'=>$firstCode])[0]===403&&$submitMfa(['code'=>$recoveryCodes[0]])[0]===303&&
   $request('/amministrazione')[0]===200,'A used TOTP must fail; a recovery code must complete login.');
