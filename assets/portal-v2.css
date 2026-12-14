@@ -535,6 +535,8 @@ article>.roster-links{margin-bottom:.8rem}
 @media(max-width:760px){.participant-event-row>.button{grid-column:2;justify-self:start}}
 
 .sponsor-logo{display:block;width:auto;height:auto;max-width:min(100%,16rem);max-height:5rem;object-fit:contain}
+.event-sponsor-card,.sponsor-area .sponsor-logo{padding:1rem;background:#fff;border-radius:.8rem}
+.sponsor-area .sponsor-logo{width:16rem;height:8rem;max-height:none}
 .stand-logo-card{display:grid;place-items:center;background:#fff}
 .stand-logo-card>a{min-width:0;max-width:100%}
 .stand-logo-card .sponsor-logo{max-height:7rem;margin-inline:auto;color:#07111d}

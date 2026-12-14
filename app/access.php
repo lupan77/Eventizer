@@ -180,7 +180,7 @@ function sponsorArea(string $route,bool $isPost): void {
   $GLOBALS['stand_events'][$id]=$eventId;
   stand('stand',false);return;
  }
- $html=heading('Area sponsor',$stands?$event['title']:'').'<div class=cards>';
+ $html=heading('Area sponsor',$stands?$event['title']:'').'<div class="cards sponsor-area">';
  foreach($stands as $stand){
   $html.='<section class=surface>'.sponsorMark($stand,'stand-logo',$eventId).a('stand','Apri stand',['s'=>$stand['id'],'e'=>$eventId],'button').'</section>';
  }
