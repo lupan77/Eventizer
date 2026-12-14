@@ -181,7 +181,7 @@ Il comando non crea account, non cambia ruoli o permessi e non reimposta la 2FA.
 
    I nuovi certificati riportano il nome `Eventizer Email`. Se hai già un certificato valido, non sostituirlo per il solo cambio di nome: il nuovo nome verrà usato al rinnovo.
 3. In Exchange Online assegna `Application Mail.Send` al service principal con un ambito limitato alla casella. Usa il solo permesso con ambito circoscritto. Eventuali assegnazioni `Mail.Send` a livello di tenant in Entra si sommano ai permessi applicativi di Exchange. [Exchange Online Application RBAC](https://learn.microsoft.com/exchange/permissions-exo/application-rbac)
-4. Nel portale seleziona **Exchange Online** e salvalo, poi usa **Invia una prova alla mia email**. La pagina mostra se Microsoft Graph ha accettato il messaggio. Controlla la ricezione nella casella di destinazione.
+4. Nel portale seleziona **Exchange Online** e salvalo, poi usa **Invia una prova alla mia email** oppure inserisci un indirizzo e premi **Invia a indirizzo test**. La pagina mostra se Microsoft Graph ha accettato il messaggio. Controlla la ricezione nella casella di destinazione.
 
 Esempio PowerShell per una nuova assegnazione. Sostituisci i tre valori iniziali con quelli del tuo tenant. I comandi richiedono un account con i permessi di amministrazione Exchange appropriati. [Proprietà utilizzabili nei filtri Exchange](https://learn.microsoft.com/en-us/powershell/exchange/recipientfilter-properties?view=exchange-ps)
 
@@ -336,6 +336,8 @@ In fondo a **Profilo**, apri **Dati Sponsor** e scegli un evento per autorizzare
 Il portale invia un messaggio per indirizzo. Per impostazione iniziale riserva alle comunicazioni fino a **20 tentativi al minuto** e **4.000 in 24 ore**, su finestre mobili. Entrambi i valori si possono abbassare dalle impostazioni. Il limite complessivo degli invii del portale è 30/minuto e 10.000/24 ore. Gli invii effettuati fuori dal portale consumano le quote Exchange, incluse quelle della casella e quelle esterne di tutto il tenant. Prima dell’uso confronta la quota impostata con **Exchange Admin Center → Reports → Mail flow → Tenant Outbound External Recipients**. Microsoft applica un limite specifico alle caselle sul dominio predefinito `.onmicrosoft.com`. [Limiti Exchange Online](https://learn.microsoft.com/en-us/office365/servicedescriptions/exchange-online-service-description/exchange-online-limits)
 
 **Accettata dal servizio** indica che Graph ha risposto HTTP 202. Per verificare la consegna apri **Exchange Admin Center → Mail flow → Message trace** e filtra per indirizzo del mittente, periodo e oggetto della comunicazione. Confronta gli esiti **Delivered** e **Failed** con gli indirizzi nel CSV del portale. Il report dell’app registra gli esiti del proprio invio. La verifica del recapito si consulta in Exchange. [Microsoft Graph sendMail](https://learn.microsoft.com/en-us/graph/api/user-sendmail?view=graph-rest-1.0) · [Message trace](https://learn.microsoft.com/en-us/exchange/monitoring/trace-an-email-message/message-trace-modern-eac)
+
+Eventizer indica a Exchange che le email del portale sono in italiano (`it-IT`). Per controllare l’intestazione `Content-Language`, invia una nuova email di prova da **Comunicazioni → Servizio email** e apri il sorgente del messaggio ricevuto.
 
 ### Prova senza Exchange
 

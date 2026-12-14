@@ -130,13 +130,22 @@ try{
  expectOperator($request('/amministrazione')[0]===303&&$request('/desk/other-event/sessione')[0]===401&&
   $request('/sponsor/event/sessione')[0]===401,'A restored operator must remain scoped to its operational event and area.');
  $sync['csrf']=$restored['csrf'];
+ $futureScan=array_replace($scan,['key'=>str_repeat('0',32),'at'=>(int)floor(microtime(true)*1000)+60000]);
+ [$status,$body]=$request('/desk/event/sincronizza',array_replace($sync,['scans'=>json_encode([$futureScan],JSON_THROW_ON_ERROR)]));
+ expectOperator($status===200&&json_decode($body,true,flags:JSON_THROW_ON_ERROR)['outcomes']===[
+  ['key'=>$futureScan['key'],'outcome'=>'invalid_time']]&&one('SELECT checked_in FROM people WHERE id=1')['checked_in']===null,
+  'A scan too far ahead of the server must not mark the participant present.');
+ $scan['at']=(int)floor(microtime(true)*1000)+3000;
+ $sync['scans']=json_encode([$scan],JSON_THROW_ON_ERROR);
  foreach([1,2] as $attempt){
   [$status,$body]=$request('/desk/event/sincronizza',$sync);
   expectOperator($status===200&&json_decode($body,true,flags:JSON_THROW_ON_ERROR)['outcomes']===[['key'=>$scan['key'],'outcome'=>'recorded']],
-   'Both the original and replay must return the same successful receipt.');
+   'A scan three seconds ahead must succeed and replay the same receipt.');
  }
  expectOperator((int)one("SELECT count(*) AS n FROM audit WHERE action='desk-checkin'")['n']===1&&
-  (int)one('SELECT count(*) AS n FROM desk_scan_receipts')['n']===1,'The offline scan must be registered exactly once.');
+  (int)one('SELECT count(*) AS n FROM desk_scan_receipts')['n']===2&&
+  one('SELECT (extract(epoch FROM checked_in)*1000)::bigint AS at FROM people WHERE id=1')['at']===$scan['at'],
+  'The offline scan must be registered exactly once at the device time.');
 
  query("UPDATE operator_tokens SET expires_at=clock_timestamp()-interval '1 second' WHERE token_hash=?",[$token]);
  expectOperator($deskStatus()[0]===401,'At 24 hours the restored PHP session must stop authorizing access.');
@@ -185,7 +194,9 @@ try{
   ['outcomes'=>[['key'=>$scan['key'],'outcome'=>'recorded']],'recovery'=>true]&&
   $request('/desk/event/sincronizza',array_replace($closedSync,['station'=>str_repeat('d',32)]))[0]===403,
   'A closed Desk must replay receipts only for the original station and must not return a roster.');
- query('UPDATE events SET archived=true,desk_open=false WHERE id=1');
+ $scanAt=(int)floor(microtime(true)*1000);
+ query('INSERT INTO gamification_settings(event_id,enabled) VALUES(1,true)');
+ query('UPDATE events SET archived=true,desk_open=false,archived_at=clock_timestamp() WHERE id=1');
  $removeSession();
  $archiveDesk=$request('/desk/event');
  $recoveryPage=$request('/desk/event/scansione-rapida');
@@ -200,15 +211,26 @@ try{
  $offlineBadge=str_repeat('8',32);
  $offlinePerson=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered)
   VALUES(1,'Offline','Recovery','offline-recovery@example.test',?,true) RETURNING id",[$offlineBadge])['id'];
- $offlineScan=['key'=>str_repeat('e',32),'hash'=>hash('sha256',$offlineBadge),'person'=>(string)$offlinePerson];
+ $offlineScan=['key'=>str_repeat('e',32),'hash'=>hash('sha256',$offlineBadge),'person'=>(string)$offlinePerson,'at'=>$scanAt];
  $archivedSync=array_replace($closedSync,['csrf'=>$statusToken($deskStatus())['csrf'],
   'scans'=>json_encode([$offlineScan],JSON_THROW_ON_ERROR)]);
  [$status,$body]=$request('/desk/event/sincronizza',$archivedSync);
  expectOperator($status===200&&json_decode($body,true,flags:JSON_THROW_ON_ERROR)===
   ['outcomes'=>[['key'=>$offlineScan['key'],'outcome'=>'recorded']],'recovery'=>true]&&
-  one('SELECT checked_in FROM people WHERE id=?',[$offlinePerson])['checked_in']!==null,
-  'A queued scan must reach attendance after archive without returning a roster or reopening the Desk.');
- query('UPDATE events SET archived=false,desk_open=true WHERE id=1');
+  one("SELECT (extract(epoch FROM p.checked_in)*1000)::bigint AS at,g.points,g.earned_at=p.checked_in AS same_time
+   FROM people p JOIN gamification_points g ON g.person_id=p.id AND g.kind='checkin' WHERE p.id=?",[$offlinePerson])===
+  ['at'=>$scanAt,'points'=>5,'same_time'=>true],
+  'A queued scan must preserve attendance time and check-in points after archive without exposing a roster.');
+ $afterArchive=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered)
+  VALUES(1,'Late','Recovery','late-recovery@example.test',?,true) RETURNING id",[str_repeat('7',32)])['id'];
+ $lateScan=['key'=>str_repeat('f',32),'hash'=>hash('sha256',str_repeat('7',32)),
+  'person'=>(string)$afterArchive,'at'=>(int)floor(microtime(true)*1000)];
+ $lateSync=array_replace($archivedSync,['scans'=>json_encode([$lateScan],JSON_THROW_ON_ERROR)]);
+ [$status,$body]=$request('/desk/event/sincronizza',$lateSync);
+ expectOperator($status===200&&json_decode($body,true,flags:JSON_THROW_ON_ERROR)['outcomes'][0]['outcome']==='invalid_time'&&
+  one('SELECT checked_in FROM people WHERE id=?',[$afterArchive])['checked_in']===null,
+  'A scan after archival must not mark the participant present.');
+ query('UPDATE events SET archived=false,desk_open=true,archived_at=NULL WHERE id=1');
 
  $path='/sponsor/event?torna-stand=2&scaduta=1';
  $sponsorLogin=$request($path,['csrf'=>$csrf($request($path)),'email'=>'sponsor@example.test','password'=>$password]);
@@ -277,6 +299,9 @@ try{
  $recoveryCodes=$match[1];
  expectOperator(!str_contains($request($mfaPath)[1],$recoveryCodes[0])&&$submitMfa([])[0]===303&&
   $request('/amministrazione')[0]===200,'The recovery codes must be shown once and the verified admin can continue.');
+ $stations=$request('/amministrazione/evento/postazioni-desk?e=1');
+ expectOperator($stations[0]===200&&str_contains($stations[1],'0 possibili duplicati · 2 rifiutate'),
+  'The station summary must count both invalid-time receipts as rejected, not as duplicates.');
  expectOperator(in_array('Location: '.$mfaPath,$adminLogin($adminPath)[2],true)&&
   $submitMfa(['code'=>$firstCode])[0]===403&&$submitMfa(['code'=>$recoveryCodes[0]])[0]===303&&
   $request('/amministrazione')[0]===200,'A used TOTP must fail; a recovery code must complete login.');
@@ -582,7 +607,7 @@ try{
    [0=>['file','/dev/null','r'],1=>STDOUT,2=>STDERR],$pipes);
   expectOperator(is_resource($browser)&&proc_close($browser)===0,'Mobile browser check failed.');
   expectOperator((int)one("SELECT count(*) AS n FROM audit WHERE action='desk-checkin'")['n']===5&&
-   (int)one('SELECT count(*) AS n FROM desk_scan_receipts')['n']===5,'All mobile scans must be recorded once, by the original operator.');
+   (int)one("SELECT count(*) AS n FROM desk_scan_receipts WHERE outcome<>'invalid_time'")['n']===5,'All mobile scans must be recorded once, by the original operator.');
  }
  echo "Operator HTTP integration checks passed.\n";
 }catch(Throwable $error){

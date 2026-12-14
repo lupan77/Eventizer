@@ -603,8 +603,7 @@ function management(string $r,bool $p): void {
   adminScopedEvent($e);
   $archived=field('archived',1);
   if(!in_array($archived,['0','1'],true))throw new DomainException('Stato archivio non valido.');
-  if(!query('UPDATE events SET archived=?,desk_open=false,pin_epoch=pin_epoch+1 WHERE id=? AND archived<>CAST(? AS boolean)',
-   [$archived,$e,$archived])->rowCount())flash('Lo stato dell’archivio è già aggiornato.');
+  if(!changeEventArchive($e,$archived==='1'))flash('Lo stato dell’archivio è già aggiornato.');
   elseif($archived==='1')flash('Evento archiviato.');
   else flash('Evento rimosso dall’archivio. Il Desk resta disattivato.',
    ['admin-event','Apri la scheda Desk',['e'=>$e,'scheda'=>'desk']]);

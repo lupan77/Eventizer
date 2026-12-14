@@ -37,6 +37,11 @@ $process=static fn(int $mail=0)=>processOneMail(['mode'=>'graph'],$mail,$deliver
 
 checkContactMail(bookEvent($id,$account,$details,true)&&bookEvent($id,$account,$details,true),
  'Creating and replaying a booking must succeed.');
+enqueuePortalMail('live','code','code@example.test','Test','Test',time()+300);
+checkContactMail(processOneMail(['mode'=>'graph'],transport:$deliver,codesOnly:true)['state']==='accepted'&&
+ processOneMail(['mode'=>'graph'],transport:$deliver,codesOnly:true)===null&&array_keys($deliveries)===['code@example.test'],
+ 'The first worker pass must send codes even when older notifications are waiting, then leave those notifications queued.');
+$deliveries=[];
 checkContactMail($process()==='accepted'&&$process()==='accepted'&&$process()===null&&array_keys($deliveries)===[$address,$contact],
  'A new booking must deliver exactly one confirmation to the participant and one copy to the event contact.');
 checkContactMail(isset($deliveries[$address][2]['eventizer-ticket'])&&$deliveries[$contact][2]===[]&&

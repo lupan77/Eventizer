@@ -49,16 +49,22 @@ $addPerson($due,'due@example.test');
 $account=one("INSERT INTO portal_accounts(email) VALUES('waiting@example.test') RETURNING id")['id'];
 query('UPDATE events SET waitlist_enabled=true,capacity=100 WHERE id IN (?,?)',[$broken,$healthy]);
 query('INSERT INTO event_waitlist(event_id,account_id) VALUES(?,?),(?,?)',[$broken,$account,$healthy,$account]);
-$db->exec("CREATE FUNCTION test_broken_waitlist() RETURNS trigger LANGUAGE plpgsql AS \$\$
- BEGIN IF NEW.event_id=$broken THEN RAISE EXCEPTION 'test waitlist failure'; END IF; RETURN NEW; END;
- \$\$; CREATE TRIGGER test_broken_waitlist BEFORE UPDATE ON event_waitlist
- FOR EACH ROW EXECUTE FUNCTION test_broken_waitlist()");
-$errors=queueEventOperations();
-checkReminderWindow(count($errors)===1&&str_contains($errors[0],'evento #'.$broken.':'),
+$lockingDb=new PDO($dsn);
+$lockingDb->beginTransaction();
+try{
+ $lockingDb->query('SELECT id FROM amv_web.events WHERE id='.$broken.' FOR UPDATE')->fetch();
+ $started=microtime(true);
+ $errors=queueEventOperations($started+3);
+ checkReminderWindow(microtime(true)-$started<3,'A locked event must not use up the preparation budget.');
+}finally{
+ $lockingDb->rollBack();
+}
+checkReminderWindow(count($errors)===1&&str_contains($errors[0],'evento #'.$broken.':')&&str_contains($errors[0],'lock'),
  'Preparation must report the failing event: '.implode('; ',$errors));
 checkReminderWindow(waitlistEntry($broken,(int)$account)['offer_until']===null&&
  flag(waitlistEntry($healthy,(int)$account)['offered'])&&$countReminders($due)===1,
  'A failing waitlist must not prevent later offers or reminders.');
+query('UPDATE events SET waitlist_enabled=false WHERE id=?',[$broken]);
 
 $held=waitlistEntry($healthy,(int)$account);
 checkReminderWindow(!is_file(PARTICIPANT_MAIL)&&$held['notified_at']===null,

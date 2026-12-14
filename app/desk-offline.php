@@ -20,7 +20,7 @@ function deskFast(array $event): void {
   '<button type=button id=desk-retry class=secondary hidden>Riprova</button>'.
   '<form id=desk-local-scan hidden><input id=badge-code type=hidden data-submit-scan data-no-autofocus></form>'.
   '<noscript><p>Per usare la fotocamera è necessario JavaScript.</p></noscript></section>';
- foreach(['desk-offline.js?v=9',...($recovery?[]:['jsqr.js','scanner.js?v=4'])] as $script)$body.='<script defer src="'.h(asset($script)).'"></script>';
+ foreach(['desk-offline.js?v=10',...($recovery?[]:['jsqr.js','scanner.js?v=4'])] as $script)$body.='<script defer src="'.h(asset($script)).'"></script>';
  page($title,$body,['desk_camera'=>true]);
 }
 
@@ -65,7 +65,7 @@ function deskSync(int $id): never {
   foreach($scans as $scan){
    $scanKeys=[...$keys,$scan['key']];
    $receipt=one('SELECT outcome,person_id FROM desk_scan_receipts WHERE event_id=? AND user_id=? AND station=? AND scan=?',$scanKeys);
-   $outcome=$receipt?$receipt['outcome']:recordDeskQueuedScan($id,$scan);
+   $outcome=$receipt?$receipt['outcome']:recordDeskQueuedScan($id,$scan,$event);
    if(!$receipt)query('INSERT INTO desk_scan_receipts(event_id,user_id,station,scan,outcome,person_id) VALUES(?,?,?,?,?,?)',
     [...$scanKeys,$outcome,$outcome==='duplicate'?$scan['person']:null]);
    $result=['key'=>$scan['key'],'outcome'=>$outcome];
@@ -93,7 +93,7 @@ function deskSync(int $id): never {
  exit;
 }
 
-function recordDeskQueuedScan(int $id,array $scan): string {
+function recordDeskQueuedScan(int $id,array $scan,?array $event=null): string {
  $identity=eventPersonKey();
  $person=one("SELECT p.id,p.badge,p.checked_in,$identity AS identity FROM people p
   LEFT JOIN portal_accounts a ON a.id=p.portal_account_id WHERE p.event_id=? AND p.id=? AND p.eligible FOR UPDATE OF p",
@@ -101,7 +101,22 @@ function recordDeskQueuedScan(int $id,array $scan): string {
  if(!$person||!hash_equals(hash('sha256',$person['badge']),$scan['hash']))return 'invalid';
  if($person['checked_in']!==null||one("SELECT 1 FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
   WHERE p.event_id=? AND p.checked_in IS NOT NULL AND $identity=? LIMIT 1",[$id,$person['identity']]))return 'duplicate';
- query('UPDATE people SET checked_in=clock_timestamp() WHERE id=?',[$person['id']]);
+ $checkedAt=null;
+ $archived=$event!==null&&flag($event['archived']);
+ if($event!==null&&array_key_exists('at',$scan)){
+  $at=$scan['at'];
+  if(!is_int($at)||$at<=0||$at>floor(microtime(true)*1000)+5000)return 'invalid_time';
+  $checkedAt=gmdate('Y-m-d\TH:i:s',intdiv($at,1000)).sprintf('.%03dZ',$at%1000);
+  if($archived&&!one("SELECT 1 FROM events WHERE id=?
+   AND (CAST(? AS timestamptz) AT TIME ZONE 'Europe/Rome')::date BETWEEN
+    (start_at AT TIME ZONE 'Europe/Rome')::date AND (end_at AT TIME ZONE 'Europe/Rome')::date
+   AND (archived_at IS NULL OR CAST(? AS timestamptz)<=archived_at)",[$id,$checkedAt,$checkedAt]))
+   return 'invalid_time';
+ }
+ query('UPDATE people SET checked_in=coalesce(CAST(? AS timestamptz),clock_timestamp()) WHERE id=?',[$checkedAt,$person['id']]);
+ if($archived&&$checkedAt!==null)
+  query("SELECT gamification_award(event_id,identity_email,'checkin',checked_at=>CAST(? AS timestamptz))
+   FROM gamification_people WHERE id=? AND eligible AND registered",[$checkedAt,$person['id']]);
  audit('desk-checkin',$id);
  return 'recorded';
 }
@@ -110,7 +125,7 @@ function adminDeskStations(int $id): void {
  $event=adminScopedEvent($id);
  $stations=rows("SELECT s.station,u.name,s.seen,s.pending,s.seen>clock_timestamp()-interval '90 seconds' AS online,
   count(r.scan) FILTER (WHERE r.outcome='duplicate') AS duplicates,
-  count(r.scan) FILTER (WHERE r.outcome='invalid') AS rejected
+  count(r.scan) FILTER (WHERE r.outcome IN ('invalid','invalid_time')) AS rejected
   FROM desk_stations s JOIN users u ON u.id=s.user_id
   LEFT JOIN desk_scan_receipts r USING(event_id,user_id,station)
   WHERE s.event_id=? GROUP BY s.event_id,s.user_id,s.station,u.name ORDER BY s.seen DESC",[$id]);

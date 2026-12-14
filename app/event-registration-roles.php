@@ -66,6 +66,17 @@ function syncAdminEventRegistrations(?int $eventId=null,?int $userId=null): void
  foreach($events as $event)foreach($admins as $admin)registerEventStaff($event,$admin,true);
 }
 
+function changeEventArchive(int $eventId,bool $archived): bool {
+ return atomic(function()use($eventId,$archived){
+  if(!$archived)query('SELECT pg_advisory_xact_lock(68170425)');
+  $changed=query('UPDATE events SET archived=?,archived_at=CASE WHEN CAST(? AS boolean) THEN clock_timestamp() END,
+   desk_open=false,pin_epoch=pin_epoch+1 WHERE id=? AND archived<>CAST(? AS boolean)',
+   [(int)$archived,(int)$archived,$eventId,(int)$archived])->rowCount()===1;
+  if($changed&&!$archived)syncAdminEventRegistrations($eventId);
+  return $changed;
+ });
+}
+
 function revokeAdminEventRegistrations(string $address): void {
  $identity=eventRegistrationIdentity();
  query("UPDATE people target SET admin_staff=false,admin_auto_enrolled=false,

@@ -88,10 +88,17 @@ checkRoles($adminBooking['badge_kind']==='staff'&&flag($adminBooking['registered
 checkRoles(rows("SELECT e.slug,p.eligible,p.registered,p.admin_staff FROM people p JOIN events e ON e.id=p.event_id
  WHERE e.slug IN ('archived','ended')")=== [['slug'=>'ended','eligible'=>false,'registered'=>false,'admin_staff'=>false]],
  'Migration must neither add a historical Staff booking nor reactivate a historical registration.');
-query("UPDATE events SET archived=false,manually_completed=true WHERE slug='archived'");
+$restored=(int)one("SELECT id FROM events WHERE slug='archived'")['id'];
+query('UPDATE events SET manually_completed=true WHERE id=?',[$restored]);
+checkRoles(changeEventArchive($restored,false),'A completed event can be restored.');
 atomic(fn()=>syncAdminEventRegistrations(userId:$admin));
 checkRoles(!one("SELECT 1 FROM people WHERE admin_staff AND event_id IN (SELECT id FROM events WHERE slug IN ('archived','ended'))"),
  'Saving an active administrator must skip manually completed and ended events.');
+query("UPDATE events SET manually_completed=false,start_at=now()+interval '1 day',end_at=now()+interval '2 days' WHERE id=?",[$restored]);
+checkRoles(changeEventArchive($restored,true)&&changeEventArchive($restored,false)&&!changeEventArchive($restored,false)&&
+ (int)one('SELECT count(*) AS total FROM people WHERE event_id=? AND admin_staff AND registered AND eligible',[$restored])['total']===1&&
+ !flag(one('SELECT desk_open FROM events WHERE id=?',[$restored])['desk_open']),
+ 'Restoring a future event must enroll each active admin once and leave the Desk closed.');
 $other=one("INSERT INTO events(title,slug,venue,description,start_at,end_at,published,registration_fields)
  VALUES('Second event','second','Venue','',now()+interval '2 days',now()+interval '3 days',true,
  '{\"field_1\":{\"enabled\":true,\"label\":\"Optional question\",\"kinds\":[\"staff\"]},
