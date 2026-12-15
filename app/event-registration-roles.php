@@ -32,7 +32,7 @@ function registerEventRole(array $event,array $user,string $role,bool $notify=tr
  $registered=$person&&flag($person['eligible'])&&flag($person['registered']);
  if(!$registered){
   if($person){
-   $person=one("UPDATE people SET registered=true,eligible=true,cancelled_at=NULL,
+   $person=one("UPDATE people SET registered=true,eligible=true,cancelled_at=NULL,sharing=true,sharing_registrants=false,
     badge=CASE WHEN cancelled_at IS NOT NULL AND checked_in IS NULL THEN ? ELSE badge END,
     staff_questions_pending=?,admin_auto_enrolled=? WHERE id=? RETURNING *",
     [bin2hex(random_bytes(16)),(int)$questions,(int)$automatic,$person['id']]);
@@ -41,7 +41,7 @@ function registerEventRole(array $event,array $user,string $role,bool $notify=tr
     WHERE identity_email=? AND NOT test_only AND NOT email_unverified',[$address]);
    $names=preg_split('/\s+/u',trim($user['name']),2);
    $person=one('INSERT INTO people(event_id,first_name,last_name,email,company,job,badge,portal_account_id,
-    registered,staff_questions_pending,admin_auto_enrolled) VALUES(?,?,?,?,?,?,?,?,true,?,?) RETURNING *',
+    registered,sharing,staff_questions_pending,admin_auto_enrolled) VALUES(?,?,?,?,?,?,?,?,true,true,?,?) RETURNING *',
     [$event['id'],($account['first_name']??'')?:($names[0]??''),($account['last_name']??'')?:($names[1]??''),
      $address,$account['company']??'',$account['job']??'',bin2hex(random_bytes(16)),$account['id']??null,
      (int)$questions,(int)$automatic]);

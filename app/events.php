@@ -630,7 +630,7 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
     WHERE event_id=? AND portal_account_id IS NULL AND lower(btrim(email))=?',
     [$id,$account['identity_email']])['time'];
    query('UPDATE people SET eligible=true,registered=true,cancelled_at=NULL,portal_account_id=?,first_name=?,
-    last_name=?,company=?,job=?,badge=?,sharing=false,sharing_registrants=false,
+    last_name=?,company=?,job=?,badge=?,sharing=true,sharing_registrants=false,
     checked_in=coalesce(checked_in,CAST(? AS timestamptz)),
     badge_pdf=CASE WHEN checked_in IS NULL THEN NULL ELSE badge_pdf END,
     print_owner=CASE WHEN checked_in IS NULL THEN NULL ELSE print_owner END,
@@ -638,15 +638,19 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
     delivered=CASE WHEN checked_in IS NULL THEN NULL ELSE delivered END WHERE id=?',
     [$account['id'],$first,$last,$company,$job,bin2hex(random_bytes(16)),$arrival,$person['id']]);
   }elseif($person&&$selfService){
-   query('UPDATE people SET portal_account_id=?,registered=true,first_name=?,last_name=?,company=?,job=? WHERE id=?',
+   query('UPDATE people SET portal_account_id=?,registered=true,sharing=sharing OR NOT registered,
+    sharing_registrants=sharing_registrants AND registered,first_name=?,last_name=?,company=?,job=? WHERE id=?',
     [$account['id'],$first,$last,$company,$job,$person['id']]);
   }elseif($person){
-   query("UPDATE people SET portal_account_id=?,registered=true,company=coalesce(nullif(company,''),?),
+   query("UPDATE people SET portal_account_id=?,registered=true,sharing=sharing OR NOT registered,
+    sharing_registrants=sharing_registrants AND registered,company=coalesce(nullif(company,''),?),
     job=coalesce(nullif(job,''),?) WHERE id=?",[$account['id'],$company,$job,$person['id']]);
   }else{
    if($first===''||$last==='')throw new DomainException('Per l’iscrizione servono nome e cognome.');
    query('INSERT INTO people(event_id,first_name,last_name,email,company,job,badge,portal_account_id,registered,sharing)
     VALUES(?,?,?,?,?,?,?,?,true,true) ON CONFLICT(event_id,portal_account_id) DO UPDATE SET eligible=true,registered=true,
+      sharing=people.sharing OR NOT (people.eligible AND people.registered),
+      sharing_registrants=people.sharing_registrants AND people.eligible AND people.registered,
       first_name=excluded.first_name,last_name=excluded.last_name,company=excluded.company,job=excluded.job',
     [$id,$first,$last,$account['email'],$company,$job,bin2hex(random_bytes(16)),$account['id']]);
   }
@@ -655,6 +659,9 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
     registration_answers=jsonb_strip_nulls(registration_answers || CAST(? AS jsonb))
     WHERE event_id=? AND portal_account_id=?',[$kind,$answers,$id,$account['id']]);
    saveParticipantDetails((int)$account['id'],$details);
+   if(!$active)
+    query('UPDATE portal_accounts SET announcements=true,preference_at=clock_timestamp()
+     WHERE id=? AND NOT announcements AND NOT test_only AND NOT email_unverified',[$account['id']]);
    if(!$active&&($person['cancelled_at']??null)===null)claimEventReferral($id,(int)$account['id']);
   }elseif($first!==''&&$last!==''&&($account['first_name']===''||$account['last_name']==='')){
    query("UPDATE portal_accounts SET first_name=coalesce(nullif(first_name,''),?),

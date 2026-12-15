@@ -36,7 +36,7 @@ Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni
 - **I miei eventi:** stato di iscrizioni e lista d'attesa, biglietto personale con QR visualizzabile a schermo intero e reinviabile via email. L'annullamento invalida il biglietto, elimina le risposte alle domande personalizzate e libera il posto se non è già stato registrato il check-in. In caso di reiscrizione le domande attive vanno compilate di nuovo.
 - **Dettagli, Agenda e Rubrica:** nella scheda della propria iscrizione, **Dettagli** mostra il riepilogo e il biglietto. **Agenda** compare quando c'è un programma sincronizzato da Sessionize e apre una pagina separata con salvataggio delle sessioni e segnalazione di sovrapposizioni. **Rubrica** mostra solo gli sponsor che hanno aggiunto quel partecipante alla propria rubrica dell'evento, con il link al sito se disponibile.
 - **Feedback evento:** abilitalo in **Scheda evento → Iscrizioni → Feedback evento**. Si apre 120 minuti dopo l’inizio per impostazione predefinita; puoi cambiare l’attesa per ogni evento (0 per aprirlo all’inizio). Se l’evento termina prima della soglia, si apre alla conclusione. Chi ha fatto il check-in trova **Lascia un feedback** in **I miei eventi** e nel dettaglio dell’iscrizione, anche durante l’evento e fino all’archiviazione. I voti per **Location**, **Organizzazione**, **Qualità sessioni** e **Catering e servizio** sono obbligatori e vanno da 1 a 5. Il commento è facoltativo.
-- **Profilo:** aggiorna nome, cognome, azienda o community, ruolo professionale, URL LinkedIn e foto. **Dati Sponsor** gestisce la condivisione per ogni evento. Gli aggiornamenti sono attivi per i nuovi profili, anche quelli creati al Desk, e si possono disattivare da **Profilo → Aggiornamento Eventi**.
+- **Profilo:** aggiorna nome, cognome, azienda o community, ruolo professionale, URL LinkedIn e foto. **Dati Sponsor** gestisce la condivisione per ogni evento. Gli aggiornamenti sono attivi per i nuovi profili, anche quelli creati al Desk, e si possono disattivare da **Profilo → Aggiornamento Eventi**. Una nuova iscrizione a un evento reale, confermata personalmente con un account verificato, riattiva automaticamente gli aggiornamenti disattivati. Le iscrizioni fatte da un operatore non cambiano questa preferenza.
 
 ### Amministrazione
 
@@ -218,7 +218,7 @@ Puoi aggiungere un appuntamento facoltativo durante la registrazione del contatt
 
 La rubrica è condivisa tra gli operatori dello stesso stand. Cerca un contatto per nome, cognome o azienda. Nella scheda puoi salvare una nota interna, fino a 10 tag separati da virgole (per esempio `Demo, Partnership`), scegliere un operatore attivo dello stand come assegnatario e impostare **Da ricontattare**, **In corso** o **Completato**. Il riepilogo mostra i contatti unici, i follow-up aperti (i primi due stati) e, per operatore, le acquisizioni e i follow-up attualmente assegnati. Le acquisizioni precedenti all'aggiornamento, prive di autore, sono conteggiate come non attribuite.
 
-Nelle nuove iscrizioni la condivisione dopo il check-in è attiva per impostazione predefinita. Le preferenze si gestiscono in **Profilo → Dati Sponsor** e quelle già salvate non vengono sovrascritte. Un contatto è visibile in rubrica, nel riepilogo e nel CSV solo finché è condivisibile. Se revoca la condivisione, non è più possibile scaricare neanche l'appuntamento; i file già scaricati non vengono revocati retroattivamente. I recapiti associati a un account con email non verificata non sono disponibili agli sponsor.
+Nelle nuove iscrizioni, comprese quelle automatiche per ruolo e le reiscrizioni dopo un annullamento, la condivisione dopo il check-in è attiva per impostazione predefinita. La condivisione senza check-in richiede un'autorizzazione separata in **Profilo → Dati Sponsor**. A parte la migrazione una tantum dello schema 23, ripetere un'iscrizione attiva non cambia le preferenze salvate. Un contatto è visibile in rubrica, nel riepilogo e nel CSV solo finché è condivisibile. Se revoca la condivisione, non è più possibile scaricare neanche l'appuntamento; i file già scaricati non vengono revocati retroattivamente. I recapiti associati a un account con email non verificata non sono disponibili agli sponsor.
 
 ### 6. Personalizza il portale
 
@@ -353,6 +353,8 @@ Se installi in una sottocartella, anteponi lo stesso prefisso a tutti i percorsi
 ## Aggiornamenti e backup
 
 ### Aggiornare un'installazione esistente
+
+**Preferenze degli iscritti (schema 23).** Esegui `php app/migrate.php` prima di riaprire il portale. Una sola volta, la migrazione riattiva la condivisione con gli sponsor dopo il check-in e gli aggiornamenti via email per gli iscritti a eventi reali, inclusi quelli conclusi o archiviati, anche se le preferenze erano state disattivate. Esclude le iscrizioni annullate e i dati di prova. Non concede nuove autorizzazioni alla condivisione senza check-in, non riattiva le email degli account non verificati e non invia messaggi. Le preferenze possono essere disattivate di nuovo dal profilo.
 
 **Esiti email transazionali (schema 20).** Esegui `php app/migrate.php` prima di riaprire il portale. In **Servizio email**, per un messaggio con **Esito da verificare** controlla la traccia Exchange prima di reinviare. Eventizer non ritenta automaticamente un invio che potrebbe essere già stato accettato.
 

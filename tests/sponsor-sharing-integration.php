@@ -3,7 +3,7 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 foreach(['base','routes','migrations','access','account-schema','events','event-registration','event-services',
- 'event-operations','participant-profile','participant-activation','tickets','mail-transport','manage','sponsor',
+ 'event-operations','participant-profile','participant-activation','participant-booking','tickets','mail-transport','manage','sponsor',
  'admin-roster','brand-images','appearance','navigation','public','pwa','seo'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
@@ -64,8 +64,12 @@ $event=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at
 $details=['first_name'=>'Test','last_name'=>'Participant','company'=>'','job'=>''];
 $_POST['registration_fields_version']=eventRegistrationFieldVersion('participant',[]);
 foreach([true,false] as $selfService){
- $account=one('INSERT INTO portal_accounts(email) VALUES(?) RETURNING *',[$selfService?'self@example.test':'admin-booked@example.test']);
- checkSponsorSharing(bookEvent($event,$account,$details,$selfService),'Booking must succeed without a sponsor form field.');
+ $account=one('INSERT INTO portal_accounts(email,announcements,preference_at) VALUES(?,false,now()) RETURNING *',
+  [$selfService?'self@example.test':'admin-booked@example.test']);
+ checkSponsorSharing(bookEvent($event,$account,$details,$selfService),
+  'Booking must succeed without a sponsor form field.');
+ checkSponsorSharing(flag(one('SELECT announcements FROM portal_accounts WHERE id=?',[$account['id']])['announcements'])===$selfService,
+  'Only self-service booking can reactivate event updates.');
  $person=one('SELECT id,sharing,sharing_registrants FROM people WHERE event_id=? AND portal_account_id=?',[$event,$account['id']]);
  checkSponsorSharing(flag($person['sharing'])&&!flag($person['sharing_registrants']),
   'New bookings must default to sharing after check-in only.');
@@ -73,10 +77,40 @@ foreach([true,false] as $selfService){
  checkSponsorSharing(one('SELECT 1 FROM people p WHERE p.id=? AND '.SPONSOR_SHAREABLE,[$person['id']])!==null,
   'The participant must be available to the stand after check-in.');
  query('UPDATE people SET sharing=false WHERE id=?',[$person['id']]);
+ query('UPDATE portal_accounts SET announcements=false WHERE id=?',[$account['id']]);
  checkSponsorSharing(bookEvent($event,$account,$details,$selfService)&&
   !flag(one('SELECT sharing FROM people WHERE id=?',[$person['id']])['sharing']),
   'Repeating a booking must not re-enable sharing.');
+ checkSponsorSharing(!flag(one('SELECT announcements FROM portal_accounts WHERE id=?',[$account['id']])['announcements']),
+  'Repeating an active booking must not re-enable event updates.');
+ cancelEventBookings($event,[(int)$person['id']]);
+ checkSponsorSharing(bookEvent($event,$account,$details,$selfService)&&
+  one('SELECT sharing,sharing_registrants FROM people WHERE id=?',[$person['id']])===['sharing'=>true,'sharing_registrants'=>false],
+  'Rebooking after cancellation must restore the check-in-only default.');
+ checkSponsorSharing(flag(one('SELECT announcements FROM portal_accounts WHERE id=?',[$account['id']])['announcements'])===$selfService,
+  'Rebooking must reactivate updates only when confirmed by the participant.');
 }
+
+$account=one("SELECT * FROM portal_accounts WHERE email='self@example.test'");
+query('UPDATE people SET sharing=false WHERE event_id=? AND portal_account_id=?',[$event,$account['id']]);
+query('UPDATE portal_accounts SET announcements=false WHERE id=?',[$account['id']]);
+$anotherEvent=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at,published)
+ VALUES('Another conference','another-conference','Venue','Description',now()+interval '2 days',now()+interval '3 days',true)
+ RETURNING id")['id'];
+checkSponsorSharing(bookEvent($anotherEvent,$account,$details,true)&&
+ flag(one('SELECT announcements FROM portal_accounts WHERE id=?',[$account['id']])['announcements'])&&
+ one('SELECT sharing,sharing_registrants FROM people WHERE event_id=? AND portal_account_id=?',[$anotherEvent,$account['id']])
+  ===['sharing'=>true,'sharing_registrants'=>false]&&
+ !flag(one('SELECT sharing FROM people WHERE event_id=? AND portal_account_id=?',[$event,$account['id']])['sharing']),
+ 'A new event must apply both defaults without undoing sponsor opt-out for the earlier event.');
+
+$account=one("INSERT INTO portal_accounts(email) VALUES('pending@example.test') RETURNING *");
+$pending=one("INSERT INTO people(event_id,first_name,last_name,email,badge)
+ VALUES(?,'Pending','Participant',?,?) RETURNING id",[$event,$account['email'],bin2hex(random_bytes(16))]);
+checkSponsorSharing(bookEvent($event,$account,$details,true)&&
+ one('SELECT sharing,sharing_registrants FROM people WHERE id=?',[$pending['id']])===['sharing'=>true,'sharing_registrants'=>false]&&
+ !one('SELECT 1 FROM people p WHERE p.id=? AND '.SPONSOR_SHAREABLE,[$pending['id']]),
+ 'Booking an existing pending participant must enable sharing without exposing their details before check-in.');
 
 $operator=(int)one("INSERT INTO users(name,email,password_hash) VALUES('Operator','operator@example.test','unused') RETURNING id")['id'];
 query("INSERT INTO users(name,email,admin,password_hash) VALUES('Admin','admin@example.test',true,'unused')");
@@ -373,5 +407,60 @@ checkSponsorSharing(!completeStandProfile($firstStand,$person,'Revoked company',
 checkSponsorSharing(str_contains(runSponsorRequest('stand-appointment',$firstStand['s'],$person),'Appuntamento non disponibile')&&
  !str_contains(runSponsorRequest('stand-csv',$firstStand['s'],$person,'contacts'),'blocked@example.test'),
  'Revoking sharing must also stop appointment downloads and remove the contact from the export.');
+
+$migrationEvents=['archived'=>$event];
+foreach(['upcoming','completed','test'] as $state){
+ $migrationEvents[$state]=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at,test_only)
+  SELECT ?,?,'Venue','Description',starts,starts+interval '1 hour',CAST(? AS boolean)
+  FROM (SELECT now()+CAST(? AS interval) AS starts) dates RETURNING id",
+  [$state,'migration-'.$state,(int)($state==='test'),$state==='completed'?'-2 days':'2 days'])['id'];
+}
+$migrationCases=[
+ 'upcoming'=>['upcoming',true,true],
+ 'completed'=>['completed',true,true],
+ 'archived'=>['archived',true,true],
+ 'legacy'=>['archived',true,true],
+ 'extended'=>['archived',true,true],
+ 'cancelled'=>['archived',false,false],
+ 'ineligible'=>['archived',false,false],
+ 'unregistered'=>['archived',false,false],
+ 'unverified'=>['archived',true,false],
+ 'test-event'=>['test',false,false],
+ 'test-account'=>['archived',false,false],
+];
+$migrationRows=[];
+foreach($migrationCases as $case=>[$state]){
+ $email=$case.'-migration@example.test';
+ $id=one("INSERT INTO portal_accounts(email,announcements,preference_at,test_only,email_unverified)
+  VALUES(?,false,'2025-01-01',?,?) RETURNING id",[$email,(int)($case==='test-account'),(int)($case==='unverified')])['id'];
+ $booking=one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,eligible,registered,
+  cancelled_at,sharing,sharing_registrants) VALUES(?,'Test','Migration',?,?,?,?,?,
+  CASE WHEN CAST(? AS boolean) THEN now() END,?,?) RETURNING id",
+  [$migrationEvents[$state],$case==='legacy'?' '.strtoupper($email).' ':$email,'migration-'.$case,
+   $case==='legacy'?null:$id,(int)($case!=='ineligible'),(int)($case!=='unregistered'),(int)($case==='cancelled'),
+   (int)($case==='extended'),(int)($case==='extended')])['id'];
+ $migrationRows[$case]=[$booking,$id];
+}
+query('UPDATE portal_schema_version SET version=22');
+checkSponsorSharing(migratePortalSchema()&&portalSchemaVersion()===PORTAL_SCHEMA_VERSION,
+ 'Schema 22 must upgrade with existing subscriptions.');
+foreach($migrationCases as $case=>[, $sharing, $announcements]){
+ [$booking,$id]=$migrationRows[$case];
+ checkSponsorSharing(one('SELECT sharing,sharing_registrants FROM people WHERE id=?',[$booking])===
+  ['sharing'=>$sharing,'sharing_registrants'=>$case==='extended'],'Unexpected sponsor preference for '.$case);
+ checkSponsorSharing(one("SELECT announcements,preference_at>'2025-01-01' AS preference_updated FROM portal_accounts WHERE id=?",[$id])===
+  ['announcements'=>$announcements,'preference_updated'=>$announcements],'Unexpected email preference for '.$case);
+}
+[$booking,$id]=$migrationRows['archived'];
+checkSponsorSharing(!one('SELECT 1 FROM people p WHERE p.id=? AND '.SPONSOR_SHAREABLE,[$booking]),
+ 'Migrated sponsor sharing must still require check-in.');
+query('UPDATE people SET checked_in=now() WHERE id=?',[$booking]);
+checkSponsorSharing(one('SELECT 1 FROM people p WHERE p.id=? AND '.SPONSOR_SHAREABLE,[$booking])!==null,
+ 'After check-in, a migrated registration must be shareable.');
+query('UPDATE people SET sharing=false WHERE id=?',[$booking]);
+query('UPDATE portal_accounts SET announcements=false WHERE id=?',[$id]);
+checkSponsorSharing(!migratePortalSchema()&&!flag(one('SELECT sharing FROM people WHERE id=?',[$booking])['sharing'])&&
+ !flag(one('SELECT announcements FROM portal_accounts WHERE id=?',[$id])['announcements']),
+ 'Rerunning migrations must not undo later opt-outs.');
 
 echo "Sponsor sharing integration checks passed.\n";
