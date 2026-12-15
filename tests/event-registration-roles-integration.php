@@ -82,9 +82,16 @@ query("INSERT INTO events(title,slug,venue,description,start_at,end_at,archived)
 query("INSERT INTO people(event_id,first_name,last_name,email,badge,eligible)
  SELECT id,'Former','Admin','admin@example.test',?,false FROM events WHERE slug='ended'",[bin2hex(random_bytes(16))]);
 migratePortalSchema();
-$adminBooking=one("SELECT id,badge_kind,registered,eligible,checked_in FROM people WHERE event_id=? AND email='admin@example.test'",[$existing]);
+$adminBooking=one("SELECT id,badge_kind,registered,eligible,checked_in,sharing,sharing_registrants
+ FROM people WHERE event_id=? AND email='admin@example.test'",[$existing]);
 checkRoles($adminBooking['badge_kind']==='staff'&&flag($adminBooking['registered'])&&flag($adminBooking['eligible'])&&
  $adminBooking['checked_in']===null,'Migration must register existing admins with a Staff badge but not check them in.');
+checkRoles(flag($adminBooking['sharing'])&&!flag($adminBooking['sharing_registrants']),
+ 'An automatic admin registration must default to sharing after check-in only.');
+query('UPDATE people SET sharing=false WHERE id=?',[$adminBooking['id']]);
+atomic(fn()=>syncAdminEventRegistrations($existing,$admin));
+checkRoles(!flag(one('SELECT sharing FROM people WHERE id=?',[$adminBooking['id']])['sharing']),
+ 'Repeated provisioning must preserve the sponsor preference on an active registration.');
 checkRoles(rows("SELECT e.slug,p.eligible,p.registered,p.admin_staff FROM people p JOIN events e ON e.id=p.event_id
  WHERE e.slug IN ('archived','ended')")=== [['slug'=>'ended','eligible'=>false,'registered'=>false,'admin_staff'=>false]],
  'Migration must neither add a historical Staff booking nor reactivate a historical registration.');

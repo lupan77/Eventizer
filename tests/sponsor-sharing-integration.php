@@ -3,7 +3,7 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 foreach(['base','routes','migrations','access','account-schema','events','event-registration','event-services',
- 'event-operations','participant-profile','participant-activation','tickets','mail-transport','manage','sponsor',
+ 'event-operations','participant-profile','participant-activation','participant-booking','tickets','mail-transport','manage','sponsor',
  'admin-roster','brand-images','appearance','navigation','public','pwa','seo'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
@@ -76,7 +76,19 @@ foreach([true,false] as $selfService){
  checkSponsorSharing(bookEvent($event,$account,$details,$selfService)&&
   !flag(one('SELECT sharing FROM people WHERE id=?',[$person['id']])['sharing']),
   'Repeating a booking must not re-enable sharing.');
+ cancelEventBookings($event,[(int)$person['id']]);
+ checkSponsorSharing(bookEvent($event,$account,$details,$selfService)&&
+  one('SELECT sharing,sharing_registrants FROM people WHERE id=?',[$person['id']])===['sharing'=>true,'sharing_registrants'=>false],
+  'Rebooking after cancellation must restore the check-in-only default.');
 }
+
+$account=one("INSERT INTO portal_accounts(email) VALUES('pending@example.test') RETURNING *");
+$pending=one("INSERT INTO people(event_id,first_name,last_name,email,badge)
+ VALUES(?,'Pending','Participant',?,?) RETURNING id",[$event,$account['email'],bin2hex(random_bytes(16))]);
+checkSponsorSharing(bookEvent($event,$account,$details,true)&&
+ one('SELECT sharing,sharing_registrants FROM people WHERE id=?',[$pending['id']])===['sharing'=>true,'sharing_registrants'=>false]&&
+ !one('SELECT 1 FROM people p WHERE p.id=? AND '.SPONSOR_SHAREABLE,[$pending['id']]),
+ 'Booking an existing pending participant must enable sharing without exposing their details before check-in.');
 
 $operator=(int)one("INSERT INTO users(name,email,password_hash) VALUES('Operator','operator@example.test','unused') RETURNING id")['id'];
 query("INSERT INTO users(name,email,admin,password_hash) VALUES('Admin','admin@example.test',true,'unused')");
