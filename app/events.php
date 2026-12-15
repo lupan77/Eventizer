@@ -731,14 +731,12 @@ function eventEnrolment(int $id,?string $identity,bool $isPost): void {
   amvRedirect('participant-enrol',$params);
  }
  $available=$invite!==null||waitlistMayBook($event,$account,eventArrivalForBooking($id,$account));
- $updates=!$test&&!flag($account['email_unverified'])&&!flag($account['announcements'])?
-  '<p>Confermando l’iscrizione riattivi le email di aggiornamento sugli eventi di Eventizer. Puoi disattivarle da Profilo → Aggiornamento Eventi.</p>':'';
  $title=$available?'Conferma iscrizione':(waitlistOpen($event)?'Lista d’attesa':'Posti esauriti');
  page($title,heading($title,$event['title']).'<section class="surface setup">'.
   '<p>'.h(formatEventTime($event['start_at']).' · '.eventLocation($event)).'</p><p>'.h($account['email']).'</p>'.
   '<p>Categoria di iscrizione: <strong>'.h(EVENT_REGISTRATION_KINDS[$kind]).'</strong></p>'.
   ($invite===null?waitlistPageSection($event,$account,$available):'').
   ($available?post('participant-enrol',$params).($needsProfile?participantDetailFields($account):'').eventRegistrationExtraFields($event,$kind).
-   $updates.button('Conferma iscrizione').'</form>':'').
+   button('Conferma iscrizione').'</form>':'').
   '<p>'.a('event','Torna all’evento',['e'=>$id]).'</p></section>');
 }
