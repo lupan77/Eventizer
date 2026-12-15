@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=22;
+const PORTAL_SCHEMA_VERSION=23;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -156,6 +156,16 @@ function migratePortalSchema(): bool {
     query("ALTER TABLE desk_scan_receipts DROP CONSTRAINT desk_scan_receipts_outcome_check,
      ADD CONSTRAINT desk_scan_receipts_outcome_check CHECK(outcome IN ('recorded','duplicate','invalid','invalid_time'))");
     $GLOBALS['db']->exec(require __DIR__.'/gamification-scores-schema.php');
+   }
+   if($version<23){
+    query('UPDATE people p SET sharing=true,sharing_registrants=false FROM events e
+     WHERE e.id=p.event_id AND NOT e.test_only AND p.eligible AND p.registered AND p.cancelled_at IS NULL
+      AND NOT p.sharing AND NOT EXISTS(SELECT 1 FROM portal_accounts a WHERE a.id=p.portal_account_id AND a.test_only)');
+    query('UPDATE portal_accounts a SET announcements=true,preference_at=statement_timestamp()
+     WHERE NOT a.announcements AND NOT a.test_only AND NOT a.email_unverified
+      AND EXISTS(SELECT 1 FROM people p JOIN events e ON e.id=p.event_id
+       WHERE NOT e.test_only AND p.eligible AND p.registered AND p.cancelled_at IS NULL
+        AND (p.portal_account_id=a.id OR (p.portal_account_id IS NULL AND lower(btrim(p.email))=a.identity_email)))');
    }
    query('INSERT INTO portal_schema_version(singleton,version) VALUES(true,?)
     ON CONFLICT(singleton) DO UPDATE SET version=excluded.version',[PORTAL_SCHEMA_VERSION]);

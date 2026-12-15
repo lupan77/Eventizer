@@ -408,4 +408,59 @@ checkSponsorSharing(str_contains(runSponsorRequest('stand-appointment',$firstSta
  !str_contains(runSponsorRequest('stand-csv',$firstStand['s'],$person,'contacts'),'blocked@example.test'),
  'Revoking sharing must also stop appointment downloads and remove the contact from the export.');
 
+$migrationEvents=['archived'=>$event];
+foreach(['upcoming','completed','test'] as $state){
+ $migrationEvents[$state]=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at,test_only)
+  SELECT ?,?,'Venue','Description',starts,starts+interval '1 hour',CAST(? AS boolean)
+  FROM (SELECT now()+CAST(? AS interval) AS starts) dates RETURNING id",
+  [$state,'migration-'.$state,(int)($state==='test'),$state==='completed'?'-2 days':'2 days'])['id'];
+}
+$migrationCases=[
+ 'upcoming'=>['upcoming',true,true],
+ 'completed'=>['completed',true,true],
+ 'archived'=>['archived',true,true],
+ 'legacy'=>['archived',true,true],
+ 'extended'=>['archived',true,true],
+ 'cancelled'=>['archived',false,false],
+ 'ineligible'=>['archived',false,false],
+ 'unregistered'=>['archived',false,false],
+ 'unverified'=>['archived',true,false],
+ 'test-event'=>['test',false,false],
+ 'test-account'=>['archived',false,false],
+];
+$migrationRows=[];
+foreach($migrationCases as $case=>[$state]){
+ $email=$case.'-migration@example.test';
+ $id=one("INSERT INTO portal_accounts(email,announcements,preference_at,test_only,email_unverified)
+  VALUES(?,false,'2025-01-01',?,?) RETURNING id",[$email,(int)($case==='test-account'),(int)($case==='unverified')])['id'];
+ $booking=one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,eligible,registered,
+  cancelled_at,sharing,sharing_registrants) VALUES(?,'Test','Migration',?,?,?,?,?,
+  CASE WHEN CAST(? AS boolean) THEN now() END,?,?) RETURNING id",
+  [$migrationEvents[$state],$case==='legacy'?' '.strtoupper($email).' ':$email,'migration-'.$case,
+   $case==='legacy'?null:$id,(int)($case!=='ineligible'),(int)($case!=='unregistered'),(int)($case==='cancelled'),
+   (int)($case==='extended'),(int)($case==='extended')])['id'];
+ $migrationRows[$case]=[$booking,$id];
+}
+query('UPDATE portal_schema_version SET version=22');
+checkSponsorSharing(migratePortalSchema()&&portalSchemaVersion()===PORTAL_SCHEMA_VERSION,
+ 'Schema 22 must upgrade with existing subscriptions.');
+foreach($migrationCases as $case=>[, $sharing, $announcements]){
+ [$booking,$id]=$migrationRows[$case];
+ checkSponsorSharing(one('SELECT sharing,sharing_registrants FROM people WHERE id=?',[$booking])===
+  ['sharing'=>$sharing,'sharing_registrants'=>$case==='extended'],'Unexpected sponsor preference for '.$case);
+ checkSponsorSharing(one("SELECT announcements,preference_at>'2025-01-01' AS preference_updated FROM portal_accounts WHERE id=?",[$id])===
+  ['announcements'=>$announcements,'preference_updated'=>$announcements],'Unexpected email preference for '.$case);
+}
+[$booking,$id]=$migrationRows['archived'];
+checkSponsorSharing(!one('SELECT 1 FROM people p WHERE p.id=? AND '.SPONSOR_SHAREABLE,[$booking]),
+ 'Migrated sponsor sharing must still require check-in.');
+query('UPDATE people SET checked_in=now() WHERE id=?',[$booking]);
+checkSponsorSharing(one('SELECT 1 FROM people p WHERE p.id=? AND '.SPONSOR_SHAREABLE,[$booking])!==null,
+ 'After check-in, a migrated registration must be shareable.');
+query('UPDATE people SET sharing=false WHERE id=?',[$booking]);
+query('UPDATE portal_accounts SET announcements=false WHERE id=?',[$id]);
+checkSponsorSharing(!migratePortalSchema()&&!flag(one('SELECT sharing FROM people WHERE id=?',[$booking])['sharing'])&&
+ !flag(one('SELECT announcements FROM portal_accounts WHERE id=?',[$id])['announcements']),
+ 'Rerunning migrations must not undo later opt-outs.');
+
 echo "Sponsor sharing integration checks passed.\n";
