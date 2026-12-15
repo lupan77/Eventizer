@@ -599,8 +599,8 @@ function eventBookingAction(array $event,?string $invite=null): string {
   'Gestisci lista d’attesa':'Entra in lista d’attesa',['e'=>$id],'button');
 }
 
-function bookEvent(int $id,array $account,array $details,bool $selfService,?string $invite=null,bool $enableAnnouncements=false): bool {
- return atomic(function()use($id,$account,$details,$selfService,$invite,$enableAnnouncements){
+function bookEvent(int $id,array $account,array $details,bool $selfService,?string $invite=null): bool {
+ return atomic(function()use($id,$account,$details,$selfService,$invite){
   $event=one('SELECT * FROM events WHERE id=? FOR UPDATE',[$id]);
   if(!$event||flag($event['archived'])||flag($event['test_only'])!==flag($account['test_only']))
    throw new DomainException('Scegli un evento compatibile con il tipo di account.');
@@ -659,7 +659,7 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
     registration_answers=jsonb_strip_nulls(registration_answers || CAST(? AS jsonb))
     WHERE event_id=? AND portal_account_id=?',[$kind,$answers,$id,$account['id']]);
    saveParticipantDetails((int)$account['id'],$details);
-   if(!$active&&$enableAnnouncements)
+   if(!$active)
     query('UPDATE portal_accounts SET announcements=true,preference_at=clock_timestamp()
      WHERE id=? AND NOT announcements AND NOT test_only AND NOT email_unverified',[$account['id']]);
    if(!$active&&($person['cancelled_at']??null)===null)claimEventReferral($id,(int)$account['id']);
@@ -724,8 +724,7 @@ function eventEnrolment(int $id,?string $identity,bool $isPost): void {
    changeWaitlist($id,$account,$action==='join-waitlist');
    amvRedirect('participant-enrol',$params);
   }
-  if(bookEvent($id,$account,$needsProfile?participantDetailInput():$account,true,$invite,
-   enableAnnouncements:field('enable_announcements')==='1')){
+  if(bookEvent($id,$account,$needsProfile?participantDetailInput():$account,true,$invite)){
    flash('Iscrizione confermata.');
    amvRedirect('participant-event',['e'=>$id]);
   }
@@ -733,7 +732,7 @@ function eventEnrolment(int $id,?string $identity,bool $isPost): void {
  }
  $available=$invite!==null||waitlistMayBook($event,$account,eventArrivalForBooking($id,$account));
  $updates=!$test&&!flag($account['email_unverified'])&&!flag($account['announcements'])?
-  check('Riattiva le email di aggiornamento sugli eventi di Eventizer','enable_announcements',true):'';
+  '<p>Confermando l’iscrizione riattivi le email di aggiornamento sugli eventi di Eventizer. Puoi disattivarle da Profilo → Aggiornamento Eventi.</p>':'';
  $title=$available?'Conferma iscrizione':(waitlistOpen($event)?'Lista d’attesa':'Posti esauriti');
  page($title,heading($title,$event['title']).'<section class="surface setup">'.
   '<p>'.h(formatEventTime($event['start_at']).' · '.eventLocation($event)).'</p><p>'.h($account['email']).'</p>'.

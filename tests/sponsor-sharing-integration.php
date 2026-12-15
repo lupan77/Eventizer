@@ -66,7 +66,7 @@ $_POST['registration_fields_version']=eventRegistrationFieldVersion('participant
 foreach([true,false] as $selfService){
  $account=one('INSERT INTO portal_accounts(email,announcements,preference_at) VALUES(?,false,now()) RETURNING *',
   [$selfService?'self@example.test':'admin-booked@example.test']);
- checkSponsorSharing(bookEvent($event,$account,$details,$selfService,enableAnnouncements:true),
+ checkSponsorSharing(bookEvent($event,$account,$details,$selfService),
   'Booking must succeed without a sponsor form field.');
  checkSponsorSharing(flag(one('SELECT announcements FROM portal_accounts WHERE id=?',[$account['id']])['announcements'])===$selfService,
   'Only self-service booking can reactivate event updates.');
@@ -78,7 +78,7 @@ foreach([true,false] as $selfService){
   'The participant must be available to the stand after check-in.');
  query('UPDATE people SET sharing=false WHERE id=?',[$person['id']]);
  query('UPDATE portal_accounts SET announcements=false WHERE id=?',[$account['id']]);
- checkSponsorSharing(bookEvent($event,$account,$details,$selfService,enableAnnouncements:true)&&
+ checkSponsorSharing(bookEvent($event,$account,$details,$selfService)&&
   !flag(one('SELECT sharing FROM people WHERE id=?',[$person['id']])['sharing']),
   'Repeating a booking must not re-enable sharing.');
  checkSponsorSharing(!flag(one('SELECT announcements FROM portal_accounts WHERE id=?',[$account['id']])['announcements']),
@@ -87,16 +87,17 @@ foreach([true,false] as $selfService){
  checkSponsorSharing(bookEvent($event,$account,$details,$selfService)&&
   one('SELECT sharing,sharing_registrants FROM people WHERE id=?',[$person['id']])===['sharing'=>true,'sharing_registrants'=>false],
   'Rebooking after cancellation must restore the check-in-only default.');
- checkSponsorSharing(!flag(one('SELECT announcements FROM portal_accounts WHERE id=?',[$account['id']])['announcements']),
-  'Leaving the updates option unchecked must preserve a prior opt-out.');
+ checkSponsorSharing(flag(one('SELECT announcements FROM portal_accounts WHERE id=?',[$account['id']])['announcements'])===$selfService,
+  'Rebooking must reactivate updates only when confirmed by the participant.');
 }
 
 $account=one("SELECT * FROM portal_accounts WHERE email='self@example.test'");
 query('UPDATE people SET sharing=false WHERE event_id=? AND portal_account_id=?',[$event,$account['id']]);
+query('UPDATE portal_accounts SET announcements=false WHERE id=?',[$account['id']]);
 $anotherEvent=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at,published)
  VALUES('Another conference','another-conference','Venue','Description',now()+interval '2 days',now()+interval '3 days',true)
  RETURNING id")['id'];
-checkSponsorSharing(bookEvent($anotherEvent,$account,$details,true,enableAnnouncements:true)&&
+checkSponsorSharing(bookEvent($anotherEvent,$account,$details,true)&&
  flag(one('SELECT announcements FROM portal_accounts WHERE id=?',[$account['id']])['announcements'])&&
  one('SELECT sharing,sharing_registrants FROM people WHERE event_id=? AND portal_account_id=?',[$anotherEvent,$account['id']])
   ===['sharing'=>true,'sharing_registrants'=>false]&&
