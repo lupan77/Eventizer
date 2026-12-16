@@ -524,11 +524,37 @@ try{
  $cookies=[];
  expectOperator(file_put_contents(PARTICIPANT_MAIL,"<?php return ['mode'=>'off'];",LOCK_EX)!==false,'Cannot disable email in test.');
  $signup='/accedi/registrati';
- expectOperator($request($signup,['csrf'=>$csrf($request($signup)),'email'=>'direct-signup@example.test',
-  'password'=>$password,'first_name'=>'New','last_name'=>'Participant'])[0]===503&&
+ $directEmail='direct-signup@example.test';
+ $enrol='/eventi/event/iscriviti';
+ expectOperator($redirectsTo($request($enrol),'/accedi'),'A new participant must start from event sign-in.');
+ $form=$request($signup);
+ expectOperator(preg_match('/name=signup_context value="([^"]+)"/',$form[1],$signupContext)===1&&
+  str_contains($form[1],'name="password"'),'Collaudo signup must ask for a password and keep the event context.');
+ $details=['csrf'=>$csrf($form),'signup_context'=>$signupContext[1],
+  'password'=>$password,'first_name'=>'New','last_name'=>'Participant'];
+ expectOperator($redirectsTo($request($signup,$details+['email'=>'verify@example.test']),'/accedi')&&
   $enterEmail('/accedi','verify@example.test')[0]===503&&
   $enterEmail('/desk/event/accedi','desk@example.test')[0]===503,
-  'Exchange being off must block registration and code-based participant and operator access.');
+  'Collaudo must not grant a password to existing email-only participants or operators.');
+ $form=$request($signup);
+ expectOperator($redirectsTo($request($signup,['csrf'=>$csrf($form)]+$details+['email'=>$directEmail]),$enrol),
+  'A new participant must be able to create a Collaudo account from an event without a code.');
+ $form=$request($enrol);
+ expectOperator(preg_match('/name=registration_fields_version value="([^"]+)"/',$form[1],$version)===1&&
+  $redirectsTo($request($enrol,['csrf'=>$csrf($form),'registration_fields_version'=>$version[1]]),'/i-miei-eventi/event'),
+  'The Collaudo participant must be able to confirm the event booking.');
+ $directAccount=one('SELECT id,password_hash,email_unverified FROM portal_accounts WHERE identity_email=?',[$directEmail]);
+ $booking=one('SELECT id,badge FROM people WHERE event_id=1 AND portal_account_id=? AND registered',[$directAccount['id']]);
+ expectOperator(flag($directAccount['email_unverified'])&&password_verify($password,$directAccount['password_hash'])&&
+  $booking!==null&&!one('SELECT 1 FROM mail_outbox WHERE recipient=?',[$directEmail]),
+  'Cleartext credentials must not be stored and no email may be queued for the new unverified participant.');
+ $cookies=[];
+ expectOperator($redirectsTo($enterEmail('/accedi',$directEmail),$passwordStep)&&
+  $request($passwordStep,['csrf'=>$csrf($request($passwordStep)),'password'=>'Incorrect1!'])[0]===403&&
+  $redirectsTo($request($passwordStep,['csrf'=>$csrf($request($passwordStep)),'password'=>$password]),$home),
+  'Only the correct Collaudo password must allow a new session while email is off.');
+ $directCookies=$cookies;
+ $cookies=[];
  $organizerEmail='organizer@example.test';
  $organizer=one("INSERT INTO users(name,email,password_hash) VALUES('Organizer',?,?) RETURNING id",[$organizerEmail,$hash]);
  query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,1)',[$organizer['id']]);
@@ -544,6 +570,14 @@ try{
   'Enrolling the authenticator must grant Organizer access without granting platform administration.');
  $cookies=[];
  expectOperator(file_put_contents(PARTICIPANT_MAIL,"<?php return ['mode'=>'graph'];",LOCK_EX)!==false,'Cannot restore test mail mode.');
+ $cookies=$directCookies;
+ expectOperator($redirectsTo($request($home),'/accedi')&&
+  $redirectsTo($codeLogin('/accedi',$directEmail),$home)&&
+  one('SELECT email_unverified,password_hash FROM portal_accounts WHERE id=?',[$directAccount['id']])===
+  ['email_unverified'=>false,'password_hash'=>null]&&
+  one('SELECT id,badge FROM people WHERE event_id=1 AND portal_account_id=? AND registered',[$directAccount['id']])===$booking,
+  'Exchange must require only the code, retire the temporary password and preserve the original booking and badge.');
+ $cookies=[];
  expectOperator($redirectsTo($enterEmail('/accedi','verify@example.test'),$verify),'The participant must be sent to the code form.');
  query("UPDATE mail_outbox SET state='failed',payload=NULL WHERE recipient='verify@example.test' AND kind='code'");
  $failedMail=$request($verify);
