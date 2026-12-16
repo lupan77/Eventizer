@@ -10,8 +10,17 @@ function operatingPasswordPending(string $address): bool {
  return resettablePassword($address,true)!==null;
 }
 
-function startOperatingPasswordSetup(string $address): never {
- unset($_SESSION['participant_password'],$_SESSION['participant_challenge'],$_SESSION['password_reset']);
+function operatingPasswordReturn(array $identity): ?array {
+ $pending=$_SESSION['operating_password_return']??null;
+ return $pending&&$pending['expires']>time()&&$pending['id']===$identity['id']&&
+  $pending['version']===$identity['version']?$pending['context']:null;
+}
+
+function startOperatingPasswordSetup(string $address,array $identity,array $context): never {
+ unset($_SESSION['participant_password'],$_SESSION['participant_challenge'],$_SESSION['password_reset'],
+  $_SESSION['operating_password_return']);
+ if($context['route']!=='login')
+  $_SESSION['operating_password_return']=$identity+['context'=>$context,'expires'=>time()+600];
  $_SESSION['participant_prefill']['participant-operating-password']=$address;
  amvRedirect('participant-operating-password');
 }
@@ -50,7 +59,10 @@ function requestPasswordReset(bool $isPost,bool $setup=false): void {
   $address=email();
   if(!rateAttempt('reset-request-ip',$_SERVER['REMOTE_ADDR']??'',30)||!rateAttempt('reset-request-address',$address,3))
    error(429,'Troppi tentativi. Riprova tra dieci minuti.');
-  $_SESSION['password_reset']=createPasswordResetChallenge($settings,$address,$setup);
+  $challenge=createPasswordResetChallenge($settings,$address,$setup);
+  if($setup&&$challenge['account']!==null)
+   $challenge['return']=operatingPasswordReturn($challenge['account']);
+  $_SESSION['password_reset']=$challenge;
   unset($_SESSION['participant_password'],$_SESSION['participant_challenge']);
   amvRedirect($setup?'participant-operating-password-code':'participant-password-code');
  }
@@ -101,9 +113,13 @@ function finishPasswordReset(bool $isPost,bool $setup=false): void {
     http_response_code(400);
    }
    if(isset($hash)&&updatePasswordFromCode($challenge,$hash)){
+    $return=$setup?($challenge['return']??null):null;
     clearStaffSession();
     clearParticipantSession();
     session_regenerate_id(true);
+    if($return!==null)
+     $_SESSION['operating_password_return']=['id'=>$challenge['account']['id'],
+      'version'=>$challenge['account']['version']+1,'context'=>$return,'expires'=>time()+600];
     flash($setup?'Password operativa impostata. Accedi con la nuova password.':'Password aggiornata. Accedi con la nuova password.');
     amvRedirect($setup?'login':'participant-login');
    }

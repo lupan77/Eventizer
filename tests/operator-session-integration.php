@@ -550,6 +550,46 @@ try{
  expectOperator($failedMail[0]===503&&str_contains($failedMail[1],'Richiedi un nuovo codice')&&
   !str_contains($failedMail[1],'name="password"'),'Failed delivery must offer a new code, not a password.');
 
+ $passwordSetup='/accedi/password/operativa';
+ $passwordSetupCode=$passwordSetup.'/codice';
+ $enrol='/eventi/other-event/iscriviti?invito=spk12';
+ foreach([
+  'desk'=>['/desk/event/accedi?torna=desk-fast','/desk/event/scansione-rapida'],
+  'stand'=>['/sponsor/event?torna-stand=1','/sponsor/event/stand/1'],
+  'enrol'=>['/accedi',$enrol],
+  'revoked'=>['/sponsor/event?torna-stand=1','/area-operativa'],
+  'other-account'=>['/desk/event/accedi?torna=desk-fast','/area-operativa'],
+ ] as $scenario=>[$entryPoint,$destination]){
+  $cookies=[];
+  $email='first-password-'.$scenario.'@example.test';
+  $operator=one("INSERT INTO users(name,email) VALUES('Pending Organizer',?) RETURNING id",[$email]);
+  query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,1)',[$operator['id']]);
+  if(in_array($scenario,['stand','revoked'],true))
+   query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,1)',[$operator['id']]);
+  if($scenario==='enrol')
+   expectOperator($redirectsTo($request($enrol),$entryPoint),'The invitation must start participant sign-in.');
+  expectOperator($redirectsTo($enterEmail($entryPoint,$email),$passwordSetup)&&
+   $redirectsTo($enterEmail($passwordSetup,$email),$passwordSetupCode),
+   'A pending Organizer must be asked to verify their email before setting a password.');
+  $configured=$request($passwordSetupCode,['csrf'=>$csrf($request($passwordSetupCode)),
+   'code'=>operatorQueuedCode($email),'password'=>$password]);
+  $loginEmail=$email;
+  if($scenario==='other-account'){
+   $loginEmail='different-organizer@example.test';
+   $different=one("INSERT INTO users(name,email,password_hash) VALUES('Different Organizer',?,?) RETURNING id",[$loginEmail,$hash]);
+   query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,1)',[$different['id']]);
+  }
+  expectOperator($redirectsTo($configured,$organizerLogin)&&!isset($cookies['amv_operatore'])&&
+   $redirectsTo($enterEmail($organizerLogin,$loginEmail),$passwordStep)&&
+   $redirectsTo($request($passwordStep,['csrf'=>$csrf($request($passwordStep)),'password'=>$password]),$mfaPath)&&
+   !isset($cookies['amv_operatore']),
+   'First password setup must still require the generic login, new password and Authenticator.');
+  if($scenario==='revoked')query('DELETE FROM sponsor_users WHERE user_id=?',[$operator['id']]);
+  expectOperator($submitMfa(['code'=>$provisionedCode()])[0]===200&&
+   $redirectsTo($submitMfa([]),$destination),
+   'After MFA, resume '.$scenario.' only for the same account and an authorized destination.');
+ }
+
  $cookies=[];
  $agenda=json_encode(['rooms'=>[['id'=>1,'name'=>'Sala Cloud']]],JSON_THROW_ON_ERROR);
  $roomEvent=one("INSERT INTO events(title,slug,venue,description,start_at,end_at,sessionize_id,agenda)
