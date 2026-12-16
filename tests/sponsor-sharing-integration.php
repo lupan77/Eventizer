@@ -31,7 +31,7 @@ if(isset($argv[1])){
   parse_str($argv[4],$query);
   $_GET+=$query;
  }else{
-  $_GET+=['person'=>$argv[3],($route==='stand-config'?'q':'tipo')=>$argv[4]];
+  $_GET+=['person'=>$argv[3],(in_array($route,['stand-config','stand-add'],true)?'q':'tipo')=>$argv[4]];
  }
  if($argv[5]==='PARTIAL')$_GET['partial']='1';
  $saving=$argv[5]==='POST';
@@ -204,6 +204,8 @@ $scanUrl=h(url('stand',$firstStand+['scheda'=>'scansiona']));
 checkSponsorSharing(str_contains($standPage,'<h2>Rubrica dello stand</h2>')&&
  str_contains($standPage,'data-mobile-scan="'.$scanUrl.'"'),
  'A stand entry must render the address book and offer automatic mobile navigation to the scanner.');
+checkSponsorSharing(preg_match('/>Scansiona<\/a>.*aria-label="Aggiungi contatto"[^>]*>\+<\/a>.*>Rubrica<\/a>.*>Riepilogo<\/a>/s',$standPage)===1,
+ 'The add button must sit between the scanner and the address book.');
 foreach(['scheda=rubrica','q=Capture&pagina=1','scheda=riepilogo'] as $query){
  $tab=runSponsorRequest('stand',$firstStand['s'],0,$query);
  checkSponsorSharing(!str_contains($tab,'data-mobile-scan')&&!str_contains($tab,'id=stand-scan-title'),
@@ -381,11 +383,52 @@ foreach(['contacts','registrants','present'] as $kind)
  checkSponsorSharing(str_contains(runSponsorRequest('stand-csv',$firstStand['s'],$person,$kind),
   'Blocked,Participant,"Event company","New role",blocked@example.test'),'Each CSV must fall back field by field: '.$kind);
 
+$manualProfile=one("INSERT INTO portal_accounts(email) VALUES('manual-contact@example.test') RETURNING id");
+$manualIds=[];
+foreach(['Consent','Opt-out','Absent','Other event'] as $variant)
+ $manualIds[$variant]=one('INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,checked_in,sharing)
+  VALUES(?, ?, ?, ?, ?, ?, CASE WHEN ?=1 THEN now() END, CAST(? AS boolean)) RETURNING id',
+  [$variant==='Other event'?$anotherEvent:$event,$variant,'Manual Test','manual-contact@example.test',bin2hex(random_bytes(16)),
+   $variant==='Consent'?$manualProfile['id']:null,(int)($variant!=='Absent'),(int)($variant!=='Opt-out')])['id'];
+$manualPage=runSponsorRequest('stand-add',$firstStand['s'],0);
+checkSponsorSharing(str_contains($manualPage,'id=stand-contact-search data-inline-search')&&
+ str_contains($manualPage,'title="Aggiungi contatto" aria-current=page>+</a>')&&!str_contains($manualPage,'data-mobile-scan'),
+ 'The manual tab must stay open when selected and use the shared live search.');
+$results=runSponsorRequest('stand-add',$firstStand['s'],0,'MANUAL TEST',partial:true);
+checkSponsorSharing(str_starts_with($results,'<div id=stand-contact-results>')&&
+ str_contains($results,'Consent Manual Test')&&!str_contains($results,'Opt-out Manual Test')&&
+ !str_contains($results,'Absent Manual Test')&&!str_contains($results,'Other event Manual Test')&&
+ !str_contains($results,'manual-contact@example.test'),
+ 'Live search must show only consenting attendees of this event and must not include email addresses.');
+checkSponsorSharing(str_contains(runSponsorRequest('stand-add',$secondStand['s'],0,'Manual Test',partial:true),
+ 'Accesso a questo stand non abilitato.'),'Manual search must respect stand assignment.');
+$manual=$manualIds['Consent'];
+$selection=['member'=>(string)$manual];
+$confirmation=runSponsorRequest('stand-add',$firstStand['s'],$manual,post:$selection);
+checkSponsorSharing(str_contains($confirmation,'Consent Manual Test')&&str_contains($confirmation,'name="company"')&&
+ str_contains($confirmation,'name="job"')&&str_contains($confirmation,'name=notes')&&!str_contains($confirmation,'name=code'),
+ 'Selecting a result must open the capture form with company, role and notes without a badge code.');
+$manualInput=$selection+['confirm'=>'1','company'=>'Manual company','job'=>'Manual role','notes'=>'Private manual note'];
+query('UPDATE people SET sharing=false WHERE id=?',[$manual]);
+checkSponsorSharing(str_contains(runSponsorRequest('stand-add',$firstStand['s'],$manual,post:$manualInput),
+ 'Contatto non disponibile per questo stand.')&&!one('SELECT 1 FROM contacts WHERE person_id=?',[$manual]),
+ 'A change in consent between selection and save must prevent capture.');
+query('UPDATE people SET sharing=true WHERE id=?',[$manual]);
+runSponsorRequest('stand-add',$firstStand['s'],$manual,post:$manualInput);
+runSponsorRequest('stand-add',$firstStand['s'],$manual,post:['notes'=>'Duplicate note']+$manualInput);
+checkSponsorSharing(rows('SELECT notes,captured_by FROM contacts WHERE sponsor_id=? AND person_id=?',[$firstStand['s'],$manual])===
+ [['notes'=>'Private manual note','captured_by'=>$operator]]&&
+ one('SELECT company,job FROM portal_accounts WHERE id=?',[$manualProfile['id']])===['company'=>'Manual company','job'=>'Manual role']&&
+ str_contains(runSponsorRequest('stand-contact',$firstStand['s'],$manual),'Private manual note'),
+ 'Manual capture must save to the existing address book, complete empty profile fields, and avoid duplicate writes.');
+
 query('UPDATE events SET archived=true,sponsors_open=false WHERE id=?',[$event]);
 $archivedStand=runSponsorRequest('stand',$firstStand['s'],0);
 checkSponsorSharing(str_contains($archivedStand,'<h2>Rubrica dello stand</h2>')&&
- !str_contains($archivedStand,'data-mobile-scan')&&!str_contains($archivedStand,'?scheda=scansiona'),
- 'An archived stand must always open the address book without offering the scanner.');
+ !str_contains($archivedStand,'data-mobile-scan')&&!str_contains($archivedStand,'?scheda=scansiona')&&
+ !str_contains($archivedStand,'aria-label="Aggiungi contatto"')&&
+ str_contains(runSponsorRequest('stand-add',$firstStand['s'],0,'Manual Test',partial:true),'Lo stand è in sola lettura.'),
+ 'An archived stand must open the address book without offering scanning or manual capture.');
 checkSponsorSharing(!str_contains(runSponsorRequest('stand-config',$firstStand['s'],$person),'Conferma rimozione')&&
  str_contains(runSponsorRequest('stand-config',$firstStand['s'],$candidateUser,'remove-user',saving:true),'Lo stand è in sola lettura.')&&
  sponsorAssignment($candidateUser,$firstStand['s'])!==null,

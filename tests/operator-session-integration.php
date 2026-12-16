@@ -13,11 +13,27 @@ function expectOperator(bool $condition,string $message): void {
  if(!$condition)throw new RuntimeException($message);
 }
 
+function operatorQueuedCode(string $address): string {
+ $mail=one("SELECT payload FROM mail_outbox WHERE recipient=? AND kind='code' ORDER BY id DESC LIMIT 1",[$address]);
+ expectOperator(isset($mail['payload']),'Expected an email code in the test outbox.');
+ $body=json_decode(openMailData($mail['payload'],'message'),true,flags:JSON_THROW_ON_ERROR)['body'];
+ expectOperator(preg_match('/\b([0-9]{6})\b/',$body,$match)===1,'Expected six digits in the email.');
+ return $match[1];
+}
+
 $config=getenv('EVENTIZER_TEST_OPERATOR_CONFIG');
 expectOperator(is_string($config),'Set EVENTIZER_TEST_OPERATOR_CONFIG to JSON connection settings for an empty PostgreSQL database.');
+if(($argv[1]??null)==='--mailbox-email'){
+ $cfg=require STATE;
+ expectOperator(($cfg['operator_test_fixture']??false)===true,'The mailbox is only available in the test fixture.');
+ $db=db(json_decode($config,true,flags:JSON_THROW_ON_ERROR));
+ $db->exec('SET search_path TO amv_web, pg_catalog');
+ echo operatorQueuedCode($argv[2]);
+ exit;
+}
 expectOperator(!file_exists(STATE)&&!file_exists(PARTICIPANT_MAIL),'Run from a disposable checkout without local configuration.');
 $cfg=json_decode($config,true,flags:JSON_THROW_ON_ERROR);
-$cfg['complete']=true;$cfg['secret']=bin2hex(random_bytes(32));
+$cfg['complete']=true;$cfg['secret']=bin2hex(random_bytes(32));$cfg['operator_test_fixture']=true;
 $db=db($cfg);
 expectOperator(!one("SELECT to_regnamespace('amv_web') AS name")['name'],'Use an empty PostgreSQL database.');
 atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
@@ -38,12 +54,17 @@ query("INSERT INTO sponsors(event_id,name) VALUES(1,'Stand one'),(1,'Stand two')
 query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(3,1),(3,2),(3,3)');
 $badge=str_repeat('a',32);
 query("INSERT INTO people(event_id,first_name,last_name,email,badge,registered) VALUES(1,'Test','Participant','person@example.test',?,true)",[$badge]);
+query("INSERT INTO portal_accounts(email,password_hash) VALUES('legacy-password@example.test',?)",[$hash]);
 query('DROP TABLE operator_tokens,admin_mfa');
 query('UPDATE portal_schema_version SET version=8');
 expectOperator(migratePortalSchema()&&!migratePortalSchema(),'The migration from v8 must be repeatable.');
 expectOperator((int)one('SELECT count(*) AS n FROM users')['n']===4&&
  (int)one('SELECT version FROM users WHERE id=4')['version']===$versionBeforeMfa+1&&
- flag(one('SELECT registered FROM people WHERE badge=?',[$badge])['registered']),'Migration must preserve accounts and registrations.');
+ flag(one('SELECT registered FROM people WHERE badge=?',[$badge])['registered'])&&
+ one("SELECT password_hash,password_version FROM portal_accounts WHERE email='legacy-password@example.test'")===
+ ['password_hash'=>null,'password_version'=>1],
+ 'Migration must remove legacy participant passwords and revoke their sessions without removing profiles or registrations.');
+pauseMailDispatch(3600);
 
 $sessionDir=sys_get_temp_dir().'/eventizer-operator-'.bin2hex(random_bytes(8));
 expectOperator(mkdir($sessionDir,0700),'Cannot create session directory.');
@@ -96,10 +117,14 @@ try{
   $file=$sessionDir.'/sess_'.$cookies['amv_portale'];
   expectOperator(unlink($file),'Cannot remove PHP session file.');
  };
- $deskLogin=static function(string $name)use($request,$csrf,$password): array {
-  $path='/desk/event/accedi?torna=desk-fast';
-  return $request($path,['csrf'=>$csrf($request($path)),'email'=>$name.'@example.test','password'=>$password]);
+ $redirectsTo=static fn(array $response,string $path): bool=>$response[0]===303&&in_array('Location: '.$path,$response[2],true);
+ $enterEmail=static fn(string $path,string $email): array=>$request($path,['csrf'=>$csrf($request($path)),'email'=>$email]);
+ $verify='/accedi/codice';
+ $codeLogin=static function(string $path,string $email)use($enterEmail,$request,$csrf,$redirectsTo,$verify): array {
+  expectOperator($redirectsTo($enterEmail($path,$email),$verify),'The sign-in form must request an email code.');
+  return $request($verify,['csrf'=>$csrf($request($verify)),'code'=>operatorQueuedCode($email)]);
  };
+ $deskLogin=static fn(string $name): array=>$codeLogin('/desk/event/accedi?torna=desk-fast',$name.'@example.test');
  $deskStatus=fn()=>$request('/desk/event/sessione');
  $statusToken=static function(array $response): array {
   expectOperator($response[0]===200,'Session status did not restore access.');
@@ -185,7 +210,7 @@ try{
  query('UPDATE events SET pin_epoch=pin_epoch+1 WHERE id=1');
  $removeSession();
  expectOperator($deskStatus()[0]===401,'A Desk enablement version change must invalidate the PIN token.');
- expectOperator($deskLogin('desk')[0]===303,'Desk password must still work after the PIN version changes.');
+ expectOperator($deskLogin('desk')[0]===303,'Desk email login must still work after the PIN version changes.');
  query('UPDATE events SET desk_open=false,pin_epoch=pin_epoch+1 WHERE id=1');
  $closedCsrf=$statusToken($deskStatus())['csrf'];
  $closedSync=array_replace($sync,['csrf'=>$closedCsrf,'roster'=>'1']);
@@ -233,9 +258,17 @@ try{
  query('UPDATE events SET archived=false,desk_open=true,archived_at=NULL WHERE id=1');
 
  $path='/sponsor/event?torna-stand=2&scaduta=1';
- $sponsorLogin=$request($path,['csrf'=>$csrf($request($path)),'email'=>'sponsor@example.test','password'=>$password]);
+ $sponsorLogin=$codeLogin($path,'sponsor@example.test');
  expectOperator($sponsorLogin[0]===303&&in_array('Location: /sponsor/event/stand/2',$sponsorLogin[2],true),
   'Sponsor login must return to the requested authorized stand.');
+ $manualPath='/sponsor/event/stand/2/contatto/aggiungi';
+ $manualPage=$request($manualPath);
+ $manualResults=$request($manualPath.'?partial=1&q=Test%20Part');
+ expectOperator($manualPage[0]===200&&str_contains($manualPage[1],'id=stand-contact-search')&&
+  $manualResults[0]===200&&str_contains($manualResults[1],'Test Participant')&&
+  $request($manualPath,['member'=>'1'])[0]===400&&
+  str_contains($request($manualPath,['member'=>'1','csrf'=>$csrf($manualPage)])[1],'Conferma contatto'),
+  'The manual route must serve live results and require CSRF before opening the capture form.');
  $removeSession();
  expectOperator($request('/sponsor/event/stand/2')[0]===200&&$request('/sponsor/other-event/sessione?s=3')[0]===401&&
   $request('/index.php?r=stand&e=1&s=3')[0]===403,'Sponsor restoration must not cross event boundaries.');
@@ -262,7 +295,7 @@ try{
  expectOperator($request($configPath,['csrf'=>$csrf($sponsorConfig),'action'=>'add-user','member'=>$newSponsor['id']])[0]===303&&
   one("SELECT u.password_hash,u.admin FROM users u JOIN sponsor_users m ON m.user_id=u.id
    WHERE u.email='new-sponsor@example.test' AND m.sponsor_id=2")===['password_hash'=>null,'admin'=>false],
-  'A verified sponsor profile can receive stand access with first-password setup and without admin privileges.');
+  'A verified sponsor profile can receive stand access without a password or admin privileges.');
  query('DELETE FROM sponsor_users WHERE user_id=3 AND sponsor_id=2');
  expectOperator($request('/sponsor/event/sessione?s=2')[0]===401&&$request('/sponsor/event/sessione?s=1')[0]===200,
   'Revoking a stand must block its session even if another stand remains assigned.');
@@ -273,8 +306,11 @@ try{
   'An archived stand must remain readable but reject writes.');
  $adminPath='/amministrazione/accedi';
  $mfaPath='/amministrazione/verifica';
- $adminLogin=static function(string $path)use($request,$csrf,$password): array {
-  return $request($path,['csrf'=>$csrf($request($path)),'email'=>'admin@example.test','password'=>$password]);
+ $adminLogin=static function(string $path)use($request,$csrf,$password,$enterEmail,$redirectsTo,$adminPath): array {
+  if($path===$adminPath)
+   return $request($path,['csrf'=>$csrf($request($path)),'email'=>'admin@example.test','password'=>$password]);
+  expectOperator($redirectsTo($enterEmail($path,'admin@example.test'),'/accedi/password'),'Admin must be asked for a password.');
+  return $request('/accedi/password',['csrf'=>$csrf($request('/accedi/password')),'password'=>$password]);
  };
  $submitMfa=static function(array $fields)use($request,$csrf,$mfaPath): array {
   return $request($mfaPath,['csrf'=>$csrf($request($mfaPath))]+$fields);
@@ -401,14 +437,11 @@ try{
  query("INSERT INTO people(event_id,first_name,last_name,email,badge,registered)
   VALUES(1,'Staff','Tester','other@example.test',?,true)",[bin2hex(random_bytes(16))]);
  query("INSERT INTO event_registration_links(event_id,kind,token) VALUES(2,'speaker','spk12')");
- $redirectsTo=static fn(array $response,string $path): bool=>$response[0]===303&&in_array('Location: '.$path,$response[2],true);
  foreach(['/eventi/other-event/iscriviti?invito=spk12','/i-miei-eventi/event/annulla','/i-miei-eventi/event/biglietto'] as $target){
   $cookies=[];
   query("UPDATE people SET staff_questions_pending=true WHERE assigned_staff AND email='other@example.test'");
   expectOperator($redirectsTo($request($target),'/accedi'),'A logged-out participant must be sent to login.');
-  $request('/accedi',['csrf'=>$csrf($request('/accedi')),'email'=>'other@example.test']);
-  $answer=$request('/accedi/password',['csrf'=>$csrf($request('/accedi/password')),
-   'email'=>'other@example.test','password'=>$password]);
+  $answer=$codeLogin('/accedi','other@example.test');
   foreach($staffEvents as $staffEvent){
    $questions='/i-miei-eventi/'.$staffEvent['slug'].'/domande-iscrizione';
    expectOperator($redirectsTo($answer,$questions),'Pending Staff forms must be served in event order.');
@@ -437,9 +470,7 @@ try{
  $cookies=[];
  query("UPDATE people SET staff_questions_pending=true WHERE assigned_staff AND email='other@example.test'");
  $request($target);
- $request('/accedi',['csrf'=>$csrf($request('/accedi')),'email'=>'other@example.test']);
- $answer=$request('/accedi/password',['csrf'=>$csrf($request('/accedi/password')),
-  'email'=>'other@example.test','password'=>$password]);
+ $answer=$codeLogin('/accedi','other@example.test');
  expectOperator($redirectsTo($answer,$firstQuestions),'The first Staff form must be pending after login.');
  query('UPDATE events SET archived=true WHERE id=?',[$first['id']]);
  expectOperator($redirectsTo($request($firstQuestions),$secondQuestions),'An archived Staff form must be skipped.');
@@ -450,20 +481,10 @@ try{
   'A Staff registration cancelled after rendering its form must not discard the original invitation.');
 
  $cookies=[];
- $request('/accedi');
  $account=one("INSERT INTO portal_accounts(email,password_hash,email_unverified,verified_at)
   VALUES('verify@example.test',?,true,now()-interval '1 day') RETURNING id,email,password_version,verified_at",[$hash]);
- $challenge=emailCodeChallenge('access',$account['email']);
- $code=$challenge['code'];
- $challenge['outbox_id']=queueEmailCode(['mode'=>'graph'],$challenge,'Verification test','Test code');
- unset($challenge['code']);
  session_save_path($sessionDir);
- session_id($cookies['amv_portale']);
- session_start();
- $_SESSION['participant_challenge']=$challenge+['verify_account'=>(int)$account['id'],'password_version'=>(int)$account['password_version']];
- session_write_close();
- $verify='/accedi/codice';
- expectOperator($redirectsTo($request($verify,['csrf'=>$csrf($request($verify)),'code'=>$code]),'/i-miei-eventi')&&
+ expectOperator($redirectsTo($codeLogin('/accedi',$account['email']),'/i-miei-eventi')&&
   one("SELECT 1 FROM portal_accounts WHERE id=? AND NOT email_unverified AND verified_at>clock_timestamp()-interval '1 minute'",
    [$account['id']])!==null,'Verifying a password account by code must replace the old verification timestamp.');
 
@@ -503,9 +524,31 @@ try{
  $cookies=[];
  expectOperator(file_put_contents(PARTICIPANT_MAIL,"<?php return ['mode'=>'off'];",LOCK_EX)!==false,'Cannot disable email in test.');
  $signup='/accedi/registrati';
- expectOperator($redirectsTo($request($signup,['csrf'=>$csrf($request($signup)),'email'=>'direct-signup@example.test',
-  'password'=>$password,'first_name'=>'New','last_name'=>'Participant']),'/i-miei-eventi'),
-  'Standalone registration without email must also redirect to I miei eventi.');
+ expectOperator($request($signup,['csrf'=>$csrf($request($signup)),'email'=>'direct-signup@example.test',
+  'password'=>$password,'first_name'=>'New','last_name'=>'Participant'])[0]===503&&
+  $enterEmail('/accedi','verify@example.test')[0]===503&&
+  $enterEmail('/desk/event/accedi','desk@example.test')[0]===503,
+  'Exchange being off must block registration and code-based participant and operator access.');
+ $organizerEmail='organizer@example.test';
+ $organizer=one("INSERT INTO users(name,email,password_hash) VALUES('Organizer',?,?) RETURNING id",[$organizerEmail,$hash]);
+ query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,1)',[$organizer['id']]);
+ $organizerLogin='/area-operativa/accedi';
+ $organizerArea='/area-operativa/eventi';
+ expectOperator($redirectsTo($enterEmail($organizerLogin,$organizerEmail),$passwordStep)&&
+  $redirectsTo($request($passwordStep,['csrf'=>$csrf($request($passwordStep)),'password'=>$password]),$mfaPath)&&
+  $request($organizerArea)[0]===303,
+  'With Exchange off, an Organizer can use a password but must complete MFA before accessing assigned events.');
+ $setup=$submitMfa(['code'=>$provisionedCode()]);
+ expectOperator($setup[0]===200&&str_contains($setup[1],'Verifica configurata')&&
+  $submitMfa([])[0]===303&&$request($organizerArea)[0]===200&&$request('/amministrazione')[0]===403,
+  'Enrolling the authenticator must grant Organizer access without granting platform administration.');
+ $cookies=[];
+ expectOperator(file_put_contents(PARTICIPANT_MAIL,"<?php return ['mode'=>'graph'];",LOCK_EX)!==false,'Cannot restore test mail mode.');
+ expectOperator($redirectsTo($enterEmail('/accedi','verify@example.test'),$verify),'The participant must be sent to the code form.');
+ query("UPDATE mail_outbox SET state='failed',payload=NULL WHERE recipient='verify@example.test' AND kind='code'");
+ $failedMail=$request($verify);
+ expectOperator($failedMail[0]===503&&str_contains($failedMail[1],'Richiedi un nuovo codice')&&
+  !str_contains($failedMail[1],'name="password"'),'Failed delivery must offer a new code, not a password.');
 
  $cookies=[];
  $agenda=json_encode(['rooms'=>[['id'=>1,'name'=>'Sala Cloud']]],JSON_THROW_ON_ERROR);
@@ -521,8 +564,7 @@ try{
  $roomBalance='/i-miei-eventi/room-qr/saldo-punti';
  $beforeSignIn=time();
  expectOperator($redirectsTo($request($roomPath),'/accedi')&&
-  $redirectsTo($request('/accedi',['csrf'=>$csrf($request('/accedi')),'email'=>$roomEmail]),'/accedi/password')&&
-  $redirectsTo($request('/accedi/password',['csrf'=>$csrf($request('/accedi/password')),'password'=>$password]),$roomPath),
+  $redirectsTo($codeLogin('/accedi',$roomEmail),$roomPath),
   'Opening a room QR while logged out must restore the exact room URL after sign-in.');
  $afterSignIn=time();
  session_id($cookies['amv_portale']);
@@ -558,8 +600,7 @@ try{
  $_SESSION['participant']['expires']=time();
  session_write_close();
  expectOperator($redirectsTo($request($roomPath),'/accedi'),'Activity must not revive an expired attendee session.');
- expectOperator($redirectsTo($request('/accedi',['csrf'=>$csrf($request('/accedi')),'email'=>$roomEmail]),'/accedi/password')&&
-  $redirectsTo($request('/accedi/password',['csrf'=>$csrf($request('/accedi/password')),'password'=>$password]),$roomPath),
+ expectOperator($redirectsTo($codeLogin('/accedi',$roomEmail),$roomPath),
   'Sign in again before checking event feedback.');
 
  $feedbackPath='/i-miei-eventi/room-qr/feedback';
@@ -596,14 +637,13 @@ try{
   'The saved ratings are displayed on return and updating them does not grant another feedback award.');
  query("UPDATE events SET feedback_delay_minutes=120,end_at=now()-interval '1 minute' WHERE id=?",[$roomEventId]);
  expectOperator($request($feedbackPath)[0]===200,'Feedback stays available when a short event ends before its threshold.');
- expectOperator(file_put_contents(PARTICIPANT_MAIL,"<?php return ['mode'=>'graph'];",LOCK_EX)!==false,'Cannot restore test mail mode.');
 
  if(getenv('EVENTIZER_TEST_BROWSER')==='1'){
   $browserBadges=[str_repeat('d',32),str_repeat('e',32),str_repeat('9',32)];
   foreach($browserBadges as $browserBadge)
    query("INSERT INTO people(event_id,first_name,last_name,email,badge,registered)
     VALUES(1,'Mobile','Participant',?,?,true)",[$browserBadge.'@example.test',$browserBadge]);
-  $browser=proc_open(['node',__DIR__.'/operator-session-mobile.cjs','http://'.$address,$sessionDir,$password,...$browserBadges],
+  $browser=proc_open(['node',__DIR__.'/operator-session-mobile.cjs','http://'.$address,$sessionDir,PHP_BINARY,...$browserBadges],
    [0=>['file','/dev/null','r'],1=>STDOUT,2=>STDERR],$pipes);
   expectOperator(is_resource($browser)&&proc_close($browser)===0,'Mobile browser check failed.');
   expectOperator((int)one("SELECT count(*) AS n FROM audit WHERE action='desk-checkin'")['n']===5&&

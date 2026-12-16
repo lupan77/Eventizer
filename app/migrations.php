@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=23;
+const PORTAL_SCHEMA_VERSION=24;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -166,6 +166,12 @@ function migratePortalSchema(): bool {
       AND EXISTS(SELECT 1 FROM people p JOIN events e ON e.id=p.event_id
        WHERE NOT e.test_only AND p.eligible AND p.registered AND p.cancelled_at IS NULL
         AND (p.portal_account_id=a.id OR (p.portal_account_id IS NULL AND lower(btrim(p.email))=a.identity_email)))');
+   }
+   if($version<24){
+    query('SELECT pg_advisory_xact_lock(68170425)');
+    query('DELETE FROM operator_tokens WHERE user_id IN (SELECT id FROM users WHERE NOT admin)');
+    query('UPDATE users SET version=version+1 WHERE NOT admin AND NOT test_only');
+    query('UPDATE portal_accounts SET password_hash=NULL,password_version=password_version+1 WHERE password_hash IS NOT NULL AND NOT test_only');
    }
    query('INSERT INTO portal_schema_version(singleton,version) VALUES(true,?)
     ON CONFLICT(singleton) DO UPDATE SET version=excluded.version',[PORTAL_SCHEMA_VERSION]);

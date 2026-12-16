@@ -59,25 +59,21 @@ function participantActivate(bool $isPost): void {
    error(429,'Troppi tentativi. Riprova tra dieci minuti.');
   $code=field('code',32);
   if(!preg_match('/\A[0-9a-f]{32}\z/',$code))throw new DomainException('Codice di attivazione non valido o scaduto.');
-  $hash=makePassword('password');
-  atomic(function()use($address,$code,$hash){
+  atomic(function()use($address,$code){
    query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$address]);
    $application=one('SELECT * FROM participant_applications WHERE email=? AND activation_until>clock_timestamp() FOR UPDATE',[$address]);
    if(!$application||!hash_equals($application['activation_hash'],hash('sha256',$code)))
     throw new DomainException('Codice di attivazione non valido o scaduto.');
    if(one('SELECT 1 FROM users WHERE identity_email=? AND NOT test_only',[$address]))
     throw new DomainException('Questo indirizzo usa le credenziali dell’account operativo.');
-   $account=verifiedParticipantAccount($address,$application);
-   if(query('UPDATE portal_accounts SET password_hash=? WHERE id=? AND password_hash IS NULL',[$hash,$account['id']])->rowCount()!==1)
-    throw new DomainException('L’account è già attivo. Usa la tua password per accedere.');
+   verifiedParticipantAccount($address,$application);
    query('DELETE FROM participant_applications WHERE email=?',[$address]);
   });
-  flash('Account attivato. Ora puoi accedere con la tua password.');
+  flash('Profilo attivato. Per accedere serve un codice inviato via email.');
   amvRedirect('participant-login');
  }
- page('Attiva account',heading('Attiva account').'<section class="surface setup"><p>Inserisci il codice ricevuto in privato dall’amministratore e scegli una password.</p>'.
+ page('Attiva account',heading('Attiva account').'<section class="surface setup"><p>Inserisci il codice ricevuto in privato dall’amministratore per attivare il profilo. Per accedere serve un codice inviato via email.</p>'.
   post('participant-activate').in('Email','email','','email',true,'autocomplete=username').
   in('Codice di attivazione','code','','text',true,'maxlength=32 autocomplete=one-time-code').
-  newPasswordInput('Password').
   button('Attiva account').'</form></section>');
 }

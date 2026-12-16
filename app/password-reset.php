@@ -17,16 +17,10 @@ function startOperatingPasswordSetup(string $address): never {
 }
 
 function resettablePassword(string $address,bool $setup=false): ?array {
- $operators=rows('SELECT id,version,password_hash IS NULL AS pending FROM users
-  WHERE identity_email=? AND active AND NOT test_only LIMIT 2',[$address]);
- if($operators){
-  if(count($operators)!==1||flag($operators[0]['pending'])!==$setup)return null;
-  return ['type'=>'operator','id'=>(int)$operators[0]['id'],'version'=>(int)$operators[0]['version']];
- }
- if($setup)return null;
- $account=portalAccount($address,false);
- return empty($account['password_hash'])?null:
-  ['type'=>'participant','id'=>(int)$account['id'],'version'=>(int)$account['password_version']];
+ $operators=staffAccounts($address);
+ if(count($operators)!==1||!staffRequiresMfa($operators[0])||($operators[0]['password_hash']===null)!==$setup)
+  return null;
+ return ['type'=>'operator','id'=>(int)$operators[0]['id'],'version'=>(int)$operators[0]['version']];
 }
 
 function createPasswordResetChallenge(array $settings,string $address,bool $setup=false): array {
@@ -75,14 +69,9 @@ function updatePasswordFromCode(array $challenge,string $hash): bool {
   query('SELECT pg_advisory_xact_lock(68170425)');
   query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$address]);
   if(!$account||!emailCodeCurrent($challenge)||resettablePassword($address,$setup)!==$account)return false;
-  if($account['type']==='operator')
-   $updated=query('UPDATE users SET password_hash=?,version=version+1
+  $updated=query('UPDATE users SET password_hash=?,version=version+1
     WHERE id=? AND version=? AND identity_email=? AND active AND NOT test_only AND '.
     ($setup?'password_hash IS NULL':'password_hash IS NOT NULL'),
-    [$hash,$account['id'],$account['version'],$address]);
-  else
-   $updated=query('UPDATE portal_accounts SET password_hash=?,password_version=password_version+1
-    WHERE id=? AND password_version=? AND identity_email=? AND password_hash IS NOT NULL AND NOT test_only',
     [$hash,$account['id'],$account['version'],$address]);
   return $updated->rowCount()===1;
  });
