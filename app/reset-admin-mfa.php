@@ -4,6 +4,7 @@ if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 require __DIR__.'/base.php';
 require __DIR__.'/migrations.php';
+require __DIR__.'/access.php';
 require __DIR__.'/admin-mfa.php';
 
 try{

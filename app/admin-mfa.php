@@ -82,7 +82,8 @@ function adminMfaState(int $uid): ?array {
 function verifyAdminMfa(int $uid,int $version,string $code,?string $newSecret,string $resetCode): ?array {
  return atomic(function()use($uid,$version,$code,$newSecret,$resetCode){
   // Serialize enrollment, code consumption and CLI reset on the same account row.
-  if(!one('SELECT id FROM users WHERE id=? AND version=? AND admin AND active AND NOT test_only FOR UPDATE',[$uid,$version]))
+  $user=one('SELECT id,admin FROM users WHERE id=? AND version=? AND active AND NOT test_only FOR UPDATE',[$uid,$version]);
+  if(!$user||!staffRequiresMfa($user))
    return null;
   $state=adminMfaState($uid);
   if($newSecret!==null){
@@ -121,9 +122,11 @@ function verifyAdminMfa(int $uid,int $version,string $code,?string $newSecret,st
 function resetAdminMfa(string $address): string {
  return atomic(function()use($address){
   query('SELECT pg_advisory_xact_lock(68170425)');
-  $matches=rows('SELECT id FROM users WHERE identity_email=? AND active AND admin AND NOT test_only LIMIT 2 FOR UPDATE',[$address]);
-  if(count($matches)!==1)throw new DomainException('L’indirizzo deve identificare un solo amministratore attivo.');
+  $matches=staffAccounts($address);
+  if(count($matches)!==1||!staffRequiresMfa($matches[0]))
+   throw new DomainException('L’indirizzo deve identificare un solo amministratore o Organizer attivo.');
   $uid=(int)$matches[0]['id'];
+  query('SELECT id FROM users WHERE id=? FOR UPDATE',[$uid]);
   $code=adminMfaToken(16);
   query("INSERT INTO admin_mfa(user_id,reset_hash,reset_expires) VALUES(?,?,clock_timestamp()+interval '15 minutes')
    ON CONFLICT(user_id) DO UPDATE SET secret=NULL,last_counter=NULL,recovery_hashes='[]',
@@ -152,8 +155,7 @@ function finishAdminMfa(array $user,array $context): never {
   revokeOperatorToken();
   continueParticipantSignIn($context['event'],$context['destination'],$context['invite'],$context['room']??null);
  }
- $event=$context['event']?event($context['event']):null;
- if(!staffRouteAllowed($user,$context['route'],$event,$context['destination']))error(403,'Accesso non più abilitato.');
+ if(!staffLoginAllowed($user,$context))error(403,'Accesso non più abilitato.');
  finishStaffLogin($user,$context,true);
 }
 
@@ -167,9 +169,10 @@ function adminMfaRecoveryPage(array $codes=[]): void {
 function adminMfaPage(bool $isPost): void {
  $pending=$_SESSION['admin_mfa_pending']??null;
  if(!$pending||$pending['expires']<=time()||
-  !($user=activeStaff($pending['id'],$pending['version']))||!flag($user['admin'])){
+  !($user=activeStaff($pending['id'],$pending['version']))||!staffRequiresMfa($user)){
+  $context=$pending['context']??['route'=>'admin-login'];
   unset($_SESSION['admin_mfa_pending']);
-  amvRedirect('admin-login');
+  amvRedirect(...staffLoginReturn($context));
  }
  $uid=$pending['id'];
  if(!empty($pending['confirmed'])){

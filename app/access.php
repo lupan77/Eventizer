@@ -18,11 +18,6 @@ function desksFor(int $uid): array {
    OR EXISTS(SELECT 1 FROM event_organizers o WHERE o.event_id=e.id AND o.user_id=u.id)) ORDER BY e.start_at',[$uid]);
 }
 
-function hasOrganizerEvents(int $uid): bool {
- return one('SELECT 1 FROM event_organizers o JOIN events e ON e.id=o.event_id
-  WHERE o.user_id=? AND NOT e.test_only LIMIT 1',[$uid])!==null;
-}
-
 function organizesEvent(int $uid,int $eventId): bool {
  return one('SELECT 1 FROM event_organizers o JOIN events e ON e.id=o.event_id
   WHERE o.user_id=? AND o.event_id=? AND NOT e.test_only',[$uid,$eventId])!==null;
@@ -40,11 +35,15 @@ function assignedStands(int $uid,int $eventId=0): array {
    AND NOT u.test_only'.$where.' ORDER BY e.start_at,s.name',$eventId?[$uid,$eventId]:[$uid]);
 }
 
+function staffAccounts(string $mail): array {
+ return rows('SELECT id,name,email,version,admin,password_hash,test_only FROM users
+  WHERE identity_email=? AND active AND NOT test_only ORDER BY id',[$mail]);
+}
+
 function staffPasswordMatches(string $mail,string $password): array {
  $key=($_SERVER['REMOTE_ADDR']??'').'|'.$mail;
  if(!rateAttempt('staff',$key,8))error(429,'Troppi tentativi. Riprova tra dieci minuti.');
- $users=rows('SELECT id,name,email,version,admin,password_hash,test_only FROM users WHERE identity_email=? AND active
-  AND NOT test_only AND password_hash IS NOT NULL ORDER BY id',[$mail]);
+ $users=array_filter(staffAccounts($mail),fn($user)=>$user['password_hash']!==null&&staffRequiresMfa($user));
  if(!$users)password_verify($password,'$2y$10$RWcN6U8xQ7uk5Qmu11lRuuf9RvetpV4/vpiZn3fGl/7mrrWrXzdFu');
  return array_filter($users,fn($user)=>password_verify($password,$user['password_hash']));
 }
@@ -63,6 +62,21 @@ function staffRouteAllowed(array $user,string $route,?array $event,string $desti
   'login'=>true,
   default=>false,
  };
+}
+
+function staffLoginReturn(array $context): array {
+ return match($context['route']){
+  'participant-staff'=>['participant-login'],
+  'desk-account'=>['desk-account',deskLoginParams($context['event'],$context['destination'])],
+  'sponsor-event'=>['sponsor-event',['e'=>$context['event'],'torna-stand'=>$context['stand'],'scaduta'=>1]],
+  default=>[$context['route']],
+ };
+}
+
+function staffLoginAllowed(array $user,array $context): bool {
+ if($context['route']==='participant-staff')return true;
+ $event=$context['event']?event($context['event']):null;
+ return staffRouteAllowed($user,$context['route'],$event,$context['destination']);
 }
 
 function finishStaffLogin(array $user,array $context,bool $adminMfaVerified=false): never {
@@ -95,12 +109,18 @@ function staffLogin(string $route,bool $isPost,int $eventId=0): void {
  $message=operatorExpiredNotice();
  if($isPost){
   $mail=email();
-  foreach(staffPasswordMatches($mail,inputPassword('password')) as $user){
-   if(!staffRouteAllowed($user,$route,$event,$destination))continue;
-   resetStaffAttempts($mail);
-   $context=['route'=>$route,'event'=>$eventId,'destination'=>$destination,'stand'=>$standId];
-   if(flag($user['admin']))beginAdminMfa($user,$context);
-   finishStaffLogin($user,$context);
+  $context=['route'=>$route,'event'=>$eventId,'destination'=>$destination,'stand'=>$standId];
+  if($route==='admin-login'){
+   foreach(staffPasswordMatches($mail,inputPassword('password')) as $user){
+    if(!flag($user['admin']))continue;
+    resetStaffAttempts($mail);
+    beginAdminMfa($user,$context);
+   }
+  }else{
+   limitLoginCodeRequests($mail);
+   $users=staffAccounts($mail);
+   if(count($users)===1&&staffRouteAllowed($users[0],$route,$event,$destination))
+    startStaffSignIn($mail,$users[0],$context);
   }
   http_response_code(403);
   $message='<p class=alert role=alert>Credenziali non valide o accesso non abilitato.</p>';
@@ -108,9 +128,11 @@ function staffLogin(string $route,bool $isPost,int $eventId=0): void {
  $title=match($route){'admin-login'=>'Accesso amministrazione','desk-account'=>'Accesso desk','sponsor-event'=>'Accesso sponsor',default=>'Accesso operatori'};
  $alternate=$route==='desk-account'&&!$recover?'<p>'.a('desk-login','Usa il PIN della postazione',$formParams).'</p>':'';
  page($title,heading($title).'<section class="surface setup">'.$message.post($route,$formParams).
-  in('Email','email','','email',true,'autocomplete=username').in('Password','password','','password',true,'autocomplete=current-password').
-  button('Accedi').'</form><p>'.a('participant-operating-password','Imposta la prima password operativa').'</p>'.
-  passwordResetLink().$alternate.'</section>');
+  in('Email','email','','email',true,'autocomplete=username').
+  ($route==='admin-login'?in('Password','password','','password',true,'autocomplete=current-password'):'').
+  button($route==='admin-login'?'Accedi':'Continua').'</form>'.
+  ($route==='admin-login'?'<p>'.a('participant-operating-password','Imposta la prima password operativa').'</p>'.passwordResetLink():'').
+  $alternate.'</section>');
 }
 
 function staffAreas(): void {

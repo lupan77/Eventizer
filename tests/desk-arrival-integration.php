@@ -28,11 +28,9 @@ checkDeskArrival(flag(portalAccount('previous-default@example.test',false)['anno
  'The upgrade must enable updates only for real profiles without a recorded preference.');
 
 $profile=['first_name'=>'Self','last_name'=>'Signup','company'=>'','job'=>'','linkedin'=>''];
-$signup=createUnverifiedParticipant('self@example.test',$profile,password_hash('Example123!',PASSWORD_DEFAULT));
 $verifiedSignup=atomic(fn()=>verifiedParticipantAccount('verified-signup@example.test',$profile));
-checkDeskArrival(flag($signup['announcements'])&&flag($signup['email_unverified'])&&
- flag($verifiedSignup['announcements'])&&!flag($verifiedSignup['email_unverified']),
- 'New public signups must default to updates on with or without Exchange.');
+checkDeskArrival(flag($verifiedSignup['announcements'])&&!flag($verifiedSignup['email_unverified']),
+ 'Verified public signups must default to updates on.');
 
 $id=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at,desk_open,capacity)
  VALUES('Conference','conference','Venue','Description',now(),now()+interval '1 day',true,1) RETURNING id")['id'];

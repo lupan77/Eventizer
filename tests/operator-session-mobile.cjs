@@ -1,17 +1,22 @@
 const assert = require("node:assert/strict");
+const {execFileSync} = require("node:child_process");
 const {createHash} = require("node:crypto");
 const {unlink} = require("node:fs/promises");
 const {join} = require("node:path");
 const {chromium, devices} = require("playwright");
 
-const [origin, sessionDir, password, firstBadge, secondBadge, freshBadge] = process.argv.slice(2);
+const [origin, sessionDir, php, firstBadge, secondBadge, freshBadge] = process.argv.slice(2);
 const scanPath = "/desk/event/scansione-rapida";
 
 async function login(page, name, returnToScanner = true) {
     await page.goto(`${origin}/desk/event/accedi${returnToScanner ? "?torna=desk-fast" : ""}`);
-    await page.locator('[name="email"]').fill(`${name}@example.test`);
-    await page.locator('[name="password"]').fill(password);
-    await page.getByRole("button", {name: "Accedi", exact: true}).click();
+    const email = `${name}@example.test`;
+    await page.locator('[name="email"]').fill(email);
+    await page.getByRole("button", {name: "Continua", exact: true}).click();
+    await page.waitForURL(`${origin}/accedi/codice`);
+    const code = execFileSync(php, [join(__dirname, "operator-session-integration.php"), "--mailbox-email", email], {encoding: "utf8"});
+    await page.locator('[name="code"]').fill(code);
+    await page.getByRole("button", {name: "Verifica codice", exact: true}).click();
     await page.waitForURL(`${origin}${returnToScanner ? scanPath : "/desk/event"}`);
 }
 

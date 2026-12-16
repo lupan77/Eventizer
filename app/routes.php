@@ -77,6 +77,7 @@ const AMV_ROUTES = [
  'sponsor-index'=>'/sponsor', 'sponsor-event'=>'/sponsor/{event}',
  'sponsor-session'=>'/sponsor/{event}/sessione',
  'stand'=>'/sponsor/{event}/stand/{s}', 'stand-capture'=>'/sponsor/{event}/stand/{s}/contatto',
+ 'stand-add'=>'/sponsor/{event}/stand/{s}/contatto/aggiungi',
  'stand-contact'=>'/sponsor/{event}/stand/{s}/contatto/scheda',
  'stand-config'=>'/sponsor/{event}/stand/{s}/configurazione',
  'stand-appointment'=>'/sponsor/{event}/stand/{s}/contatto/appuntamento',

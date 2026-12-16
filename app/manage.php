@@ -119,18 +119,6 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   if($test)error(403,'Le abilitazioni di prova non possono essere riattivate.');
   $action=field('action');
   if($account&&$action==='enrol')enrolPortalAccount($account,$params);
-  if($action==='reset-participant-password'){
-   if(!$account||empty($account['password_hash']))error(404,'Password del partecipante non disponibile.');
-   $hash=makePassword('password');
-   atomic(function()use($account,$hash){
-    if(query('UPDATE portal_accounts SET password_hash=?,password_version=password_version+1
-     WHERE id=? AND NOT test_only AND password_hash IS NOT NULL',[$hash,$account['id']])->rowCount()!==1)
-     throw new DomainException('Password del partecipante non disponibile.');
-    audit('password partecipante reimpostata dall’amministratore');
-   });
-   flash('Password del partecipante aggiornata.');
-   amvRedirect('admin-user',$params);
-  }
   if($action!=='')error(405,'Operazione non disponibile.');
   $email=$u['email']??$account['identity_email']??email();
   if(!$uid&&!$account){
@@ -166,7 +154,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
    $current=$uid?(one('SELECT admin,active,password_hash FROM users WHERE id=? FOR UPDATE',[$uid])??
     throw new DomainException('Utente non più disponibile.')):null;
    $activating=$active&&(!$current||!flag($current['active']));
-   if($activating&&$hash===null&&($current['password_hash']??null)===null&&mailMode(participantMailSettings())!=='graph')
+   if($active&&($isAdmin||$organizerIds)&&$hash===null&&($current['password_hash']??null)===null&&mailMode(participantMailSettings())!=='graph')
     throw new DomainException('Per lasciare all’utente la scelta della password operativa, attiva Exchange Online.');
    if($uid){
     if(!$test&&(!$isAdmin||!$active)&&flag($current['admin'])&&flag($current['active'])&&
@@ -238,18 +226,15 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
    ($account['linkedin']!==''?'<p><a href="'.h($account['linkedin']).'" rel="noopener noreferrer" target=_blank>Profilo LinkedIn</a></p>':'').'</section>';
  }
  if($account)$body.=portalEnrolmentForm($account,rows('SELECT id,title,test_only FROM events WHERE NOT archived ORDER BY start_at DESC'),$params);
- if(!empty($account['password_hash']))$body.='<section class=surface><h2>Password del partecipante</h2>'.
-  post('admin-user',$params).'<input type=hidden name=action value=reset-participant-password>'.
-  newPasswordInput().button('Reimposta password del partecipante').'</form></section>';
  $admin=flag($u['admin']??false);
  $body.='<section class=surface>'.($account?'<h2>Ruoli operativi</h2>':'').
  ($assignment&&!$uid?'<p>Salva per abilitare l’accesso allo sponsor <strong>'.h($assignment['name']).'</strong>.</p>':'').
  post('admin-user',$params).'<div class=split>'.
  in('Nome','fullname',$staffName,'text',true,'maxlength=210').
  in('Email','email',$u['email']??$account['email']??'','email',true,$account||$u?'readonly':'').'</div>'.
- newPasswordInput('Nuova password operativa, facoltativa',false).
- (($u['password_hash']??null)===null?'<p class=muted>Con Exchange Online attivo, puoi lasciare il campo vuoto: '.
-  'l’utente sceglierà la propria password al prossimo accesso, dopo aver verificato l’email.</p>':'').
+ newPasswordInput('Nuova password per Admin e Organizer, facoltativa',false).
+ (($u['password_hash']??null)===null?'<p class=muted>Con Exchange Online attivo, Admin e Organizer possono scegliere la prima password '.
+  'al prossimo accesso, dopo aver verificato l’email. Gli altri utenti accedono con il codice email.</p>':'').
  check('Account operativo attivo','active',$u?flag($u['active']):(!$account||$assignment!==null)).
  check('Amministratore della piattaforma','admin',$admin).
  '<p class=muted>Per i ruoli operativi sono disponibili solo gli eventi in corso o futuri.</p>';

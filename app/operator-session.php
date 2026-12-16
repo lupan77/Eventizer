@@ -56,7 +56,7 @@ function validateOperatorSession(string $area,int $eventId,bool $isPost): void {
  if(!$user)return;
  $pin=$token['pin_epoch']===null?[]:['pin_event'=>$eventId,'pin_epoch'=>(int)$token['pin_epoch'],
   'pin_version'=>(int)$token['pin_version']];
- if(!$pin&&flag($user['admin'])&&($scope===null||($_SESSION['admin_mfa_verified']??false)!==true))return;
+ if(!$pin&&staffRequiresMfa($user)&&($scope===null||($_SESSION['admin_mfa_verified']??false)!==true))return;
  if($area==='desk'){
   $route=$GLOBALS['route']??'';
   if(!deskOperatorAllowed($user,$eventId,$pin,in_array($route,['desk-fast','desk-sync','desk-session'],true)))return;

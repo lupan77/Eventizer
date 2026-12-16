@@ -31,6 +31,13 @@ $oldPassword='OldPassword1!';
 $oldHash=password_hash($oldPassword,PASSWORD_DEFAULT);
 query('INSERT INTO portal_accounts(email,password_hash) VALUES(?,?),(?,?)',[$address,$oldHash,$admin,$oldHash]);
 $adminUser=one("INSERT INTO users(name,email,password_hash,admin) VALUES('Global admin',?,?,true) RETURNING id,version",[$admin,$oldHash]);
+$organizer='organizer@example.test';
+$organizerUser=one("INSERT INTO users(name,email,password_hash) VALUES('Organizer',?,?) RETURNING id,version",[$organizer,$oldHash]);
+$event=one("INSERT INTO events(title,slug,venue,description,start_at,end_at)
+ VALUES('Conference','conference','Venue','',now(),now()+interval '1 day') RETURNING id");
+query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,?)',[$organizerUser['id'],$event['id']]);
+checkReset(createPasswordResetChallenge($settings,$address)['account']===null,
+ 'A legacy participant password cannot request a reset.');
 $adminSecret=random_bytes(20);
 $adminTotp=adminMfaTotp($adminSecret,intdiv(time(),30));
 checkReset(count(verifyAdminMfa((int)$adminUser['id'],(int)$adminUser['version'],$adminTotp,$adminSecret,'')??[])===8,
@@ -49,7 +56,7 @@ try{
 
  session_id('');
  session_start();
- $_SESSION['password_reset']=createPasswordResetChallenge($settings,$address);
+ $_SESSION['password_reset']=createPasswordResetChallenge($settings,$organizer);
  $resetSession=session_id();
  session_write_close();
 
@@ -57,7 +64,7 @@ try{
  $result=processOneMail($settings,transport:static function(string $to,string $subject,string $body)use(&$deliveries){
   $deliveries[]=['to'=>$to,'body'=>$body];
  });
- checkReset(($result['state']??null)==='accepted'&&count($deliveries)===1&&$deliveries[0]['to']===$address,
+ checkReset(($result['state']??null)==='accepted'&&count($deliveries)===1&&$deliveries[0]['to']===$organizer,
   'The queued reset email must reach the fake transport exactly once.');
  checkReset(preg_match('/\b([0-9]{6})\b/',$deliveries[0]['body'],$matches)===1,'The reset mail must contain a code.');
  checkReset(str_contains($deliveries[0]['body'],'Scade tra 9 minuti'),'The reset email must state the issued code lifetime.');
@@ -75,14 +82,15 @@ try{
  session_regenerate_id(true);
  session_write_close();
 
- $updated=portalAccount($address,false);
+ $updated=one('SELECT password_hash FROM users WHERE id=?',[$organizerUser['id']]);
  checkReset(password_verify($_POST['password'],$updated['password_hash'])&&!password_verify($oldPassword,$updated['password_hash']),
   'Only the new password must work.');
  checkReset(!updatePasswordFromCode($challenge,$oldHash),'A saved copy of the redeemed challenge must not change the password again.');
 
  session_id($oldSession);
  session_start();
- checkReset(activeParticipant()===null,'The session opened before the password change must be invalid.');
+ checkReset(activeParticipant()===$address&&activeStaff((int)$organizerUser['id'],(int)$organizerUser['version'])===null,
+  'Organizer password recovery must invalidate the old operator version and leave unrelated participant sessions intact.');
  session_write_close();
 
  $adminReset=createPasswordResetChallenge($settings,$admin);
@@ -126,11 +134,16 @@ try{
  checkReset(!updatePasswordFromCode($setup,$oldHash)&&password_verify($oldPassword,portalAccount($pending,false)['password_hash']),
   'Setup must be single-use and leave the separate participant password unchanged.');
 
- $operator='pending-operator@example.test';
- query("INSERT INTO users(name,email) VALUES('Pending operator',?)",[$operator]);
- $outdated=createPasswordResetChallenge($settings,$operator,true);
- query('UPDATE users SET password_hash=?,version=version+1 WHERE email=?',[$oldHash,$operator]);
- checkReset(!updatePasswordFromCode($outdated,makePassword('password'))&&count(staffPasswordMatches($operator,$oldPassword))===1,
+ $operator='desk@example.test';
+ query("INSERT INTO users(name,email,password_hash) VALUES('Desk operator',?,?)",[$operator,$oldHash]);
+ checkReset(createPasswordResetChallenge($settings,$operator)['account']===null&&!staffPasswordMatches($operator,$oldPassword),
+  'A desk operator cannot use or reset a legacy password.');
+ $pendingOrganizer=one("INSERT INTO users(name,email) VALUES('Pending Organizer','pending-organizer@example.test') RETURNING id");
+ query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,?)',[$pendingOrganizer['id'],$event['id']]);
+ $outdated=createPasswordResetChallenge($settings,'pending-organizer@example.test',true);
+ query('UPDATE users SET password_hash=?,version=version+1 WHERE id=?',[$oldHash,$pendingOrganizer['id']]);
+ checkReset(isset($outdated['outbox_id'])&&!updatePasswordFromCode($outdated,makePassword('password'))&&
+  count(staffPasswordMatches('pending-organizer@example.test',$oldPassword))===1,
   'Setting the password as admin must invalidate any previously issued setup challenge.');
 }finally{
  if(session_status()===PHP_SESSION_ACTIVE)session_write_close();

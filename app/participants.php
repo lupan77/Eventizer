@@ -67,10 +67,11 @@ function setParticipantSession(array $account,?array $operator=null): void {
 
 function signInPortalOperator(array $staff,bool $adminMfaVerified=false): void {
  $email=strtolower(trim($staff['email']));
- $account=atomic(function()use($email,$staff){
+ $account=atomic(function()use($email,$staff,$adminMfaVerified){
   query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$email]);
   if(!one('SELECT 1 FROM users WHERE id=? AND version=? AND active AND NOT test_only',[$staff['id'],$staff['version']]))
    error(403,'Credenziali non più valide. Accedi di nuovo.');
+  if(!$adminMfaVerified)return verifiedParticipantAccount($email,operatingName($staff['name']));
   saveParticipantProfile($email,false,operatingName($staff['name']));
   return portalAccount($email,false)??error(404,'Profilo non disponibile.');
  });
@@ -154,11 +155,19 @@ function participantEventAccount(string $address,bool $testEvent): ?array {
  return participantMayAccessEvent($testEvent)?portalAccount($address,$testEvent):null;
 }
 
-function participantPasswordStep(string $address): never {
+function startStaffSignIn(string $address,array $user,array $context): never {
+ unset($_SESSION['participant_password'],$_SESSION['participant_challenge'],$_SESSION['admin_mfa_pending']);
+ $identity=['id'=>(int)$user['id'],'version'=>(int)$user['version']];
+ if(!staffRequiresMfa($user))
+  sendParticipantCode(participantMailSettings(),$address,['staff'=>$identity,'staff_context'=>$context]);
  if(operatingPasswordPending($address))startOperatingPasswordSetup($address);
- unset($_SESSION['participant_challenge']);
- $_SESSION['participant_password']=['email'=>$address,'expires'=>time()+600];
+ $_SESSION['participant_password']=['email'=>$address,'expires'=>time()+600,'staff'=>$identity,'context'=>$context];
  amvRedirect('participant-staff');
+}
+
+function limitLoginCodeRequests(string $address): void {
+ if(!rateAttempt('participant-ip',$_SERVER['REMOTE_ADDR']??'',120)||!rateAttempt('participant-address',$address,8))
+  error(429,'Troppi tentativi. Riprova tra dieci minuti.');
 }
 
 function participantSignupEvent(): ?array {
@@ -170,21 +179,6 @@ function participantSignupEvent(): ?array {
  if(eventRegistrationStatus($event)!=='open')error(409,eventRegistrationMessage($event).'.');
  eventRegistrationKind($id,$_SESSION['participant_return_invite']??null);
  return $event;
-}
-
-function createUnverifiedParticipant(string $address,array $profile,string $hash): array {
- return atomic(function()use($address,$profile,$hash){
-  query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$address]);
-  if(portalAccount($address,false)||one('SELECT 1 FROM users WHERE identity_email=? AND NOT test_only',[$address])||
-   one('SELECT 1 FROM people p JOIN events e ON e.id=p.event_id
-    WHERE p.portal_account_id IS NULL AND lower(btrim(p.email))=? AND NOT e.test_only LIMIT 1',[$address])||
-   one('SELECT 1 FROM participant_applications WHERE email=? AND activation_until>clock_timestamp()',[$address]))
-   throw new DomainException('Questo indirizzo è già in uso. Accedi con le credenziali esistenti o usa Exchange Online per verificare l’email.');
-  return one('INSERT INTO portal_accounts(email,password_hash,first_name,last_name,company,job,linkedin,email_unverified)
-   VALUES(?,?,?,?,?,?,?,true) RETURNING *',
-   [$address,$hash,$profile['first_name'],$profile['last_name'],$profile['company'],$profile['job'],$profile['linkedin']])
-   ??throw new DomainException('Impossibile creare l’account.');
- });
 }
 
 function completeParticipantSignIn(array $account,?array $registration=null): never {
@@ -209,8 +203,6 @@ function completeParticipantSignIn(array $account,?array $registration=null): ne
 function participantEntry(string $route,bool $isPost): void {
  $register=$route==='participant-register';
  $settings=participantMailSettings();
- $mode=mailMode($settings);
- $direct=$mode==='off';
  $event=$register?participantSignupEvent():participantReturnEvent();
  $invite=$_SESSION['participant_return_invite']??null;
  $signupContext=$event?hash('sha256',json_encode([(int)$event['id'],$invite],JSON_THROW_ON_ERROR)):'';
@@ -224,16 +216,18 @@ function participantEntry(string $route,bool $isPost): void {
   if($register&&!hash_equals($signupContext,field('signup_context',64)))
    throw new DomainException('L’evento selezionato è cambiato. Riapri il modulo di iscrizione.');
   $address=email();
-  $ip=$_SERVER['REMOTE_ADDR']??'';
-  if(!rateAttempt('participant-ip',$ip,120)||!rateAttempt('participant-address',$address,8))
-   error(429,'Troppi tentativi. Riprova tra dieci minuti.');
-  if(operatingAccountExists($address)||!empty(portalAccount($address,false)['password_hash'])){
+  limitLoginCodeRequests($address);
+  $operators=staffAccounts($address);
+  if(count($operators)>1)error(403,'Accesso non disponibile. Contatta chi gestisce il portale.');
+  if($operators){
    if($register)flash('L’account esiste già. Accedi per continuare.');
-   participantPasswordStep($address);
+   startStaffSignIn($address,$operators[0],['route'=>'participant-staff',
+    'event'=>(int)($_SESSION['participant_return_event']??0),
+    'destination'=>$_SESSION['participant_return_route']??'participant-enrol','invite'=>$invite,
+    'room'=>$_SESSION['participant_return_room']??null]);
   }
+  requireLoginMail($settings);
   $hasProfile=mailLoginEligible($address);
-  if($hasProfile&&$direct)
-   error(409,'Questo account non ha una password. Per accedere con un codice, il servizio Exchange Online deve essere attivo.');
   if($register&&$hasProfile){
    unset($_SESSION['participant_challenge']);
    $_SESSION['participant_prefill']['participant-login']=$address;
@@ -254,9 +248,6 @@ function participantEntry(string $route,bool $isPost): void {
   $linkedin=$register?linkedinProfileUrl(field('linkedin',512)):'';
   $profile=['first_name'=>$first,'last_name'=>$last,'company'=>$company,'job'=>$job,'linkedin'=>$linkedin];
   $registration=$register?['event_id'=>(int)($event['id']??0),'invite'=>$invite]:null;
-  if($direct){
-   completeParticipantSignIn(createUnverifiedParticipant($address,$profile,makePassword('password')),$registration);
-  }
   sendParticipantCode($settings,$address,$profile+['registration'=>$registration]);
  }
  $intro=$register?'Inserisci nome, cognome e email per creare un account '.PRODUCT_NAME.'.':
@@ -271,11 +262,16 @@ function participantEntry(string $route,bool $isPost): void {
  page($title,heading($title,participantEventContext($event)).'<section class="surface setup"><p>'.h($intro).'</p>'.
   post($route).($register&&$event?'<input type=hidden name=signup_context value="'.h($signupContext).'">':'').
   $fields.in('Email','email',$prefill,'email',true,'autocomplete=email').$optional.
-  ($register&&$direct?newPasswordInput('Password'):'').
   button($register?$registerLabel:'Continua').'</form>'.$accountActions.'</section>');
 }
 
+function requireLoginMail(array $settings): void {
+ if(mailMode($settings)!=='graph')
+  error(503,'L’accesso con codice via email non è disponibile: Exchange Online deve essere attivo.');
+}
+
 function sendParticipantCode(array $settings,string $address,array $context): never {
+  requireLoginMail($settings);
   $challenge=emailCodeChallenge('access',$address,$settings);
   $id=queueEmailCode($settings,$challenge,'Codice di verifica '.PRODUCT_NAME,'Il tuo codice di accesso');
   unset($challenge['code']);
@@ -293,64 +289,52 @@ function sendParticipantCode(array $settings,string $address,array $context): ne
 }
 
 function participantStaffAccess(bool $isPost): void {
- if(activeParticipant())amvRedirect('participant-home');
  $pending=$_SESSION['participant_password']??null;
- if(!$pending||$pending['expires']<=time()){
+ $context=$pending['context']??['route'=>'participant-staff'];
+ $identity=$pending['staff']??null;
+ if(!$identity||$pending['expires']<=time()||
+  !($operator=activeStaff($identity['id'],$identity['version']))||!staffRequiresMfa($operator)){
   unset($_SESSION['participant_password']);
-  amvRedirect('participant-login');
+  amvRedirect(...staffLoginReturn($context));
  }
- $event=participantReturnEvent();
+ $event=$context['route']==='participant-staff'?participantReturnEvent():null;
  $address=$pending['email'];
  $message='';
  if($isPost){
-  $password=inputPassword('password');
-  $eventId=(int)($_SESSION['participant_return_event']??0);
-  $destination=$_SESSION['participant_return_route']??'participant-enrol';
-  $invite=$_SESSION['participant_return_invite']??null;
-  $room=$_SESSION['participant_return_room']??null;
-  if(operatingAccountExists($address)){
-   if(operatingPasswordPending($address))startOperatingPasswordSetup($address);
-   foreach(staffPasswordMatches($address,$password) as $staff){
-    resetStaffAttempts($address);
-    if(flag($staff['admin']))beginAdminMfa($staff,['route'=>'participant-staff','event'=>$eventId,
-     'destination'=>$destination,'invite'=>$invite,'room'=>$room]);
-    signInPortalOperator($staff);
-    revokeOperatorToken();
-    continueParticipantSignIn($eventId,$destination,$invite,$room);
-   }
-  }else{
-   if(!rateAttempt('participant-password-ip',$_SERVER['REMOTE_ADDR']??'',120)||
-    !rateAttempt('participant-password-address',$address,8))
-    error(429,'Troppi tentativi. Riprova tra dieci minuti.');
-   $account=portalAccount($address,false);
-   if(!empty($account['password_hash'])&&password_verify($password,$account['password_hash'])){
-    query('DELETE FROM login_limits WHERE key=?',[hash('sha256','participant-password-address|'.$address)]);
-    $settings=participantMailSettings();
-    if(flag($account['email_unverified'])&&mailMode($settings)==='graph'){
-     unset($_SESSION['participant_password']);
-     sendParticipantCode($settings,$address,['verify_account'=>(int)$account['id'],'password_version'=>(int)$account['password_version']]);
-    }
-    completeParticipantSignIn($account);
-   }
+  foreach(staffPasswordMatches($address,inputPassword('password')) as $staff){
+   if(['id'=>(int)$staff['id'],'version'=>(int)$staff['version']]!==$identity||!staffLoginAllowed($staff,$context))continue;
+   resetStaffAttempts($address);
+   beginAdminMfa($staff,$context);
   }
   http_response_code(403);
   $message='<p class=alert role=alert>Credenziali non valide.</p>';
  }
- page('Accedi ai tuoi eventi',heading('Accedi ai tuoi eventi',participantEventContext($event)).'<section class="surface setup">'.$message.
+ $title=$context['route']==='participant-staff'?'Accedi ai tuoi eventi':'Accesso operatori';
+ page($title,heading($title,participantEventContext($event)).'<section class="surface setup">'.$message.
   post('participant-staff').in('Email','email',$address,'email',true,'autocomplete=username readonly').
   in('Password','password','','password',true,'autocomplete=current-password').button('Accedi').'</form>'.
   passwordResetLink().
-  '<p>'.a('participant-login','Usa un’altra email').'</p></section>');
+  '<p>'.a(staffLoginReturn($context)[0],'Usa un’altra email',staffLoginReturn($context)[1]??[]).'</p></section>');
 }
 
 function verifyParticipantCode(bool $isPost): void {
  $settings=participantMailSettings();
  $mode=mailMode($settings);
  $challenge=$_SESSION['participant_challenge']??null;
+ $context=$challenge['staff_context']??null;
+ $retry=$context?staffLoginReturn($context):[isset($challenge['registration'])?'participant-register':'participant-login'];
  if($mode!=='graph'||!isset($challenge['outbox_id'])||!emailCodeAvailable($challenge)){
   unset($_SESSION['participant_challenge']);
   flash('Codice scaduto o tentativi esauriti. Richiedi un nuovo codice.');
-  amvRedirect('participant-login');
+  amvRedirect(...$retry);
+ }
+ if(one("SELECT 1 FROM mail_outbox WHERE id=? AND state IN ('failed','expired')",[$challenge['outbox_id']])){
+  unset($_SESSION['participant_challenge']);
+  http_response_code(503);
+  page('Codice non disponibile',heading('Codice non disponibile').'<section class="surface setup">'.
+   '<p>Non è stato possibile inviare il codice via email.</p>'.
+   a($retry[0],'Richiedi un nuovo codice',$retry[1]??[]).'</section>');
+  return;
  }
  $message='';
  if($isPost){
@@ -358,22 +342,25 @@ function verifyParticipantCode(bool $isPost): void {
   $address=$challenge['email'];
   $registration=$challenge['registration']??null;
   $valid=verifyEmailCode($challenge);
-  if($valid&&($registration!==null||mailLoginEligible($address))){
-   if(operatingAccountExists($address))participantPasswordStep($address);
+  if($valid&&$context&&emailCodeCurrent($challenge)){
+   $identity=$challenge['staff'];
+   $operators=staffAccounts($address);
+   if(count($operators)===1){
+    $staff=$operators[0];
+    if(['id'=>(int)$staff['id'],'version'=>(int)$staff['version']]===$identity&&
+     !staffRequiresMfa($staff)&&staffLoginAllowed($staff,$context)){
+     unset($_SESSION['participant_challenge']);
+     if($context['route']!=='participant-staff')finishStaffLogin($staff,$context);
+     signInPortalOperator($staff);
+     revokeOperatorToken();
+     continueParticipantSignIn($context['event'],$context['destination'],$context['invite'],$context['room']);
+    }
+   }
+  }elseif($valid&&!$context&&($registration!==null||mailLoginEligible($address))){
    $verified=atomic(function()use($address,$challenge){
     query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$address]);
     if(operatingAccountExists($address)||!emailCodeCurrent($challenge))return null;
-    $account=portalAccount($address,false);
-    if(isset($challenge['verify_account'])){
-     if((int)($account['id']??0)!==$challenge['verify_account'])return null;
-     $account=one('UPDATE portal_accounts SET email_unverified=false,verified_at=clock_timestamp()
-      WHERE id=? AND password_version=? AND email_unverified RETURNING *',
-      [$account['id'],$challenge['password_version']]);
-     if(!$account)return null;
-    }else{
-     if(!empty($account['password_hash']))return null;
-     $account=verifiedParticipantAccount($address,$challenge);
-    }
+    $account=verifiedParticipantAccount($address,$challenge);
     query('DELETE FROM participant_applications WHERE email=?',[$address]);
     return $account;
    });
@@ -382,15 +369,14 @@ function verifyParticipantCode(bool $isPost): void {
   http_response_code(403);
   $message='<p role=alert class=alert>Codice non valido o scaduto.</p>';
  }
- $retryRoute=isset($challenge['registration'])?'participant-register':'participant-login';
- $_SESSION['participant_prefill'][$retryRoute]=$challenge['email'];
- $event=participantReturnEvent($challenge['registration']??null);
+ $_SESSION['participant_prefill'][$retry[0]]=$challenge['email'];
+ $event=$context&&$context['route']!=='participant-staff'?null:participantReturnEvent($challenge['registration']??null);
  page('Inserisci il codice',heading('Controlla la tua email',participantEventContext($event)).'<section class="surface setup">'.$message.
   '<p class="participant-code-message">Il codice inviato via email è valido per '.(int)($challenge['minutes']??5).' minuti.<br>'.
   '<em>Se non ricevi il codice controlla nello spam</em></p>'.
   post('participant-code').emailCodeInput().
   '<div class="participant-code-submit">'.button('Verifica codice').'</div></form>'.
-  '<p class="participant-code-retry">'.a($retryRoute,'Richiedi un nuovo codice').'</p></section>');
+  '<p class="participant-code-retry">'.a($retry[0],'Richiedi un nuovo codice',$retry[1]??[]).'</p></section>');
 }
 
 function participantPortal(string $route,bool $isPost): void {
@@ -423,7 +409,7 @@ function participantPortal(string $route,bool $isPost): void {
   return;
  }
  if(in_array($route,['participant-login','participant-register','participant-code'],true)){
-  if($identity)amvRedirect('participant-home');
+  if($identity&&($route!=='participant-code'||!isset($_SESSION['participant_challenge']['staff_context'])))amvRedirect('participant-home');
   if(!$isPost&&$route==='participant-login'){
    if(($_GET['origine']??null)==='menu')clearParticipantSession();
    else unset($_SESSION['participant_password']);
