@@ -8,7 +8,7 @@ function entraGuid(string $value): bool {
 }
 
 function mailModeLabel(string $mode): string {
- return $mode==='graph'?'Exchange Online':'Disattivata';
+ return $mode==='graph'?'Exchange Online':'Collaudo - Disabled';
 }
 
 function mailStateLabel(string $state): string {
@@ -72,7 +72,7 @@ function mailAdminForm(bool $isPost): void {
  $body=heading('Servizio email','Comunicazioni').campaignNavigation('admin-mail').
   '<div class=layout><div><section class=surface><h2>Modalità di invio</h2>'.post('admin-mail').
   '<input type=hidden name=action value=save-mode>'.$select.
-  '<p class=muted>Con l’invio disattivato non partono email. In collaudo, i nuovi partecipanti scelgono una password e si iscrivono senza verifica via email.</p>'.
+  '<p class=muted>In Collaudo - Disabled non partono email. I nuovi partecipanti scelgono una password senza verifica via email. Quando riattivi Exchange Online, accedono con il solo codice e la password temporanea viene rimossa dopo la verifica.</p>'.
   button('Salva modalità').'</form>'.
   ($mode!=='off'?'<hr><div class=row>'.post('admin-mail').'<input type=hidden name=action value=send-test>'.
    button('Invia una prova alla mia email','button secondary').'</form>'.

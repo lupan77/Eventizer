@@ -147,7 +147,7 @@ Puoi partire anche da **Amministrazione → Gestisci evento → Sponsor → Uten
 
 ## Attiva gli account senza inviare email dal portale
 
-Anche in collaudo, registrazione e accesso dei partecipanti richiedono **Exchange Online** e un indirizzo in grado di ricevere il codice. Con l’invio disattivato o non disponibile, l’accesso con codice non ha un ripiego su password. Le credenziali già configurate di Admin e Organizer e il PIN del Desk continuano a funzionare.
+Seleziona **Collaudo - Disabled** per consentire ai nuovi partecipanti di iscriversi e accedere con una password senza verifica email. Quando riattivi **Exchange Online**, potranno entrare con il solo codice e la password temporanea verrà rimossa alla verifica. Gli account che richiedono già un codice non ricevono una password di emergenza. Le credenziali già configurate di Admin e Organizer e il PIN del Desk continuano a funzionare.
 
 Il recupero della password per Admin e Organizer usa **Exchange Online** e il worker della coda email. Il codice di sei cifre scade dopo 7 minuti per impostazione predefinita. La durata dei nuovi codici si configura (da 3 a 10 minuti) in **Comunicazioni → Servizio email → Codici email**. Da **Amministrazione → Utenti e ruoli → Gestisci**, un Admin può impostare una nuova password anche per un altro Admin o Organizer. La sostituzione della password invalida le sessioni precedenti della credenziale modificata.
 
@@ -311,7 +311,7 @@ Per accogliere chi non è già iscritto usa **Nuovo arrivo**. Inserisci nome, co
 
 Nel dettaglio dell’iscrizione, scegli **Annulla iscrizione**, spunta la conferma e premi **Conferma annullamento**. L’iscrizione scompare da **I miei eventi**, il biglietto viene invalidato e le risposte personalizzate vengono eliminate. Il posto torna disponibile se il partecipante non ha già fatto il check-in. Se le iscrizioni sono ancora aperte, il partecipante può iscriversi di nuovo, compilare le domande attive e ricevere un nuovo QR.
 
-Eventizer accoda notifiche operative per i destinatari idonei. Con il servizio su **Disattivata** non vengono spedite. Gli account creati senza verifica non ricevono notifiche all’indirizzo non verificato.
+Eventizer accoda notifiche operative per i destinatari idonei. Con il servizio su **Collaudo - Disabled** non vengono spedite. Gli account creati senza verifica non ricevono notifiche all’indirizzo non verificato.
 
 Se parti da un evento, **Crea account e continua** apre il modulo di conferma o la lista d’attesa, anche dopo l’eventuale verifica dell’email. Se il profilo non contiene nome o cognome, il modulo chiede di completare i dati anagrafici. Altrimenti riusa il profilo esistente senza richiedere di nuovo gli stessi dati. Le domande personalizzate vengono mostrate solo quando si può confermare l’iscrizione, non durante la creazione del profilo o l’ingresso in lista d’attesa. Dopo la conferma, **Mostra biglietto** apre il QR.
 
@@ -341,7 +341,7 @@ Eventizer indica a Exchange che le email del portale sono in italiano (`it-IT`).
 
 ### Prova senza Exchange
 
-In **Amministrazione → Comunicazioni → Servizio email** scegli **Disattivata**. Puoi salvare bozze e collaudare le iscrizioni, ma per inviare comunicazioni è necessario Exchange Online. Le comunicazioni già programmate per Exchange riprendono quando lo riattivi; quelle programmate nella precedente modalità Test non vengono inviate.
+In **Amministrazione → Comunicazioni → Servizio email** scegli **Collaudo - Disabled**. Puoi salvare bozze e collaudare le iscrizioni, ma per inviare comunicazioni è necessario Exchange Online. Le comunicazioni già programmate per Exchange riprendono quando lo riattivi; quelle programmate nella precedente modalità Test non vengono inviate.
 
 ## Personalizza testata e home
 

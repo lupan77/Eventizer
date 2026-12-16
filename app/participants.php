@@ -181,6 +181,21 @@ function participantSignupEvent(): ?array {
  return $event;
 }
 
+function createCollaudoParticipant(string $address,array $profile,string $hash): array {
+ return atomic(function()use($address,$profile,$hash){
+  query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$address]);
+  if(portalAccount($address,false)||one('SELECT 1 FROM users WHERE identity_email=? AND NOT test_only',[$address])||
+   one('SELECT 1 FROM people p JOIN events e ON e.id=p.event_id
+    WHERE lower(btrim(p.email))=? AND NOT e.test_only LIMIT 1',[$address])||
+   one('SELECT 1 FROM participant_applications WHERE email=? AND activation_until>clock_timestamp()',[$address]))
+   throw new DomainException('Questo indirizzo è già in uso. Per accedere con un codice serve Exchange Online.');
+  return one('INSERT INTO portal_accounts(email,password_hash,first_name,last_name,company,job,linkedin,email_unverified)
+   VALUES(?,?,?,?,?,?,?,true) RETURNING *',
+   [$address,$hash,$profile['first_name'],$profile['last_name'],$profile['company'],$profile['job'],$profile['linkedin']])
+   ??throw new DomainException('Impossibile creare l’account.');
+ });
+}
+
 function completeParticipantSignIn(array $account,?array $registration=null): never {
  $eventId=(int)($_SESSION['participant_return_event']??0);
  $destination=$_SESSION['participant_return_route']??'participant-enrol';
@@ -203,6 +218,7 @@ function completeParticipantSignIn(array $account,?array $registration=null): ne
 function participantEntry(string $route,bool $isPost): void {
  $register=$route==='participant-register';
  $settings=participantMailSettings();
+ $collaudo=mailMode($settings)==='off';
  $event=$register?participantSignupEvent():participantReturnEvent();
  $invite=$_SESSION['participant_return_invite']??null;
  $signupContext=$event?hash('sha256',json_encode([(int)$event['id'],$invite],JSON_THROW_ON_ERROR)):'';
@@ -226,8 +242,15 @@ function participantEntry(string $route,bool $isPost): void {
     'destination'=>$_SESSION['participant_return_route']??'participant-enrol','invite'=>$invite,
     'room'=>$_SESSION['participant_return_room']??null]);
   }
-  requireLoginMail($settings);
   $hasProfile=mailLoginEligible($address);
+  if($collaudo&&!$register&&$hasProfile){
+   $account=portalAccount($address,false);
+   if(!$account||!flag($account['email_unverified'])||$account['password_hash']===null)requireLoginMail($settings);
+   unset($_SESSION['participant_challenge']);
+   $_SESSION['participant_password']=['email'=>$address,'expires'=>time()+600,
+    'collaudo'=>['id'=>(int)$account['id'],'version'=>(int)$account['password_version']]];
+   amvRedirect('participant-staff');
+  }
   if($register&&$hasProfile){
    unset($_SESSION['participant_challenge']);
    $_SESSION['participant_prefill']['participant-login']=$address;
@@ -248,11 +271,13 @@ function participantEntry(string $route,bool $isPost): void {
   $linkedin=$register?linkedinProfileUrl(field('linkedin',512)):'';
   $profile=['first_name'=>$first,'last_name'=>$last,'company'=>$company,'job'=>$job,'linkedin'=>$linkedin];
   $registration=$register?['event_id'=>(int)($event['id']??0),'invite'=>$invite]:null;
+  if($collaudo)completeParticipantSignIn(createCollaudoParticipant($address,$profile,makePassword('password')),$registration);
   sendParticipantCode($settings,$address,$profile+['registration'=>$registration]);
  }
  $intro=$register?'Inserisci nome, cognome e email per creare un account '.PRODUCT_NAME.'.':
   'Inserisci la tua email per continuare.';
  if($register&&$event)$intro.=' Creare l’account non prenota un posto. Nel passaggio successivo potrai confermare l’iscrizione o, se attiva, entrare in lista d’attesa.';
+ if($register&&$collaudo)$intro.=' Scegli una password per accedere mentre l’invio email è disattivato.';
  if($register)$intro.=' Gli aggiornamenti sugli eventi sono attivi per impostazione predefinita. Puoi disattivarli dal profilo.';
  $fields=$register?'<div class=split>'.in('Nome','first_name','','text',true,'autocomplete=given-name maxlength=100').
   in('Cognome','last_name','','text',true,'autocomplete=family-name maxlength=100').'</div>':'';
@@ -262,6 +287,7 @@ function participantEntry(string $route,bool $isPost): void {
  page($title,heading($title,participantEventContext($event)).'<section class="surface setup"><p>'.h($intro).'</p>'.
   post($route).($register&&$event?'<input type=hidden name=signup_context value="'.h($signupContext).'">':'').
   $fields.in('Email','email',$prefill,'email',true,'autocomplete=email').$optional.
+  ($register&&$collaudo?newPasswordInput('Password'):'').
   button($register?$registerLabel:'Continua').'</form>'.$accountActions.'</section>');
 }
 
@@ -288,8 +314,38 @@ function sendParticipantCode(array $settings,string $address,array $context): ne
   amvRedirect('participant-code');
 }
 
+function participantCollaudoAccess(array $pending,bool $isPost): void {
+ $address=$pending['email'];
+ $identity=$pending['collaudo'];
+ if(mailMode(participantMailSettings())!=='off'||$pending['expires']<=time()||
+  !($account=portalAccount($address,false))||!flag($account['email_unverified'])||$account['password_hash']===null||
+  ['id'=>(int)$account['id'],'version'=>(int)$account['password_version']]!==$identity||operatingAccountExists($address)){
+  unset($_SESSION['participant_password']);
+  $_SESSION['participant_prefill']['participant-login']=$address;
+  amvRedirect('participant-login');
+ }
+ $message='';
+ if($isPost){
+  if(!rateAttempt('participant-password-ip',$_SERVER['REMOTE_ADDR']??'',120)||
+   !rateAttempt('participant-password-address',$address,8))
+   error(429,'Troppi tentativi. Riprova tra dieci minuti.');
+  if(password_verify(inputPassword('password'),$account['password_hash'])){
+   query('DELETE FROM login_limits WHERE key=?',[hash('sha256','participant-password-address|'.$address)]);
+   completeParticipantSignIn($account);
+  }
+  http_response_code(403);
+  $message='<p class=alert role=alert>Credenziali non valide.</p>';
+ }
+ page('Accedi ai tuoi eventi',heading('Accedi ai tuoi eventi',participantEventContext(participantReturnEvent())).
+  '<section class="surface setup">'.$message.post('participant-staff').
+  in('Email','email',$address,'email',true,'autocomplete=username readonly').
+  in('Password','password','','password',true,'autocomplete=current-password').button('Accedi').'</form>'.
+  '<p>'.a('participant-login','Usa un’altra email').'</p></section>');
+}
+
 function participantStaffAccess(bool $isPost): void {
  $pending=$_SESSION['participant_password']??null;
+ if(isset($pending['collaudo'])){participantCollaudoAccess($pending,$isPost);return;}
  $context=$pending['context']??['route'=>'participant-staff'];
  $identity=$pending['staff']??null;
  if(!$identity||$pending['expires']<=time()||
