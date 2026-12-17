@@ -3,6 +3,7 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 require __DIR__.'/base.php';
+require __DIR__.'/routes.php';
 require __DIR__.'/mail-transport.php';
 require __DIR__.'/mail-queue.php';
 require __DIR__.'/account-schema.php';

@@ -18,15 +18,25 @@ function mailStateLabel(string $state): string {
  };
 }
 
+function queueMailServiceTest(array $settings,string $recipient,string $type): int {
+ if(mailMode($settings)!=='graph')throw new DomainException('Attiva prima Exchange Online.');
+ return match($type){
+  'campaign'=>enqueuePortalMail('graph','probe',$recipient,'[TEST] Campagna - '.PRODUCT_NAME,'',time()+600,
+   formatted:'<p>Messaggio di prova di una campagna generale. La disiscrizione è fittizia e non modifica le preferenze.</p>',
+   unsubscribe:campaignTestUnsubscribeUrl($settings,$recipient)),
+  'event'=>queuePortalMail($settings,'probe',$recipient,'[TEST] Evento - '.PRODUCT_NAME,
+   'Messaggio di prova di una comunicazione relativa a un evento.',time()+600),
+  default=>throw new DomainException('Seleziona Campagna o Evento per inviare il test.'),
+ };
+}
+
 function mailAdminForm(bool $isPost): void {
  $saved=participantMailSettings();
  $mode=mailMode($saved);
  if($isPost){
   $action=field('action');
-  if($action==='send-test'||$action==='send-test-address'){
-   if($mode==='off')throw new DomainException('Attiva prima una modalità email.');
-   $to=$action==='send-test-address'?email():me()['email'];
-   $id=queuePortalMail($saved,'probe',$to,'Prova email '.PRODUCT_NAME,'Messaggio di prova inviato da '.PRODUCT_NAME.'.',time()+600);
+  if($action==='send-test'){
+   $id=queueMailServiceTest($saved,email(),field('test_type',16));
    $result=processOneMail($saved,$id);
    flash($result['detail']??'Messaggio in coda.');
    amvRedirect('admin-mail');
@@ -39,10 +49,14 @@ function mailAdminForm(bool $isPost): void {
    $tenant=strtolower(field('tenant',36));
    $client=strtolower(field('client',36));
    $mailbox=field('mailbox',254);
+   $from=field('from_address',254);
    if(!entraGuid($tenant)||!entraGuid($client)||(!entraGuid($mailbox)&&!filter_var($mailbox,FILTER_VALIDATE_EMAIL)))
     throw new DomainException('Controlla ID del tenant, ID dell’app e UPN o ID oggetto della casella.');
+   if($from!==''&&!filter_var($from,FILTER_VALIDATE_EMAIL))
+    throw new DomainException('Inserisci un indirizzo mittente valido per le campagne.');
    $saved['mode']=$mode;
    $saved['graph']=['tenant'=>$tenant,'client'=>$client,'mailbox'=>$mailbox];
+   if($from!=='')$saved['graph']['from_address']=$from;
    setupWrite($saved,PARTICIPANT_MAIL);
    flash('Impostazioni Exchange salvate.');
   }elseif($action==='save-code-duration'){
@@ -74,11 +88,11 @@ function mailAdminForm(bool $isPost): void {
   '<input type=hidden name=action value=save-mode>'.$select.
   '<p class=muted>In Collaudo - Disabled non partono email. I nuovi partecipanti scelgono una password senza verifica via email. Quando riattivi Exchange Online, accedono con il solo codice e la password temporanea viene rimossa dopo la verifica.</p>'.
   button('Salva modalità').'</form>'.
-  ($mode!=='off'?'<hr><div class=row>'.post('admin-mail').'<input type=hidden name=action value=send-test>'.
-   button('Invia una prova alla mia email','button secondary').'</form>'.
-   post('admin-mail').'<input type=hidden name=action value=send-test-address><div class=row>'.
+  ($mode!=='off'?'<hr>'.post('admin-mail').'<input type=hidden name=action value=send-test><div class=row>'.
    '<input type=email name=email required maxlength=254 autocomplete=email aria-label="Indirizzo email di test" placeholder="Indirizzo email di test">'.
-   button('Invia a indirizzo test','button secondary').'</div></form></div>':'').'</section>'.
+   '<select name=test_type aria-label="Tipo di email di test" required><option value=campaign>Campagna</option>'.
+   '<option value=event>Evento</option></select>'.
+   button('Invia test','button secondary').'</div></form>':'').'</section>'.
   '<section class=surface><h2>Codici email</h2>'.post('admin-mail').
   '<input type=hidden name=action value=save-code-duration>'.
   in('Validità del codice (minuti)','code_minutes',(string)emailCodeMinutes($saved),'number',true,
@@ -100,6 +114,8 @@ function mailAdminForm(bool $isPost): void {
   in('ID tenant Entra','tenant',$graph['tenant']??'','text',true,'maxlength=36').
   in('ID applicazione Entra','client',$graph['client']??'','text',true,'maxlength=36').
   in('UPN o ID oggetto della casella','mailbox',$graph['mailbox']??'').
+  in('Indirizzo mittente per le campagne','from_address',$graph['from_address']??'','email',false,'maxlength=254').
+  '<p class=muted>Indica l’indirizzo SMTP della casella se usi un ID oggetto o se l’UPN è diverso.</p>'.
   button('Salva impostazioni Exchange').'</form><hr><h3>Certificato applicativo</h3>';
  if($certificate)$body.='<p>Scadenza '.h(date('d/m/Y',$certificate['expires'])).'</p>'.
   a('admin-mail-certificate','Scarica certificato pubblico',[],'button secondary').'<hr>';

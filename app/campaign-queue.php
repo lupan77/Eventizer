@@ -71,17 +71,19 @@ function processCampaignMail(array $settings,?callable $transport=null): ?string
  $state='accepted';$detail='Accettata da Microsoft Graph.';$delay=0;
  try{
   [$html,$images]=campaignContent($campaign['body'],true);
+  $unsubscribe=null;
   if($campaign['audience']==='portal'){
    $campaignSettings=campaignSettings();
    $origin=$campaignSettings['origin'];
    if($origin==='')throw new MailSendFailure('Indirizzo pubblico del portale mancante.');
+   $unsubscribe=campaignOneClickUrl($origin,$row['recipient']);
    if(flag($campaignSettings['unsubscribe_link'])){
     $link=$origin.'/accedi/annulla-avvisi?t='.rawurlencode(campaignUnsubscribeToken($row['recipient']));
     $html.=campaignUnsubscribeMarkup($link);
    }
   }
-  if($transport)$transport($row['recipient'],$campaign['subject'],$html,$images);
-  else sendGraphMail($settings['graph'],$row['recipient'],$campaign['subject'],$html,null,true,$images);
+  if($transport)$transport($row['recipient'],$campaign['subject'],$html,$images,...($unsubscribe===null?[]:[$unsubscribe]));
+  else sendGraphMail($settings['graph'],$row['recipient'],$campaign['subject'],$html,null,true,$images,$unsubscribe);
  }catch(MailSendFailure $failure){
   $delay=max(30*2**min(6,(int)$row['attempts']),$failure->delay);
   if($failure->throttled)pauseMailDispatch($delay);

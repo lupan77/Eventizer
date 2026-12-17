@@ -130,8 +130,43 @@ function graphFailure(string $service,array $answer): never {
   in_array($status,[408,429],true)||$status>=500,(int)($answer['retry']??0),false,$status===429);
 }
 
+function graphMimeSender(array $settings): string {
+ $address=$settings['from_address']??$settings['mailbox']??'';
+ return filter_var($address,FILTER_VALIDATE_EMAIL)?$address:'';
+}
+
+function graphCampaignMime(array $settings,string $to,string $subject,string $body,array $images,string $unsubscribe): string {
+ $from=graphMimeSender($settings);
+ if($from==='')throw new MailSendFailure('Configura l’indirizzo mittente per le campagne in Servizio email.');
+ if(strlen($unsubscribe)>995||!str_starts_with($unsubscribe,'https://')||
+  !filter_var($unsubscribe,FILTER_VALIDATE_URL)||preg_match('/[^\x21-\x7e]|[<>]/',$unsubscribe))
+  throw new MailSendFailure('Indirizzo di disiscrizione della comunicazione non valido.');
+ require_once __DIR__.'/third-party/phpmailer/Exception.php';
+ require_once __DIR__.'/third-party/phpmailer/PHPMailer.php';
+ $mail=new PHPMailer\PHPMailer\PHPMailer(true);
+ $mail->isSMTP();
+ $mail->CharSet='UTF-8';
+ $mail->Encoding='quoted-printable';
+ $mail->XMailer=null;
+ $mail->isHTML();
+ try{
+  $mail->setFrom($from);
+  $mail->addAddress($to);
+  $mail->Subject=$subject;
+  $mail->Body=$body;
+  $mail->addCustomHeader('Content-Language','it-IT');
+  $mail->addCustomHeader('List-Unsubscribe-Post','List-Unsubscribe=One-Click');
+  foreach($images as $cid=>$image)$mail->addStringEmbeddedImage($image['data'],$cid,$image['name'],'base64',$image['type']);
+  $mail->preSend();
+ }catch(PHPMailer\PHPMailer\Exception $failure){
+  throw new MailSendFailure('Impossibile preparare il messaggio MIME della comunicazione.');
+ }
+ // PHPMailer RFC 2047-encodes long custom headers; this header must contain a literal URI.
+ return base64_encode("List-Unsubscribe:\r\n <".$unsubscribe.">\r\n".$mail->getSentMIMEMessage());
+}
+
 function sendGraphMail(array $settings,string $to,string $subject,string $body,?callable $request=null,
- bool $html=false,array $images=[]): void {
+ bool $html=false,array $images=[],?string $unsubscribe=null): void {
  static $tokens=[];
  $credential=mailCertificate();
  if(!$credential)throw new MailSendFailure('Genera un certificato e caricalo nell’app Microsoft Entra.');
@@ -158,17 +193,23 @@ function sendGraphMail(array $settings,string $to,string $subject,string $body,?
   if($cache)$tokens[$cacheKey]=$token;
  }
  $endpoint='https://graph.microsoft.com/v1.0/users/'.rawurlencode($settings['mailbox']).'/sendMail';
- $message=['subject'=>$subject,'body'=>['contentType'=>$html?'HTML':'Text','content'=>$body],
-  'toRecipients'=>[['emailAddress'=>['address'=>$to]]],
-  // Exchange derives Content-Language from PidTagMessageLocaleId (1040 = it-IT).
-  'singleValueExtendedProperties'=>[['id'=>'Integer 0x3FF1','value'=>'1040']]];
- foreach($images as $contentId=>$image)$message['attachments'][]=[
-  '@odata.type'=>'#microsoft.graph.fileAttachment','name'=>$image['name'],'isInline'=>true,
-  'contentId'=>$contentId,'contentType'=>$image['type'],'contentBytes'=>base64_encode($image['data'])
- ];
+  if($unsubscribe!==null){
+   $payload=graphCampaignMime($settings,$to,$subject,$body,$images,$unsubscribe);
+   $contentType='text/plain';
+  }else{
+   $message=['subject'=>$subject,'body'=>['contentType'=>$html?'HTML':'Text','content'=>$body],
+   'toRecipients'=>[['emailAddress'=>['address'=>$to]]],
+   // Exchange derives Content-Language from PidTagMessageLocaleId (1040 = it-IT).
+   'singleValueExtendedProperties'=>[['id'=>'Integer 0x3FF1','value'=>'1040']]];
+   foreach($images as $contentId=>$image)$message['attachments'][]=[
+    '@odata.type'=>'#microsoft.graph.fileAttachment','name'=>$image['name'],'isInline'=>true,
+    'contentId'=>$contentId,'contentType'=>$image['type'],'contentBytes'=>base64_encode($image['data'])
+   ];
+   $payload=json_encode(['message'=>$message,'saveToSentItems'=>true],JSON_THROW_ON_ERROR);
+   $contentType='application/json';
+  }
  try{
-  $answer=$request($endpoint,json_encode(['message'=>$message,'saveToSentItems'=>true],JSON_THROW_ON_ERROR),
-   ['Content-Type: application/json','Authorization: Bearer '.$token['value']]);
+   $answer=$request($endpoint,$payload,['Content-Type: '.$contentType,'Authorization: Bearer '.$token['value']]);
  }catch(MailSendFailure $failure){
   if($failure->uncertain)throw new MailSendFailure('Esito della richiesta di invio sconosciuto. Verifica la traccia Exchange.',uncertain:true);
   throw $failure;

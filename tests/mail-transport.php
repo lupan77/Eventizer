@@ -32,10 +32,35 @@ try{
   ['ticket'=>['name'=>'biglietto.png','type'=>'image/png','data'=>'ticket']]);
  foreach($messages as $payload)
   checkMailTransport($payload['message']['singleValueExtendedProperties']===
-   [['id'=>'Integer 0x3FF1','value'=>'1040']],'Every send must specify the Italian message locale.');
+   [['id'=>'Integer 0x3FF1','value'=>'1040']]&&!isset($payload['message']['internetMessageHeaders']),
+   'Transactional sends must keep the Italian locale without list headers.');
  checkMailTransport(count($messages)===2&&$messages[0]['message']['body']['contentType']==='Text'&&
   $messages[1]['message']['body']['contentType']==='HTML'&&$messages[1]['message']['attachments'][0]['contentId']==='ticket'&&
   $messages[1]['saveToSentItems']===true,'The mail locale must preserve the format, inline image, and Sent Items behavior.');
+
+ $unsubscribe='https://portal.example.test/events/accedi/annulla-avvisi/one-click?t='.str_repeat('a',250);
+ $mimeSettings=$settings;
+ $mimeSettings['mailbox']='f42a3cb0-f2ab-4b75-9874-0620b9225a5d';
+ $mimeSettings['from_address']='portale@example.test';
+ $mimeRequest=static function(string $url,string $data,array $headers)use($unsubscribe,$mimeSettings): array {
+  if(str_ends_with($url,'/oauth2/v2.0/token'))
+   return ['status'=>200,'body'=>'{"access_token":"test-token","expires_in":3600}'];
+  checkMailTransport(str_ends_with($url,'/users/'.$mimeSettings['mailbox'].'/sendMail')&&
+   in_array('Content-Type: text/plain',$headers,true),'Campaign MIME must use sendMail with the configured mailbox ID.');
+  $mime=base64_decode($data,true);
+  checkMailTransport(is_string($mime),'Graph expects a base64-encoded MIME message.');
+  [$header,$body]=explode("\r\n\r\n",$mime,2);
+  $header=preg_replace('/\r\n[ \t]+/',' ',$header);
+  foreach(['From: portale@example.test','To: destinatario@example.test','Content-Language: it-IT',
+    'List-Unsubscribe: <'.$unsubscribe.'>','List-Unsubscribe-Post: List-Unsubscribe=One-Click'] as $line)
+   checkMailTransport(in_array($line,explode("\r\n",$header),true),'Missing or altered MIME header: '.$line);
+  checkMailTransport(str_contains(quoted_printable_decode($body),'<img src="cid:campaign">')&&
+   str_contains($body,'Content-ID: <campaign>')&&str_contains($body,base64_encode('image data')),
+   'Campaign MIME must preserve HTML and embedded images.');
+  return ['status'=>202,'body'=>''];
+ };
+ sendGraphMail($mimeSettings,'destinatario@example.test','Novità sul portale','<img src="cid:campaign">',$mimeRequest,true,
+  ['campaign'=>['name'=>'immagine.png','type'=>'image/png','data'=>'image data']],$unsubscribe);
 }finally{
  if(is_file($root.'/storage/mail-certificate.php'))unlink($root.'/storage/mail-certificate.php');
  if(is_file($root.'/app/base.php'))unlink($root.'/app/base.php');

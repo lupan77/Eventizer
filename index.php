@@ -59,9 +59,12 @@ if(in_array($route,['app-manifest','app-icon'],true))serveAppAsset($route);
 $area=routeArea($route);
 $cfg=is_file(STATE)?require STATE:null;
 if(!($cfg['complete']??false))$area='setup';
-session_name('amv_portale');
-session_set_cookie_params(['secure'=>$https,'httponly'=>true,'samesite'=>'Lax','path'=>portalBase().'/']);
-session_start();
+$oneClick=$route==='participant-unsubscribe-one-click';
+if(!$oneClick){
+ session_name('amv_portale');
+ session_set_cookie_params(['secure'=>$https,'httponly'=>true,'samesite'=>'Lax','path'=>portalBase().'/']);
+ session_start();
+}
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
@@ -69,10 +72,14 @@ header("Content-Security-Policy: default-src 'self'; base-uri 'none'; frame-ance
 $isPost=$_SERVER['REQUEST_METHOD']==='POST';
 try{
  if(!in_array($_SERVER['REQUEST_METHOD'],['GET','POST'],true))error(405,'Metodo non supportato.');
+ if($oneClick){
+  header('X-Robots-Tag: noindex, nofollow');
+  if(!($cfg['complete']??false)){http_response_code(503);exit;}
+ }
  if($isPost&&$route==='setup'&&!$cfg&&!$_POST&&!$_FILES&&setupPostTooLarge())
   error(413,'Il caricamento supera il limite PHP post_max_size. Correggi il limite sul server, poi torna all’installazione e seleziona di nuovo l’archivio.');
  $csrf=$_SESSION[csrfSessionKey()]??null;
- if($isPost && (!is_string($_POST['csrf']??null) || !is_string($csrf) || !hash_equals($csrf,$_POST['csrf']))){
+ if($isPost && !$oneClick && (!is_string($_POST['csrf']??null) || !is_string($csrf) || !hash_equals($csrf,$_POST['csrf']))){
   if($area==='public'&&$route==='participant-logout')amvRedirect('participant-logout');
   http_response_code(400);
   header('Content-Type: text/plain; charset=UTF-8');
@@ -83,6 +90,7 @@ try{
  $db=db($cfg);$db->exec('SET search_path TO amv_web, pg_catalog');
  if(portalSchemaVersion()!==PORTAL_SCHEMA_VERSION)error(503,'Aggiornamento del portale in corso. Riprova più tardi.');
  $portalSchemaReady=true;
+ if($oneClick)campaignOneClickResponse($isPost);
  bindRoute($routeParams);
  if(str_starts_with($route,'stand')&&!id('e')&&id('s'))
   $_GET['e']=(string)(one('SELECT event_id FROM sponsors WHERE id=?',[id('s')])['event_id']??0);
