@@ -75,7 +75,8 @@ function staffLoginReturn(array $context): array {
 
 function staffLoginAllowed(array $user,array $context): bool {
  if($context['route']==='participant-staff')return true;
- $event=$context['event']?event($context['event']):null;
+ $event=$context['event']?one('SELECT * FROM events WHERE id=?',[$context['event']]):null;
+ if($context['event']&&!$event)return false;
  return staffRouteAllowed($user,$context['route'],$event,$context['destination']);
 }
 
