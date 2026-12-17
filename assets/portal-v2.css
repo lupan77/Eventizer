@@ -437,7 +437,7 @@ article>.roster-links{margin-bottom:.8rem}
 .roster-table :is(th,td){border-bottom:1px solid var(--line);padding:.65rem;vertical-align:top;overflow-wrap:anywhere}
 .roster-table thead th{color:var(--muted);font-size:.87rem}
 .roster-table th:first-child{min-width:9rem}
-.person-detail-summary{font-size:calc(1em - 1pt);font-weight:400}
+.person-detail-summary{font-size:calc(1em - 1pt);font-weight:400;white-space:nowrap}
 .roster-search{display:flex;align-items:end;gap:.5rem;margin-bottom:1rem}
 .roster-search label{flex:1;max-width:28rem;min-width:0;margin:0}
 .roster-registrations{font-size:calc(1em - 2pt);--roster-action-size:2.5rem;--roster-action-gap:.35rem}
