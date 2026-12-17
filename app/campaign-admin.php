@@ -51,7 +51,7 @@ function campaignAdmin(string $route,bool $isPost): void {
   page('Limiti e link',heading('Limiti e link','Comunicazioni').campaignNavigation('admin-campaign-settings').'<section class="surface setup">'.
    '<p>Usa una quota compatibile con il limite tenant e con gli altri invii della casella.</p>'.post($route).
    in('Indirizzo pubblico HTTPS del portale','origin',$settings['origin'],'url',true,'placeholder="'.h(PRODUCT_URL).'"').
-   check('Includi il link di disiscrizione nelle email agli iscritti al portale','unsubscribe_link',flag($settings['unsubscribe_link'])).
+   check('Mostra il link di disiscrizione nel testo delle email agli iscritti al portale','unsubscribe_link',flag($settings['unsubscribe_link'])).
    in('Tentativi delle comunicazioni al minuto (1–25)','minute',(string)$settings['per_minute'],'number',true,'min=1 max=25').
    in('Tentativi delle comunicazioni in 24 ore (1–9.500)','day',(string)$settings['per_day'],'number',true,'min=1 max=9500').
    button('Salva impostazioni').'</form></section>');return;
@@ -281,13 +281,14 @@ function queueCampaignTest(array $settings,int $id,array $admin,string $subject,
  $recipient=$admin['email'];
  if(!filter_var($recipient,FILTER_VALIDATE_EMAIL))throw new DomainException('Il tuo account non ha un indirizzo email valido.');
  [$html,$images]=campaignMessage($subject,$raw);
- return atomic(function()use($id,$admin,$recipient,$subject,$html,$images,$eventId){
+ return atomic(function()use($settings,$id,$admin,$recipient,$subject,$html,$images,$eventId){
   foreach($images as $token){
    if(!one('SELECT 1 FROM mail_campaign_images WHERE token=? AND (campaign=? OR (campaign IS NULL AND admin_id=?))',
     [$token,$id,$admin['id']])||!is_file(campaignImagePath($token)))throw new DomainException('Un’immagine caricata non è disponibile.');
   }
+  [$origin]=campaignUnsubscribeSettings($settings);
   $outbox=enqueuePortalMail('graph','probe',$recipient,'[TEST] '.$subject,'',time()+600,formatted:$html,
-   campaignImages:(bool)$images,eventId:$eventId);
+   campaignImages:(bool)$images,eventId:$eventId,unsubscribe:campaignOneClickUrl($origin,$recipient,true));
   audit('prova comunicazione accodata',$eventId);
   return $outbox;
  });
@@ -339,16 +340,24 @@ function campaignSendTime(): ?string {
  throw new DomainException('Scegli quando inviare la comunicazione.');
 }
 
+function campaignUnsubscribeSettings(array $settings): array {
+ $origin=campaignSettings()['origin'];
+ if($origin==='')throw new DomainException('Indica l’indirizzo pubblico del portale nelle impostazioni Comunicazioni.');
+ $sender=graphMimeSender($settings['graph']??[]);
+ if($sender==='')throw new DomainException('Configura l’indirizzo mittente per le campagne in Servizio email.');
+ return [$origin,$sender];
+}
+
 function campaignSendSummary(?array $campaign,array $input,array $settings): array {
  if(!$campaign)throw new DomainException('La comunicazione non è più una bozza.');
  if(!campaignDraftMatches($campaign,$input))
   throw new DomainException('La bozza non corrisponde all’editor. Salva le modifiche prima di inviare.');
  if(mailMode($settings)!=='graph')throw new DomainException('Attiva Exchange Online per inviare comunicazioni.');
- if($campaign['audience']==='portal'&&campaignSettings()['origin']==='')
-  throw new DomainException('Indica l’indirizzo pubblico del portale nelle impostazioni Comunicazioni.');
+ $sender=emailComposerSender($settings);
+ if($campaign['audience']==='portal')[,$sender]=campaignUnsubscribeSettings($settings);
  $count=count(campaignAddresses($campaign));
  if(!$count)throw new DomainException('Non ci sono ancora destinatari validi per questo pubblico.');
- return ['count'=>$count,'sender'=>emailComposerSender($settings)];
+ return ['count'=>$count,'sender'=>$sender];
 }
 
 function reviewCampaign(int $id): void {

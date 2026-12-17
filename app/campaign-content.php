@@ -91,6 +91,48 @@ function campaignUnsubscribeToken(string $email): string {
  return mailBase64Url($email).'.'.hash_hmac('sha256','announcements|'.$email,$cfg['secret']);
 }
 
+function campaignOneClickUrl(string $origin,string $email,bool $test=false): string {
+ $token=rtrim(strtr(sealMailData(($test?'1':'0').$email,'campaign-one-click'),'+/','-_'),'=');
+ return $origin.AMV_ROUTES['participant-unsubscribe-one-click'].'?t='.$token;
+}
+
+function consumeCampaignOneClick(string $token): void {
+ if(!preg_match('/\A[A-Za-z0-9_-]{1,400}\z/',$token))throw new DomainException('Link non valido.');
+ $value=openMailData(strtr($token,'-_','+/'),'campaign-one-click');
+ $address=substr($value,1);
+ if(!in_array($value[0]??'',['0','1'],true)||!filter_var($address,FILTER_VALIDATE_EMAIL))
+  throw new DomainException('Link non valido.');
+ if($value[0]==='0')disableCampaignAnnouncements($address);
+}
+
+function campaignOneClickResponse(bool $isPost): never {
+ if(!$isPost){
+  header('Allow: POST');
+  http_response_code(405);
+  exit;
+ }
+ $type=strtolower(trim(explode(';',$_SERVER['CONTENT_TYPE']??'',2)[0]));
+ $token=$_GET['t']??null;
+ if(!in_array($type,['application/x-www-form-urlencoded','multipart/form-data'],true)||
+  ($_POST['List-Unsubscribe']??null)!=='One-Click'||!is_string($token)){
+  http_response_code(400);
+  exit;
+ }
+ try{
+  consumeCampaignOneClick($token);
+ }catch(DomainException $failure){
+  http_response_code(404);
+  exit;
+ }
+ http_response_code(204);
+ exit;
+}
+
+function disableCampaignAnnouncements(string $address): void {
+ query('UPDATE portal_accounts SET announcements=false,preference_at=clock_timestamp()
+  WHERE email=? AND NOT test_only AND (announcements OR preference_at IS NULL)',[$address]);
+}
+
 function campaignUnsubscribe(bool $isPost): void {
  if(!flag(campaignSettings()['unsubscribe_link']))error(404,'Gestisci gli avvisi da Profilo → Aggiornamento Eventi.');
  $value=$_GET['t']??'';
@@ -99,9 +141,7 @@ function campaignUnsubscribe(bool $isPost): void {
  $address=base64_decode(strtr($encoded,'-_','+/'),true);
  if(!$address||!filter_var($address,FILTER_VALIDATE_EMAIL)||!hash_equals(campaignUnsubscribeToken($address),$value))
   error(404,'Link non valido.');
- if($isPost){
-  query('UPDATE portal_accounts SET announcements=false,preference_at=clock_timestamp() WHERE email=? AND NOT test_only',[$address]);
- }
+ if($isPost)disableCampaignAnnouncements($address);
  page('Avvisi sugli eventi',heading('Avvisi sugli eventi').'<section class="surface setup">'.
   ($isPost?'<p>Gli avvisi sono stati disattivati.</p>':'<p>'.h(PARTICIPANT_EMAIL_DISABLE_WARNING).'</p>'.
    post('participant-unsubscribe',['t'=>$value]).button('Conferma disattivazione').'</form>').'</section>');

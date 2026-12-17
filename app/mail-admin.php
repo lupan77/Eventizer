@@ -39,10 +39,14 @@ function mailAdminForm(bool $isPost): void {
    $tenant=strtolower(field('tenant',36));
    $client=strtolower(field('client',36));
    $mailbox=field('mailbox',254);
+   $from=field('from_address',254);
    if(!entraGuid($tenant)||!entraGuid($client)||(!entraGuid($mailbox)&&!filter_var($mailbox,FILTER_VALIDATE_EMAIL)))
     throw new DomainException('Controlla ID del tenant, ID dell’app e UPN o ID oggetto della casella.');
+   if($from!==''&&!filter_var($from,FILTER_VALIDATE_EMAIL))
+    throw new DomainException('Inserisci un indirizzo mittente valido per le campagne.');
    $saved['mode']=$mode;
    $saved['graph']=['tenant'=>$tenant,'client'=>$client,'mailbox'=>$mailbox];
+   if($from!=='')$saved['graph']['from_address']=$from;
    setupWrite($saved,PARTICIPANT_MAIL);
    flash('Impostazioni Exchange salvate.');
   }elseif($action==='save-code-duration'){
@@ -100,6 +104,8 @@ function mailAdminForm(bool $isPost): void {
   in('ID tenant Entra','tenant',$graph['tenant']??'','text',true,'maxlength=36').
   in('ID applicazione Entra','client',$graph['client']??'','text',true,'maxlength=36').
   in('UPN o ID oggetto della casella','mailbox',$graph['mailbox']??'').
+  in('Indirizzo mittente per le campagne','from_address',$graph['from_address']??'','email',false,'maxlength=254').
+  '<p class=muted>Indica l’indirizzo SMTP della casella se usi un ID oggetto o se l’UPN è diverso.</p>'.
   button('Salva impostazioni Exchange').'</form><hr><h3>Certificato applicativo</h3>';
  if($certificate)$body.='<p>Scadenza '.h(date('d/m/Y',$certificate['expires'])).'</p>'.
   a('admin-mail-certificate','Scarica certificato pubblico',[],'button secondary').'<hr>';

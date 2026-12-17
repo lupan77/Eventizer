@@ -81,7 +81,7 @@ function backfillEventOutbox(): void {
  }
 }
 
-function enqueuePortalMail(string $mode,string $kind,string $recipient,string $subject,string $body,?int $expires,array $ticket=[],array $offer=[],array $links=[],string $formatted='',array $cancellation=[],array $eventContact=[],bool $campaignImages=false,?int $eventId=null): int {
+function enqueuePortalMail(string $mode,string $kind,string $recipient,string $subject,string $body,?int $expires,array $ticket=[],array $offer=[],array $links=[],string $formatted='',array $cancellation=[],array $eventContact=[],bool $campaignImages=false,?int $eventId=null,?string $unsubscribe=null): int {
  $content=['subject'=>$subject,'body'=>$body];
  if($ticket)$content['ticket']=$ticket;
  if($offer)$content['offer']=$offer;
@@ -90,6 +90,7 @@ function enqueuePortalMail(string $mode,string $kind,string $recipient,string $s
  if($links)$content['links']=$links;
  if($formatted!=='')$content['formatted']=$formatted;
  if($campaignImages)$content['campaign_images']=true;
+ if($unsubscribe!==null)$content['unsubscribe']=$unsubscribe;
  $payload=sealMailData(json_encode($content,JSON_THROW_ON_ERROR),'message');
  $state=$mode==='test'?'simulated':'queued';
  $row=one('INSERT INTO mail_outbox(transport,kind,recipient,payload,state,expires_at,event_id)
@@ -205,8 +206,9 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null,bool
    $dispatchStarted=query("UPDATE mail_outbox SET dispatch_started=true
     WHERE id=? AND lease=? AND lease_until>clock_timestamp() AND expires_at>clock_timestamp()",[$row['id'],$lease])->rowCount()===1;
    if(!$dispatchStarted)return null;
-   if($transport)$transport($row['recipient'],$message['subject'],$body,$html,$images);
-   else sendGraphMail($settings['graph'],$row['recipient'],$message['subject'],$body,null,$html,$images);
+   $unsubscribe=$message['unsubscribe']??null;
+   if($transport)$transport($row['recipient'],$message['subject'],$body,$html,$images,...($unsubscribe===null?[]:[$unsubscribe]));
+   else sendGraphMail($settings['graph'],$row['recipient'],$message['subject'],$body,null,$html,$images,$unsubscribe);
   }
  }catch(MailSendFailure $failure){
   $delay=max(15*2**min(6,(int)$row['attempts']-1),$failure->delay);
