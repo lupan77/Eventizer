@@ -40,6 +40,14 @@ try{
   $eventErrors=['Preparazione di lista d’attesa e promemoria non riuscita: '.
    ($exception instanceof DomainException?$exception->getMessage():$exception::class.'.')];
  }
+ try{
+  $reactivationDeadline=min($deadline-2,microtime(true)+2);
+  for($batch=0;$batch<10&&microtime(true)<$reactivationDeadline;$batch++){
+   if(!processCampaignReactivationBatch())break;
+  }
+ }catch(PDOException $exception){
+  $eventErrors[]='Lotto di riattivazione delle notifiche rinviato (SQLSTATE '.$exception->getCode().').';
+ }
  foreach($eventErrors as $detail)fwrite(STDERR,'AMV: '.$detail."\n");
  while($count<100&&microtime(true)<$deadline){
   if($processPortalMail())continue;
@@ -53,7 +61,7 @@ try{
  if($count)fwrite(STDOUT,"Email elaborate: ".$count."\n");
  if($eventErrors){
   recordMailWorkerError(count($eventErrors)===1?$eventErrors[0]:
-   $eventErrors[0].' Altri errori di preparazione: '.(count($eventErrors)-1).'. Controlla i log del worker.');
+   $eventErrors[0].' Altri errori del worker: '.(count($eventErrors)-1).'. Controlla i log del worker.');
   exit(1);
  }
  setupWrite(['at'=>date(DATE_ATOM)],MAIL_WORKER_SUCCESS);

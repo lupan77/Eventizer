@@ -168,29 +168,23 @@ function campaignNavigation(string $active): string {
 
 function campaignReactivatePage(string $route,bool $isPost): void {
  if($isPost){
-  $count=reactivateCampaignNotifications(field('confirm_reactivate')==='1');
-  flash(match($count){
-   0=>'Nessuna notifica da riattivare.',
-   1=>'Notifiche riattivate per 1 account.',
-   default=>'Notifiche riattivate per '.$count.' account.',
-  });
+  flash(queueCampaignReactivation(field('confirm_reactivate')==='1')
+   ?'Riattivazione accodata. Puoi chiudere questa pagina.'
+   :'Una riattivazione è già in corso.');
   amvRedirect($route);
  }
- page('Riattiva notifiche',heading('Riattiva notifiche','Comunicazioni').campaignNavigation($route).
-  '<section class="surface setup"><p>Vuoi riattivare gli aggiornamenti sugli eventi per tutti gli account che li hanno disattivati tramite email o dal profilo?</p>'.
-  '<p>L’operazione modifica le preferenze in questa installazione e non invia email.</p>'.
+ $job=campaignReactivationStatus();
+ $running=$job!==null&&$job['finished_at']===null;
+ $status=$job===null?'':'<p><strong>'.
+  ($running?((int)$job['last_account_id']===0?'In coda':'In corso'):'Completata').
+  '</strong> · Account riattivati: '.(int)$job['reactivated'].'.</p>';
+ $action=$running?a($route,'Aggiorna stato',[],'button secondary'):
+  '<p>Vuoi riattivare gli aggiornamenti sugli eventi per tutti gli account che li hanno disattivati tramite email o dal profilo?</p>'.
   post($route).'<div class=toolbar>'.a('admin-mail','Annulla',[],'button secondary').
-  '<button name=confirm_reactivate value=1>Conferma riattivazione</button></div></form></section>');
-}
-
-function reactivateCampaignNotifications(bool $confirmed): int {
- if(!$confirmed)throw new DomainException('Conferma la riattivazione delle notifiche.');
- return atomic(function(){
-  $count=query('UPDATE portal_accounts SET announcements=true,preference_at=statement_timestamp()
-   WHERE NOT announcements AND preference_at IS NOT NULL')->rowCount();
-  if($count)audit('riattivazione notifiche eventi: '.$count.' account');
-  return $count;
- });
+  '<button name=confirm_reactivate value=1>Conferma riattivazione</button></div></form>';
+ page('Riattiva notifiche',heading('Riattiva notifiche','Comunicazioni').campaignNavigation($route).
+  '<section class="surface setup"><p>Il worker aggiorna le preferenze a lotti, solo in questa installazione. Non vengono inviate email.</p>'.
+  $status.$action.'</section>');
 }
 
 function campaignHistory(): void {

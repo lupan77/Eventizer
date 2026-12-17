@@ -331,7 +331,7 @@ In fondo a **Profilo**, apri **Dati Sponsor** e scegli un evento per autorizzare
 5. Apri la scheda della comunicazione per leggere l’anteprima, seguire l’avanzamento o esportare il CSV con esiti e tentativi per indirizzo. Se il portale perde la conferma durante un invio, il report indica **Esito da verificare**. Usa la traccia di Exchange prima di riprovare per evitare un duplicato.
 6. In **Storico**, usa **Elimina comunicazione** su una voce **Concluso** oppure **Elimina tutte le comunicazioni concluse**. Dopo la conferma vengono eliminati anche i report dal portale. Le email già inviate e le comunicazioni in altri stati rimangono invariate.
 
-Per ripetere i collaudi di disiscrizione su un’installazione di prova, apri **Amministrazione → Comunicazioni → Riattiva notifiche**, accanto a **Servizio email**, e conferma. L’operazione riattiva gli avvisi generali per gli account che li avevano disattivati in quella installazione, senza inviare email. Non usarla sugli account reali che hanno scelto di disiscriversi.
+Per ripetere i collaudi di disiscrizione su un’installazione di prova, apri **Amministrazione → Comunicazioni → Riattiva notifiche**, accanto a **Servizio email**, e conferma. Il worker email già pianificato elabora la richiesta in background, anche con gli invii disattivati, in lotti di massimo 500 account. Puoi chiudere la pagina e usare **Aggiorna stato** al ritorno per vedere quanti account sono stati aggiornati. L’operazione non invia email, non coinvolge nuovi account e lascia invariate le disiscrizioni effettuate dopo la conferma. Non usarla sugli account reali che hanno scelto di disiscriversi.
 
 ### Quote di invio e recapito
 

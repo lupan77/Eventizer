@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=24;
+const PORTAL_SCHEMA_VERSION=25;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -173,6 +173,12 @@ function migratePortalSchema(): bool {
     query('UPDATE users SET version=version+1 WHERE NOT admin AND NOT test_only');
     query('UPDATE portal_accounts SET password_hash=NULL,password_version=password_version+1 WHERE password_hash IS NOT NULL AND NOT test_only');
    }
+   if($version<25)query('CREATE TABLE IF NOT EXISTS campaign_reactivation (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+    requested_at timestamptz NOT NULL, max_account_id bigint NOT NULL,
+    last_account_id bigint NOT NULL DEFAULT 0, reactivated bigint NOT NULL DEFAULT 0,
+    finished_at timestamptz
+   )');
    query('INSERT INTO portal_schema_version(singleton,version) VALUES(true,?)
     ON CONFLICT(singleton) DO UPDATE SET version=excluded.version',[PORTAL_SCHEMA_VERSION]);
   });

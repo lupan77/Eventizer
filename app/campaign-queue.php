@@ -2,6 +2,51 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
+function campaignReactivationStatus(): ?array {
+ return one('SELECT requested_at,last_account_id,reactivated,finished_at FROM campaign_reactivation WHERE singleton');
+}
+
+function queueCampaignReactivation(bool $confirmed): bool {
+ if(!$confirmed)throw new DomainException('Conferma la riattivazione delle notifiche.');
+ $existing=campaignReactivationStatus();
+ if($existing&&$existing['finished_at']===null)return false;
+ return atomic(function(){
+  query("SET LOCAL lock_timeout='250ms'");
+  $job=query('INSERT INTO campaign_reactivation(singleton,requested_at,max_account_id)
+   VALUES(true,statement_timestamp(),coalesce((SELECT max(id) FROM portal_accounts),0))
+   ON CONFLICT(singleton) DO UPDATE SET requested_at=excluded.requested_at,max_account_id=excluded.max_account_id,
+    last_account_id=0,reactivated=0,finished_at=NULL
+   WHERE campaign_reactivation.finished_at IS NOT NULL');
+  if(!$job->rowCount())return false;
+  audit('riattivazione notifiche eventi accodata');
+  return true;
+ });
+}
+
+function processCampaignReactivationBatch(): bool {
+ return atomic(function(){
+  $job=one('SELECT * FROM campaign_reactivation WHERE singleton AND finished_at IS NULL FOR UPDATE SKIP LOCKED');
+  if(!$job)return false;
+  query("SET LOCAL lock_timeout='250ms'");
+  query("SET LOCAL statement_timeout='1500ms'");
+  // Walk account IDs in bounded pages, even when very few accounts opted out.
+  $batch=one('WITH batch AS (
+   SELECT id FROM portal_accounts WHERE id>? AND id<=? ORDER BY id LIMIT 500
+  ), changed AS (
+   UPDATE portal_accounts a SET announcements=true,preference_at=statement_timestamp()
+   FROM batch b WHERE a.id=b.id AND NOT a.announcements AND a.preference_at<=? RETURNING a.id
+  ) SELECT (SELECT max(id) FROM batch) AS last_id,(SELECT count(*) FROM changed) AS total',
+   [$job['last_account_id'],$job['max_account_id'],$job['requested_at']]);
+  $last=$batch['last_id']??$job['last_account_id'];
+  $finished=$batch['last_id']===null||(int)$last>=(int)$job['max_account_id'];
+  $total=(int)$job['reactivated']+(int)$batch['total'];
+  query('UPDATE campaign_reactivation SET last_account_id=?,reactivated=?,
+   finished_at=CASE WHEN CAST(? AS boolean) THEN clock_timestamp() END WHERE singleton',[$last,$total,(int)$finished]);
+  if($finished)audit('riattivazione notifiche eventi: '.$total.' account');
+  return !$finished;
+ });
+}
+
 function campaignAudience(array $campaign): array {
  if($campaign['audience']==='portal')return ['SELECT email AS recipient FROM portal_accounts WHERE announcements AND NOT test_only AND NOT email_unverified',[]];
  return ["SELECT DISTINCT lower(trim(p.email)) AS recipient FROM people p JOIN events e ON e.id=p.event_id
