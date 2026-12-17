@@ -248,7 +248,7 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
     registrationBadgeLabel($person['registration_kind']));
   $answers=json_decode($person['registration_answers'],true,8,JSON_THROW_ON_ERROR);
   if($answers){
-   $body.='<details><summary>Risposte facoltative</summary>';
+   $body.='<details><summary class=person-detail-summary>Risposte</summary>';
    foreach($custom as $key=>$item){
     if(isset($answers[$key]))$body.='<p><strong>'.h($item['label']).':</strong> '.nl2br(h($answers[$key]),false).'</p>';
    }

@@ -74,7 +74,7 @@ function eventPersonCategoryForm(string $route,array $params,array $person,strin
  $options='';
  foreach(EVENT_REGISTRATION_KINDS as $kind=>$label)
   $options.='<option value="'.h($kind).'"'.(($person['base_registration_kind']??$person['registration_kind'])===$kind?' selected':'').'>'.h(registrationBadgeLabel($kind)).'</option>';
- return '<details><summary>Modifica categoria</summary>'.post($route,$params+['person'=>$person['id']]).
+ return '<details><summary class=person-detail-summary>Categoria</summary>'.post($route,$params+['person'=>$person['id']]).
   '<input type=hidden name=action value=category>'.$extra.
   '<label>Categoria di iscrizione<select name=registration_kind required>'.$options.'</select></label>'.
   '<p class=muted>Il badge mostra la categoria con priorità più alta, incluse quelle assegnate dai ruoli.</p>'.
