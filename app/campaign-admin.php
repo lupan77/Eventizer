@@ -8,6 +8,10 @@ const CAMPAIGN_RESULTS=['queued'=>'In coda','sending'=>'In invio','accepted'=>'A
 
 function campaignAdmin(string $route,bool $isPost): void {
  $admin=admin();
+ if($route==='admin-campaign-reactivate'){
+  campaignReactivatePage($route,$isPost);
+  return;
+ }
  $id=id('c');
  if($route==='admin-campaign-count'&&!$isPost){
   $audience=$_GET['audience']??'';
@@ -156,9 +160,37 @@ function campaignComposerRequest(string $action,int $id,array $admin): never {
 function campaignNavigation(string $active): string {
  $html='<nav class=section-tabs aria-label="Sezioni di Comunicazioni">';
  foreach(['admin-campaigns'=>'Storico','admin-campaign'=>'Nuova comunicazione',
-  'admin-campaign-settings'=>'Limiti e link','admin-mail'=>'Servizio email'] as $route=>$label)
+  'admin-campaign-settings'=>'Limiti e link','admin-mail'=>'Servizio email',
+  'admin-campaign-reactivate'=>'Riattiva notifiche'] as $route=>$label)
   $html.='<a href="'.h(url($route)).'"'.($route===$active?' aria-current=page':'').'>'.h($label).'</a>';
  return $html.'</nav>';
+}
+
+function campaignReactivatePage(string $route,bool $isPost): void {
+ if($isPost){
+  $count=reactivateCampaignNotifications(field('confirm_reactivate')==='1');
+  flash(match($count){
+   0=>'Nessuna notifica da riattivare.',
+   1=>'Notifiche riattivate per 1 account.',
+   default=>'Notifiche riattivate per '.$count.' account.',
+  });
+  amvRedirect($route);
+ }
+ page('Riattiva notifiche',heading('Riattiva notifiche','Comunicazioni').campaignNavigation($route).
+  '<section class="surface setup"><p>Vuoi riattivare gli aggiornamenti sugli eventi per tutti gli account che li hanno disattivati tramite email o dal profilo?</p>'.
+  '<p>L’operazione modifica le preferenze in questa installazione e non invia email.</p>'.
+  post($route).'<div class=toolbar>'.a('admin-mail','Annulla',[],'button secondary').
+  '<button name=confirm_reactivate value=1>Conferma riattivazione</button></div></form></section>');
+}
+
+function reactivateCampaignNotifications(bool $confirmed): int {
+ if(!$confirmed)throw new DomainException('Conferma la riattivazione delle notifiche.');
+ return atomic(function(){
+  $count=query('UPDATE portal_accounts SET announcements=true,preference_at=statement_timestamp()
+   WHERE NOT announcements AND preference_at IS NOT NULL')->rowCount();
+  if($count)audit('riattivazione notifiche eventi: '.$count.' account');
+  return $count;
+ });
 }
 
 function campaignHistory(): void {

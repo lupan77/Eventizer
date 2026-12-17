@@ -27,9 +27,10 @@ function renderCampaignHistory(): string {
 }
 
 $area='admin';
-foreach(['admin-campaigns','admin-campaign','admin-campaign-settings','admin-mail'] as $route){
+foreach(['admin-campaigns','admin-campaign','admin-campaign-settings','admin-mail','admin-campaign-reactivate'] as $route){
  $tabs=campaignNavigation($route);
- checkCampaign(substr_count($tabs,'<a href=')===4&&substr_count($tabs,'aria-current=page')===1&&
+ checkCampaign(substr_count($tabs,'<a href=')===5&&substr_count($tabs,'aria-current=page')===1&&
+  str_contains($tabs,'>Servizio email</a><a href="'.h(url('admin-campaign-reactivate')).'"')&&
   str_contains($tabs,'href="'.h(url($route)).'" aria-current=page'),'Each section must show the same tabs and select only the current one.');
  $nav=portalAreaNavigation(['admin'=>true]);
  checkCampaign(str_contains($nav,'href="'.h(url('admin-campaigns')).'" aria-current=page'),
@@ -156,6 +157,26 @@ foreach([false,true,false] as $enabled){
   'A portal campaign must include the unsubscribe link only when the option is enabled.');
  query('DELETE FROM mail_campaigns WHERE id=?',[$campaign['id']]);
 }
+
+query("INSERT INTO portal_accounts(email,announcements,preference_at) VALUES
+ ('second-opt-out@example.test',false,clock_timestamp()),('no-preference@example.test',false,NULL)");
+$optedOut=static fn()=>array_column(rows('SELECT email FROM portal_accounts WHERE NOT announcements ORDER BY email'),'email');
+$mailCount=one('SELECT count(*) FROM mail_outbox');
+$before=$optedOut();
+ob_start();
+try{campaignReactivatePage('admin-campaign-reactivate',false);$confirmation=ob_get_contents();}
+finally{ob_end_clean();}
+checkCampaign(str_contains($confirmation,'Conferma riattivazione')&&$optedOut()===$before,
+ 'Opening the confirmation page must not reactivate notifications.');
+try{
+ reactivateCampaignNotifications(false);
+ throw new RuntimeException('Reactivation accepted without confirmation.');
+}catch(DomainException){}
+checkCampaign($optedOut()===$before,'Missing confirmation must leave all preferences untouched.');
+checkCampaign(reactivateCampaignNotifications(true)===2&&$optedOut()===['no-preference@example.test']&&
+ reactivateCampaignNotifications(true)===0&&one('SELECT count(*) FROM mail_outbox')===$mailCount&&
+ one("SELECT 1 FROM audit WHERE action='riattivazione notifiche eventi: 2 account'")!==null,
+ 'Confirmed reactivation must restore only explicit opt-outs, audit the action, and queue no email.');
 
 $ids=[];
 foreach(['draft','scheduled','running','cancelled','completed','completed','completed'] as $state){

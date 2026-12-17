@@ -45,6 +45,7 @@ const AMV_ROUTES = [
  'admin-reports-portal-csv'=>'/amministrazione/report/portale',
  'admin-reports-event-csv'=>'/amministrazione/report/evento',
  'admin-campaign-settings'=>'/amministrazione/comunicazioni/impostazioni',
+ 'admin-campaign-reactivate'=>'/amministrazione/comunicazioni/riattiva-notifiche',
  'admin-appearance'=>'/amministrazione/aspetto',
  'admin-users'=>'/amministrazione/utenti', 'admin-users-all'=>'/amministrazione/utenti/tutti', 'admin-user'=>'/amministrazione/utente',
  'admin-event-preview'=>'/amministrazione/evento/anteprima', 'admin-ticket-resend'=>'/amministrazione/evento/reinvia-biglietto',
