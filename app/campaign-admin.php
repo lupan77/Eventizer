@@ -8,6 +8,10 @@ const CAMPAIGN_RESULTS=['queued'=>'In coda','sending'=>'In invio','accepted'=>'A
 
 function campaignAdmin(string $route,bool $isPost): void {
  $admin=admin();
+ if($route==='admin-campaign-reactivate'){
+  campaignReactivatePage($route,$isPost);
+  return;
+ }
  $id=id('c');
  if($route==='admin-campaign-count'&&!$isPost){
   $audience=$_GET['audience']??'';
@@ -156,9 +160,31 @@ function campaignComposerRequest(string $action,int $id,array $admin): never {
 function campaignNavigation(string $active): string {
  $html='<nav class=section-tabs aria-label="Sezioni di Comunicazioni">';
  foreach(['admin-campaigns'=>'Storico','admin-campaign'=>'Nuova comunicazione',
-  'admin-campaign-settings'=>'Limiti e link','admin-mail'=>'Servizio email'] as $route=>$label)
+  'admin-campaign-settings'=>'Limiti e link','admin-mail'=>'Servizio email',
+  'admin-campaign-reactivate'=>'Riattiva notifiche'] as $route=>$label)
   $html.='<a href="'.h(url($route)).'"'.($route===$active?' aria-current=page':'').'>'.h($label).'</a>';
  return $html.'</nav>';
+}
+
+function campaignReactivatePage(string $route,bool $isPost): void {
+ if($isPost){
+  flash(queueCampaignReactivation(field('confirm_reactivate')==='1')
+   ?'Riattivazione accodata. Puoi chiudere questa pagina.'
+   :'Una riattivazione è già in corso.');
+  amvRedirect($route);
+ }
+ $job=campaignReactivationStatus();
+ $running=$job!==null&&$job['finished_at']===null;
+ $status=$job===null?'':'<p><strong>'.
+  ($running?((int)$job['last_account_id']===0?'In coda':'In corso'):'Completata').
+  '</strong> · Account riattivati: '.(int)$job['reactivated'].'.</p>';
+ $action=$running?a($route,'Aggiorna stato',[],'button secondary'):
+  '<p>Vuoi riattivare gli aggiornamenti sugli eventi per tutti gli account che li hanno disattivati tramite email o dal profilo?</p>'.
+  post($route).'<div class=toolbar>'.a('admin-mail','Annulla',[],'button secondary').
+  '<button name=confirm_reactivate value=1>Conferma riattivazione</button></div></form>';
+ page('Riattiva notifiche',heading('Riattiva notifiche','Comunicazioni').campaignNavigation($route).
+  '<section class="surface setup"><p>Il worker aggiorna le preferenze a lotti, solo in questa installazione. Non vengono inviate email.</p>'.
+  $status.$action.'</section>');
 }
 
 function campaignHistory(): void {

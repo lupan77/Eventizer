@@ -28,9 +28,10 @@ function renderCampaignHistory(): string {
 }
 
 $area='admin';
-foreach(['admin-campaigns','admin-campaign','admin-campaign-settings','admin-mail'] as $route){
+foreach(['admin-campaigns','admin-campaign','admin-campaign-settings','admin-mail','admin-campaign-reactivate'] as $route){
  $tabs=campaignNavigation($route);
- checkCampaign(substr_count($tabs,'<a href=')===4&&substr_count($tabs,'aria-current=page')===1&&
+ checkCampaign(substr_count($tabs,'<a href=')===5&&substr_count($tabs,'aria-current=page')===1&&
+  str_contains($tabs,'>Servizio email</a><a href="'.h(url('admin-campaign-reactivate')).'"')&&
   str_contains($tabs,'href="'.h(url($route)).'" aria-current=page'),'Each section must show the same tabs and select only the current one.');
  $nav=portalAreaNavigation(['admin'=>true]);
  checkCampaign(str_contains($nav,'href="'.h(url('admin-campaigns')).'" aria-current=page'),
@@ -56,6 +57,10 @@ query('UPDATE portal_schema_version SET version=7');
 checkCampaign(migratePortalSchema()&&campaignSettings()===['origin'=>'https://portal.example.test/events',
  'per_minute'=>15,'per_day'=>3000,'unsubscribe_link'=>false],
  'Upgrading must preserve the public URL and quotas while disabling the unsubscribe link by default.');
+query('DROP TABLE campaign_reactivation');
+query('UPDATE portal_schema_version SET version=24');
+checkCampaign(migratePortalSchema()&&campaignReactivationStatus()===null&&!migratePortalSchema(),
+ 'Upgrading from version 24 must provision an empty reactivation queue exactly once.');
 
 $cfg=['secret'=>bin2hex(random_bytes(32))];
 $admin=['id'=>1,'email'=>'admin@example.test'];
@@ -212,6 +217,57 @@ try{
   $preference===one("SELECT announcements,preference_at FROM portal_accounts WHERE email='subscriber@example.test'"),
   'A valid campaign token must disable notices, and replay must preserve the timestamp.');
 }finally{$db->rollBack();}
+
+query("INSERT INTO portal_accounts(email,announcements,preference_at) VALUES
+ ('no-preference@example.test',false,NULL),('post-request-opt-out@example.test',true,NULL)");
+query("INSERT INTO portal_accounts(email,announcements,preference_at)
+ SELECT 'bulk-opt-out-'||n||'@example.test',false,clock_timestamp() FROM generate_series(1,1001) n");
+$optedOut=static fn()=>array_column(rows('SELECT email FROM portal_accounts WHERE NOT announcements ORDER BY email'),'email');
+$mailCount=one('SELECT count(*) FROM mail_outbox');
+$before=$optedOut();
+ob_start();
+try{campaignReactivatePage('admin-campaign-reactivate',false);$confirmation=ob_get_contents();}
+finally{ob_end_clean();}
+checkCampaign(str_contains($confirmation,'Conferma riattivazione')&&$optedOut()===$before,
+ 'Opening the confirmation page must not reactivate notifications.');
+try{
+ queueCampaignReactivation(false);
+ throw new RuntimeException('Reactivation accepted without confirmation.');
+}catch(DomainException){}
+checkCampaign($optedOut()===$before&&campaignReactivationStatus()===null,
+ 'Missing confirmation must leave the job and preferences untouched.');
+checkCampaign(queueCampaignReactivation(true)&&!queueCampaignReactivation(true)&&$optedOut()===$before,
+ 'Confirmation must queue one job without updating any accounts in the request.');
+query("UPDATE portal_accounts SET announcements=false,preference_at=clock_timestamp() WHERE email='post-request-opt-out@example.test'");
+query("INSERT INTO portal_accounts(email,announcements,preference_at)
+ VALUES('new-account@example.test',false,statement_timestamp()-interval '1 day')");
+
+$competing=new PDO($dsn);
+$competing->beginTransaction();
+try{
+ $competing->query("SELECT id FROM amv_web.portal_accounts WHERE email='opted-out@example.test' FOR UPDATE");
+ try{
+  processCampaignReactivationBatch();
+  throw new RuntimeException('A locked batch did not defer.');
+ }catch(PDOException $failure){
+  checkCampaign($failure->getCode()==='55P03','A conflicting account write must hit the short lock timeout.');
+ }
+ checkCampaign((int)campaignReactivationStatus()['last_account_id']===0&&count($optedOut())===count($before)+2,
+  'A timed-out batch must not advance its cursor or commit partial changes.');
+}finally{$competing->rollBack();}
+
+checkCampaign(processCampaignReactivationBatch(),'The first lot of a large request must leave work for another batch.');
+$progress=campaignReactivationStatus();
+checkCampaign((int)$progress['last_account_id']>0&&(int)$progress['reactivated']>0&&(int)$progress['reactivated']<=500&&
+ $progress['finished_at']===null,'A batch must commit bounded, visible progress.');
+checkCampaign(processCampaignReactivationBatch()&&!processCampaignReactivationBatch()&&!processCampaignReactivationBatch(),
+ 'The worker must resume the job across batches and stop when it finishes.');
+$finished=campaignReactivationStatus();
+checkCampaign($finished['finished_at']!==null&&(int)$finished['reactivated']===1002&&
+ $optedOut()===['new-account@example.test','no-preference@example.test','post-request-opt-out@example.test']&&
+ one('SELECT count(*) FROM mail_outbox')===$mailCount&&
+ one("SELECT 1 FROM audit WHERE action='riattivazione notifiche eventi: 1002 account'")!==null,
+ 'The worker must preserve recent opt-outs and new accounts, audit completion, and queue no email.');
 
 $ids=[];
 foreach(['draft','scheduled','running','cancelled','completed','completed','completed'] as $state){
