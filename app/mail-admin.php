@@ -88,7 +88,7 @@ function mailAdminForm(bool $isPost): void {
   '<input type=hidden name=action value=save-mode>'.$select.
   '<p class=muted>In Collaudo - Disabled non partono email. I nuovi partecipanti scelgono una password senza verifica via email. Quando riattivi Exchange Online, accedono con il solo codice e la password temporanea viene rimossa dopo la verifica.</p>'.
   button('Salva modalità').'</form>'.
-  ($mode!=='off'?'<hr>'.post('admin-mail').'<input type=hidden name=action value=send-test><div class=row>'.
+  ($mode!=='off'?'<hr>'.post('admin-mail').'<input type=hidden name=action value=send-test><div class="row mail-test-row">'.
    '<input type=email name=email required maxlength=254 autocomplete=email aria-label="Indirizzo email di test" placeholder="Indirizzo email di test">'.
    '<select name=test_type aria-label="Tipo di email di test" required><option value=campaign>Campagna</option>'.
    '<option value=event>Evento</option></select>'.
