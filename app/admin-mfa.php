@@ -150,12 +150,14 @@ function beginAdminMfa(array $user,array $context): never {
 }
 
 function finishAdminMfa(array $user,array $context): never {
+ $return=$context['after_setup']??null;
+ if($return!==null&&staffLoginAllowed($user,$return))$context=$return;
+ elseif(!staffLoginAllowed($user,$context))error(403,'Accesso non più abilitato.');
  if($context['route']==='participant-staff'){
   signInPortalOperator($user,true);
   revokeOperatorToken();
   continueParticipantSignIn($context['event'],$context['destination'],$context['invite'],$context['room']??null);
  }
- if(!staffLoginAllowed($user,$context))error(403,'Accesso non più abilitato.');
  finishStaffLogin($user,$context,true);
 }
 

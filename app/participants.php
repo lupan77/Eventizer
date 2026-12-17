@@ -54,7 +54,8 @@ function saveParticipantProfile(string $email,bool $test,array $details): void {
 function clearParticipantSession(): void {
  unset($_SESSION['participant'],$_SESSION['participant_challenge'],$_SESSION['participant_prefill'],
   $_SESSION['participant_return_event'],$_SESSION['participant_return_route'],$_SESSION['participant_return_invite'],$_SESSION['participant_return_room'],
-  $_SESSION['participant_after_staff'],$_SESSION['participant_csrf'],$_SESSION['participant_password'],$_SESSION['password_reset']);
+  $_SESSION['participant_after_staff'],$_SESSION['participant_csrf'],$_SESSION['participant_password'],$_SESSION['password_reset'],
+  $_SESSION['operating_password_return']);
 }
 
 function setParticipantSession(array $account,?array $operator=null): void {
@@ -158,9 +159,12 @@ function participantEventAccount(string $address,bool $testEvent): ?array {
 function startStaffSignIn(string $address,array $user,array $context): never {
  unset($_SESSION['participant_password'],$_SESSION['participant_challenge'],$_SESSION['admin_mfa_pending']);
  $identity=['id'=>(int)$user['id'],'version'=>(int)$user['version']];
+ $return=$context['route']==='login'&&$user['password_hash']!==null?operatingPasswordReturn($identity):null;
+ unset($_SESSION['operating_password_return']);
  if(!staffRequiresMfa($user))
   sendParticipantCode(participantMailSettings(),$address,['staff'=>$identity,'staff_context'=>$context]);
- if(operatingPasswordPending($address))startOperatingPasswordSetup($address);
+ if(operatingPasswordPending($address))startOperatingPasswordSetup($address,$identity,$context);
+ if($return!==null)$context['after_setup']=$return;
  $_SESSION['participant_password']=['email'=>$address,'expires'=>time()+600,'staff'=>$identity,'context'=>$context];
  amvRedirect('participant-staff');
 }

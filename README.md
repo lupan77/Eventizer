@@ -152,6 +152,8 @@ La categoria del badge è distinta dal ruolo: avere **Staff** o **Sponsor** non 
 
 Per Admin e Organizer, con **Exchange Online** e il worker attivi puoi lasciare vuoto il campo della nuova password: al primo accesso l'utente può scegliere la propria dopo aver verificato l'email. Se l'invio è disattivato, l'amministratore deve impostare la prima password. Gli altri operatori non usano password.
 
+Se imposti la prima password partendo dal Desk, da uno stand o da un'iscrizione, accedi poi con la nuova password e Authenticator: il portale riprende il percorso iniziale se è ancora disponibile per il tuo account.
+
 In **Amministrazione → Iscritti**, usa **Cerca iscritti** per filtrare l’elenco per nome, cognome, email, azienda o ruolo. Accanto a ogni nominativo trovi le azioni disponibili: reinvia il biglietto, stampa o ristampa il badge, annulla l’iscrizione. Il link LinkedIn resta nel CSV, ma non nella tabella.
 
 Per annullare una sola iscrizione, apri il cestino accanto al nominativo, spunta la conferma e premi **Conferma annullamento**. Il check-in già registrato resta nel report e le iscrizioni agli altri eventi non cambiano. Per rimuovere invece account, ruoli, iscrizioni e presenze da tutti gli eventi, usa **Utenti e ruoli → Gestisci → Elimina utente globale** e conferma digitando l’email. L’indirizzo potrà registrarsi di nuovo. Gli invii già partiti, i backup e i file già esportati non vengono ritirati.
