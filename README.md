@@ -152,7 +152,7 @@ La categoria del badge è distinta dal ruolo: avere **Staff** o **Sponsor** non 
 
 Per Admin e Organizer, con **Exchange Online** e il worker attivi puoi lasciare vuoto il campo della nuova password: al primo accesso l'utente può scegliere la propria dopo aver verificato l'email. Se l'invio è disattivato, l'amministratore deve impostare la prima password. Gli altri operatori non usano password.
 
-Se imposti la prima password partendo dal Desk, da uno stand o da un'iscrizione, accedi poi con la nuova password e Authenticator: il portale riprende il percorso iniziale se è ancora disponibile per il tuo account.
+Se imposti la prima password partendo dal Desk, da uno stand o da un'iscrizione, accedi poi con la nuova password e Authenticator: il portale riprende il percorso iniziale se è ancora disponibile per il tuo account. Se non puoi più iscriverti perché l'evento non è disponibile, le iscrizioni non sono aperte o l'invito è stato sostituito, trovi il motivo in **I miei eventi**.
 
 In **Amministrazione → Iscritti**, usa **Cerca iscritti** per filtrare l’elenco per nome, cognome, email, azienda o ruolo. Accanto a ogni nominativo trovi le azioni disponibili: reinvia il biglietto, stampa o ristampa il badge, annulla l’iscrizione. Il link LinkedIn resta nel CSV, ma non nella tabella.
 

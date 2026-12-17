@@ -588,19 +588,22 @@ try{
  $passwordSetupCode=$passwordSetup.'/codice';
  $enrol='/eventi/other-event/iscriviti?invito=spk12';
  foreach([
-  'desk'=>['/desk/event/accedi?torna=desk-fast','/desk/event/scansione-rapida'],
-  'stand'=>['/sponsor/event?torna-stand=1','/sponsor/event/stand/1'],
-  'enrol'=>['/accedi',$enrol],
-  'revoked'=>['/sponsor/event?torna-stand=1','/area-operativa'],
-  'other-account'=>['/desk/event/accedi?torna=desk-fast','/area-operativa'],
- ] as $scenario=>[$entryPoint,$destination]){
+  'desk'=>['/desk/event/accedi?torna=desk-fast','/desk/event/scansione-rapida',null],
+  'stand'=>['/sponsor/event?torna-stand=1','/sponsor/event/stand/1',null],
+  'enrol'=>['/accedi',$enrol,null],
+  'enrol-archived'=>['/accedi',$home,'non è più disponibile'],
+  'enrol-closed'=>['/accedi',$home,'Iscrizioni chiuse'],
+  'enrol-replaced'=>['/accedi',$home,'è stato sostituito'],
+  'revoked'=>['/sponsor/event?torna-stand=1','/area-operativa',null],
+  'other-account'=>['/desk/event/accedi?torna=desk-fast','/area-operativa',null],
+ ] as $scenario=>[$entryPoint,$destination,$notice]){
   $cookies=[];
   $email='first-password-'.$scenario.'@example.test';
   $operator=one("INSERT INTO users(name,email) VALUES('Pending Organizer',?) RETURNING id",[$email]);
   query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,1)',[$operator['id']]);
   if(in_array($scenario,['stand','revoked'],true))
    query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,1)',[$operator['id']]);
-  if($scenario==='enrol')
+  if(str_starts_with($scenario,'enrol'))
    expectOperator($redirectsTo($request($enrol),$entryPoint),'The invitation must start participant sign-in.');
   expectOperator($redirectsTo($enterEmail($entryPoint,$email),$passwordSetup)&&
    $redirectsTo($enterEmail($passwordSetup,$email),$passwordSetupCode),
@@ -619,9 +622,26 @@ try{
    !isset($cookies['amv_operatore']),
    'First password setup must still require the generic login, new password and Authenticator.');
   if($scenario==='revoked')query('DELETE FROM sponsor_users WHERE user_id=?',[$operator['id']]);
-  expectOperator($submitMfa(['code'=>$provisionedCode()])[0]===200&&
-   $redirectsTo($submitMfa([]),$destination),
+  expectOperator($submitMfa(['code'=>$provisionedCode()])[0]===200,'The operator must complete Authenticator setup.');
+  match($scenario){
+   'enrol-archived'=>query('UPDATE events SET archived=true WHERE id=2'),
+   'enrol-closed'=>query("UPDATE events SET registrations_close_at=now()-interval '1 minute' WHERE id=2"),
+   'enrol-replaced'=>query("UPDATE event_registration_links SET token='spk34' WHERE event_id=2 AND token='spk12'"),
+   default=>null,
+  };
+  expectOperator($redirectsTo($submitMfa([]),$destination),
    'After MFA, resume '.$scenario.' only for the same account and an authorized destination.');
+  if($notice!==null){
+   $landing=$request($home);
+   expectOperator($landing[0]===200&&str_contains($landing[1],$notice)&&
+    !str_contains($request($home)[1],$notice),'My events must explain once why '.$scenario.' could not resume.');
+  }
+  match($scenario){
+   'enrol-archived'=>query('UPDATE events SET archived=false WHERE id=2'),
+   'enrol-closed'=>query('UPDATE events SET registrations_close_at=NULL WHERE id=2'),
+   'enrol-replaced'=>query("UPDATE event_registration_links SET token='spk12' WHERE event_id=2 AND token='spk34'"),
+   default=>null,
+  };
  }
 
  $cookies=[];
