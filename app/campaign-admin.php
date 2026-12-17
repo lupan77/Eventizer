@@ -286,9 +286,8 @@ function queueCampaignTest(array $settings,int $id,array $admin,string $subject,
    if(!one('SELECT 1 FROM mail_campaign_images WHERE token=? AND (campaign=? OR (campaign IS NULL AND admin_id=?))',
     [$token,$id,$admin['id']])||!is_file(campaignImagePath($token)))throw new DomainException('Un’immagine caricata non è disponibile.');
   }
-  [$origin]=campaignUnsubscribeSettings($settings);
   $outbox=enqueuePortalMail('graph','probe',$recipient,'[TEST] '.$subject,'',time()+600,formatted:$html,
-   campaignImages:(bool)$images,eventId:$eventId,unsubscribe:campaignOneClickUrl($origin,$recipient,true));
+   campaignImages:(bool)$images,eventId:$eventId,unsubscribe:campaignTestUnsubscribeUrl($settings,$recipient));
   audit('prova comunicazione accodata',$eventId);
   return $outbox;
  });
@@ -338,6 +337,11 @@ function campaignSendTime(): ?string {
   return $time->format(DATE_ATOM);
  }
  throw new DomainException('Scegli quando inviare la comunicazione.');
+}
+
+function campaignTestUnsubscribeUrl(array $settings,string $recipient): string {
+ [$origin]=campaignUnsubscribeSettings($settings);
+ return campaignOneClickUrl($origin,$recipient,true);
 }
 
 function campaignUnsubscribeSettings(array $settings): array {

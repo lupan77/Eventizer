@@ -16,6 +16,7 @@ require __DIR__.'/../app/campaign-queue.php';
 require __DIR__.'/../app/campaign-schema.php';
 require __DIR__.'/../app/mail-transport.php';
 require __DIR__.'/../app/mail-queue.php';
+require __DIR__.'/../app/mail-admin.php';
 
 function checkCampaign(bool $condition,string $message): void {
  if(!$condition)throw new RuntimeException($message);
@@ -90,9 +91,10 @@ try{
  checkCampaign(str_starts_with($testUnsubscribe,'https://portal.example.test/events/accedi/annulla-avvisi/one-click?t='),
   'The probe must carry a one-click URL under the configured portal path.');
  query('INSERT INTO portal_accounts(email) VALUES(?)',[$admin['email']]);
+ $account=one('SELECT * FROM portal_accounts WHERE email=?',[$admin['email']]);
  parse_str(parse_url($testUnsubscribe,PHP_URL_QUERY),$params);
  consumeCampaignOneClick($params['t']);
- checkCampaign(flag(one('SELECT announcements FROM portal_accounts WHERE email=?',[$admin['email']])['announcements']),
+ checkCampaign($account===one('SELECT * FROM portal_accounts WHERE email=?',[$admin['email']]),
   'A probe must not affect a real subscriber who has the same email as the administrator.');
  query('DELETE FROM portal_accounts WHERE email=?',[$admin['email']]);
  checkCampaign(!one('SELECT 1 FROM mail_campaigns')&&!one('SELECT 1 FROM mail_campaign_recipients')&&
@@ -103,6 +105,28 @@ try{
  if(is_file($path))unlink($path);
  query('DELETE FROM mail_campaign_images WHERE token=?',[$token]);
 }
+
+$probeRecipient='mail-probe@example.test';
+query('INSERT INTO portal_accounts(email) VALUES(?)',[$probeRecipient]);
+$probeAccount=one('SELECT * FROM portal_accounts WHERE email=?',[$probeRecipient]);
+foreach(['campaign'=>'Campagna','event'=>'Evento'] as $type=>$label){
+ $outbox=queueMailServiceTest($settings,$probeRecipient,$type);
+ $deliveries=[];
+ $result=processOneMail($settings,$outbox,static function(...$delivery)use(&$deliveries){$deliveries[]=$delivery;});
+ checkCampaign($result['state']==='accepted'&&count($deliveries)===1&&$deliveries[0][0]===$probeRecipient&&
+  str_starts_with($deliveries[0][1],'[TEST] '.$label.' - '),
+  'The service test must send only one message of the selected type to the chosen recipient.');
+ if($type==='campaign'){
+  checkCampaign($deliveries[0][3]&&isset($deliveries[0][5]),'The campaign test must carry an HTML one-click probe.');
+  parse_str(parse_url($deliveries[0][5],PHP_URL_QUERY),$params);
+  consumeCampaignOneClick($params['t']);
+  checkCampaign($probeAccount===one('SELECT * FROM portal_accounts WHERE email=?',[$probeRecipient]),
+   'The service campaign test must not change or delete any preferences when the link is used.');
+ }else{
+  checkCampaign(!$deliveries[0][3]&&count($deliveries[0])===5,'The event test must use the plain JSON path without a one-click URL.');
+ }
+}
+query('DELETE FROM portal_accounts WHERE email=?',[$probeRecipient]);
 
 $event=one("INSERT INTO events(title,slug,venue,description,start_at,end_at)
  VALUES('Conference','conference','Venue','',now(),now()+interval '1 day') RETURNING id");
@@ -179,12 +203,15 @@ try{
 }catch(DomainException){}
 checkCampaign(flag(one("SELECT announcements FROM portal_accounts WHERE email='subscriber@example.test'")['announcements']),
  'A tampered token must not disable notices.');
-consumeCampaignOneClick($params['t']);
-$preference=one("SELECT announcements,preference_at FROM portal_accounts WHERE email='subscriber@example.test'");
-consumeCampaignOneClick($params['t']);
-checkCampaign(!flag($preference['announcements'])&&$preference['preference_at']!==null&&
- $preference===one("SELECT announcements,preference_at FROM portal_accounts WHERE email='subscriber@example.test'"),
- 'A valid campaign token must disable notices, and replay must preserve the timestamp.');
+$db->beginTransaction();
+try{
+ consumeCampaignOneClick($params['t']);
+ $preference=one("SELECT announcements,preference_at FROM portal_accounts WHERE email='subscriber@example.test'");
+ consumeCampaignOneClick($params['t']);
+ checkCampaign(!flag($preference['announcements'])&&$preference['preference_at']!==null&&
+  $preference===one("SELECT announcements,preference_at FROM portal_accounts WHERE email='subscriber@example.test'"),
+  'A valid campaign token must disable notices, and replay must preserve the timestamp.');
+}finally{$db->rollBack();}
 
 $ids=[];
 foreach(['draft','scheduled','running','cancelled','completed','completed','completed'] as $state){
