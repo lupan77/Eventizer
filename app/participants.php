@@ -86,6 +86,24 @@ function continueParticipantSignIn(int $eventId,string $destination,?string $inv
   if($eventId)$_SESSION['participant_after_staff']=[$eventId,$destination,$invite,$room];
   amvRedirect('participant-staff-questions',['e'=>$pending['id']]);
  }
+ if($eventId&&$destination==='participant-enrol'){
+  $event=one('SELECT * FROM events WHERE id=?',[$eventId]);
+  if(!$event||!publicEventVisible($event)){
+   flash('L’evento a cui volevi iscriverti non è più disponibile.');
+   amvRedirect('participant-home');
+  }
+  try{
+   eventRegistrationKind($eventId,$invite);
+  }catch(DomainException $ex){
+   flash($ex->getMessage());
+   amvRedirect('participant-home');
+  }
+  if(eventRegistrationStatus($event)!=='open'&&(!$identity||!participantHasEventBooking($event,$identity))){
+   flash(eventRegistrationMessage($event).'.');
+   amvRedirect('participant-home');
+  }
+  routeEvent($event);
+ }
  if($eventId&&in_array($destination,['participant-cancel','participant-ticket-view'],true)){
   if(!$identity||!participantEvents($identity,$eventId))amvRedirect('participant-home');
  }
