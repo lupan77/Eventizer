@@ -331,6 +331,41 @@ if(search){
     });
 }
 
+const rosterSearch=document.getElementById("roster-search");
+if(rosterSearch){
+    const input=rosterSearch.elements.q;
+    const results=document.getElementById("roster-results");
+    const status=document.getElementById("roster-search-status");
+    let timer,controller;
+    input.addEventListener("input",()=>{
+        clearTimeout(timer);
+        controller?.abort();
+        const request=new AbortController();
+        controller=request;
+        const endpoint=new URL(rosterSearch.action);
+        const params=new URLSearchParams(new FormData(rosterSearch));
+        if(!input.value.trim())params.delete("q");
+        endpoint.search=params;
+        timer=setTimeout(async()=>{
+            try{
+                const response=await fetch(endpoint,{signal:request.signal,cache:"no-store"});
+                if(!response.ok||response.redirected)throw Error();
+                const fragment=new DOMParser().parseFromString(await response.text(),"text/html").getElementById(results.id);
+                if(request.signal.aborted)return;
+                if(!fragment)throw Error();
+                history.replaceState(history.state,"",endpoint);
+                results.replaceChildren(...fragment.childNodes);
+                status.className="sr-only";
+                status.textContent=results.querySelector("h2").textContent;
+            }catch{
+                if(request.signal.aborted)return;
+                status.className="muted";
+                status.textContent="Ricerca non riuscita. Premi Cerca per riprovare.";
+            }
+        },200);
+    });
+}
+
 for(const form of document.querySelectorAll("[data-inline-search]")){
     const input=form.elements.q;
     const retry=form.querySelector("button");

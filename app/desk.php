@@ -357,10 +357,10 @@ function badgeBatches(int $id,array $event,bool $p): void {
  if($plan)$body.=post('desk-batches',['e'=>$id]).'<input type=hidden name=operation value=reset>'.button('Azzera divisione','secondary').'</form>';
  page('Lotti',$body.'</aside></div>');
 }
-function printBadges(array $e,array $people,int $id,int $block,bool $openPrint=false,?string $adminReturn=null): void {
+function printBadges(array $e,array $people,int $id,int $block,bool $openPrint=false,?string $adminReturn=null,array $returnParams=[]): void {
  $title=$block?'Badge · blocco '.$block:'Etichette badge';
  $html=heading($title,$e['title']).'<div class="toolbar no-print"><button type=button id=print-page'.($openPrint?' data-open-print':'').'>Stampa o salva PDF</button>'.
-  ($adminReturn?a($adminReturn,'Torna all’elenco',['e'=>$id]):a('desk-queue','Coda badge',['e'=>$id])).
+  ($adminReturn?a($adminReturn,'Torna all’elenco',['e'=>$id]+$returnParams):a('desk-queue','Coda badge',['e'=>$id])).
   '<p>100 × 62 mm, orizzontale, scala 100%, senza margini o intestazioni.</p></div><div class=labels>';
  foreach($people as $x){
   $category=registrationBadgeLabel($x['badge_kind']);
