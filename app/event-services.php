@@ -76,8 +76,9 @@ function resendEventTicket(array $event,int $personId,?string $identity=null): v
 
 function adminTicketResend(int $eventId): never {
  $event=adminScopedEvent($eventId);
+ $search=adminRosterSearch();
  resendEventTicket($event,id('person'));
- amvRedirect('admin-registrations',['e'=>$eventId,'pagina'=>max(1,id('pagina'))]);
+ amvRedirect('admin-registrations',['e'=>$eventId,'pagina'=>max(1,id('pagina'))]+$search);
 }
 
 function queueReminderTest(array $event,array $settings,string $message): int {

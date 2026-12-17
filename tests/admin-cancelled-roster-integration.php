@@ -86,6 +86,40 @@ function reportCsv(string $output): array {
  return $items;
 }
 
+$registrationsPath='/amministrazione/evento/iscritti';
+query("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,eligible)
+ SELECT ?,'Zelda','Search','roster-'||n||'@example.test',md5('roster-search-'||n),true,true FROM generate_series(1,51) n",[$event]);
+$registrations=runReport($registrationsPath,$event);
+checkCancelledRoster(str_contains($registrations,'Nome')&&str_contains($registrations,'Cerca iscritti')&&
+ !str_contains($registrations,'data-column=LinkedIn')&&str_contains($registrations,'rebooked@example.test'),
+ 'The registration roster must show the default list and search without a LinkedIn column.');
+checkCancelledRoster(preg_match('~aria-label="Reinvia biglietto".*aria-label="Stampa / ristampa badge".*<summary[^>]*title="Annulla iscrizione".*name=confirm value=1 required.*>Conferma annullamento<~s',$registrations)===1,
+ 'The roster must show resend, print and cancellation in order, and require explicit confirmation.');
+$filtered=runReport($registrationsPath.'?q=ZELDA+SEARCH',$event);
+checkCancelledRoster(str_contains($filtered,'q=ZELDA+SEARCH')&&str_contains($filtered,'Pagina 1 di 2')&&
+ !str_contains($filtered,'rebooked@example.test'),'Filtering must be case insensitive and preserve pagination.');
+$lastPage=runReport($registrationsPath.'?q=ZELDA+SEARCH&pagina=2',$event);
+checkCancelledRoster(str_contains($lastPage,'Pagina 2 di 2')&&substr_count($lastPage,'@example.test</td>')===1,
+ 'The filter must also match registrations beyond the first page.');
+$noMatches=runReport($registrationsPath.'?q=%25',$event);
+checkCancelledRoster(str_contains($noMatches,'Nessun iscritto corrisponde alla ricerca.'),
+ 'A percent sign must not be interpreted as a search wildcard.');
+$candidate=one("SELECT id,badge FROM people WHERE event_id=? AND email='roster-1@example.test'",[$event]);
+$_GET=['person'=>(string)$candidate['id']];
+csrfToken();
+$_POST=['action'=>'cancel','booking_token'=>adminCancellationToken($event,(int)$candidate['id'],$candidate['badge'])];
+try{
+ adminRosterAction($event,'admin-registrations');
+ throw new RuntimeException('An unchecked confirmation must not cancel the registration.');
+}catch(DomainException $error){
+ checkCancelledRoster(str_contains($error->getMessage(),'Conferma l’annullamento')&&
+  flag(one('SELECT eligible FROM people WHERE id=?',[$candidate['id']])['eligible']),
+  'The server must reject a cancellation without explicit confirmation and leave the registration active.');
+}finally{
+ $_GET=$_POST=[];
+}
+query("DELETE FROM people WHERE event_id=? AND email LIKE 'roster-%@example.test'",[$event]);
+
 query("INSERT INTO portal_accounts(email,first_name,last_name,company,job,linkedin,password_hash)
  VALUES('portal@example.test','Portal','Profile','=Example','Engineer','https://www.linkedin.com/in/example/','test-hash')");
 query("INSERT INTO portal_accounts(email,test_only,email_unverified,announcements)

@@ -126,16 +126,25 @@ function adminCancellationToken(int $id,int $person,string $badge): string {
  return hash_hmac('sha256',"$id:$person:$badge",$_SESSION[csrfSessionKey()]);
 }
 
+function adminRosterSearch(): array {
+ $term=$_GET['q']??'';
+ if(!is_string($term)||!preg_match('/\A[^\x00]{0,120}\z/u',$term))
+  throw new DomainException('Inserisci un termine di ricerca di massimo 120 caratteri.');
+ $term=trim($term);
+ return $term===''?[]:['q'=>$term];
+}
+
 function adminRosterAction(int $id,string $list): void {
  $event=adminScopedEvent($id);
  if(flag($event['archived']))error(409,'L’evento è archiviato.');
  $person=id('person');
  $action=field('action');
+ $return=['e'=>$id,'pagina'=>id('pagina')?:1]+($list==='admin-registrations'?adminRosterSearch():[]);
  if($action==='print'){
   $people=rows('UPDATE people SET badge_pdf=coalesce(badge_pdf,clock_timestamp())
    WHERE id=? AND event_id=? AND (eligible OR checked_in IS NOT NULL) RETURNING *',[$person,$id]);
   if(!$people)error(404,'Nessuna etichetta disponibile.');
-  printBadges($event,$people,$id,0,true,$list);
+  printBadges($event,$people,$id,0,true,$list,$return);
   return;
  }
  if(!in_array($action,['category','cancel'],true)||($action==='cancel'&&$list!=='admin-registrations'))
@@ -165,7 +174,7 @@ function adminRosterAction(int $id,string $list): void {
   audit('iscrizione annullata dall’amministratore',$id);
  });
  flash($action==='category'?'Categoria aggiornata. Puoi stampare il badge aggiornato.':'Iscrizione annullata. Un eventuale check-in è stato conservato.');
- amvRedirect($list,['e'=>$id,'pagina'=>id('pagina')?:1]);
+ amvRedirect($list,$return);
 }
 
 function adminEventRoster(int $id,bool $present,bool $export): void {
@@ -179,10 +188,19 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
  $other=$present?'admin-registrations':'admin-participants';
  $title=$present?'Partecipanti presenti':'Iscritti';
  $csvRoute=$present?'admin-attendance':'admin-registrations-csv';
+ $search=$present?[]:adminRosterSearch();
+ $sql=adminRosterSql($present);
+ $bindings=[$id];
  $total=(int)$overview[$present?'arrivals':'registrations'];
+ if($search){
+  $filter=' FROM ('.$sql.") roster WHERE strpos(lower(concat_ws(' ',first_name,last_name,email,company,job)),lower(?))>0";
+  $bindings[]=$search['q'];
+  $total=(int)one('SELECT count(*) AS total'.$filter,$bindings)['total'];
+  $sql='SELECT *'.$filter.' ORDER BY lower(last_name),lower(first_name),id';
+ }
  $pages=max(1,(int)ceil($total/50));
  $page=min(id('pagina')?:1,$pages);
- $people=rows(adminRosterSql($present).' LIMIT 50 OFFSET ?',[$id,($page-1)*50]);
+ $people=rows($sql.' LIMIT 50 OFFSET ?',array_merge($bindings,[($page-1)*50]));
  $delivery=[];
  if(!$present&&$people){
   $ids=array_column($people,'id');
@@ -195,31 +213,37 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
   a($globalAdmin?'admin':'admin-assigned-events','Torna agli eventi').
   ($globalAdmin?a('admin-users','Utenti e ruoli'):'').
   a($other,$present?'Vedi iscritti':'Vedi presenti',$params).
-  a($csvRoute,'Esporta CSV',$params,'button').'</div>'.
-  '<section class=surface><div class=section-head><h2>'.h($title).' <span class=pill>'.h($total).'</span></h2></div>'.
+  a($csvRoute,'Esporta CSV',$params,'button').'</div>';
+ if(!$present)$body.='<form class=roster-search id=roster-search role=search method=get action="'.h(url($list)).'">'.
+  '<input type=hidden name=e value="'.h($id).'">'.
+  in('Cerca iscritti','q',$search['q']??'','search',false,
+   'maxlength=120 placeholder="Nome, cognome, email, azienda o ruolo" aria-controls=roster-results').
+  button('Cerca','secondary').'</form><p id=roster-search-status class=sr-only role=status></p>';
+ $body.='<section class=surface'.($present?'':' id=roster-results').
+  '><div class=section-head><h2>'.h($title).' <span class=pill>'.h($total).'</span></h2></div>'.
   '<p class=muted>'.($present?'Presenze registrate al check-in.':'Iscrizioni attive all’evento.').'</p>';
  if(!$people){
-  page($title,$body.'<p>Nessun nominativo da mostrare.</p></section>');
+  page($title,$body.'<p>'.($search?'Nessun iscritto corrisponde alla ricerca.':'Nessun nominativo da mostrare.').'</p></section>');
   return;
  }
  $body.='<div class=roster-scroll><table class="roster-table'.($present?'':' roster-registrations').'" role=table><thead role=rowgroup><tr role=row>'.
   ($present?'<th scope=col>Nome e cognome</th><th scope=col>Email</th>':
    '<th scope=col>Nome</th><th scope=col>Cognome</th><th scope=col>Mail</th>').
-  '<th scope=col>Azienda</th><th scope=col>Ruolo</th><th scope=col>LinkedIn</th><th scope=col>Categoria</th>'.
-  ($present||$archived?'':'<th scope=col>Ticket (reinvia)</th>').'</tr></thead><tbody role=rowgroup>';
- $linkIcon='<svg viewBox="0 0 24 24" aria-hidden=true><path d="m10 14 4-4m-5 2-3 3a3 3 0 0 0 4 4l3-3m-2-8 3-3a3 3 0 0 1 4 4l-3 3"/></svg>';
+  '<th scope=col>Azienda</th><th scope=col>Ruolo</th>'.($present?'<th scope=col>LinkedIn</th>':'').'<th scope=col>Categoria</th>'.
+  ($present||$archived?'':'<th scope=col>Azioni</th>').'</tr></thead><tbody role=rowgroup>';
  $mailIcon='<svg viewBox="0 0 24 24" aria-hidden=true><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>';
+ $printIcon='<svg viewBox="0 0 24 24" aria-hidden=true><path d="M6 9V3h12v6M6 17H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M6 14h12v7H6zM17 12h1"/></svg>';
+ $trashIcon='<svg viewBox="0 0 24 24" aria-hidden=true><path d="M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7"/></svg>';
  foreach($people as $person){
-  $linkedin=$person['linkedin']!==''?
-   '<a href="'.h($person['linkedin']).'" rel="noopener noreferrer" target=_blank'.
-   ($present?'>Apri profilo':' class=roster-icon aria-label="Apri profilo LinkedIn" title="Apri profilo LinkedIn">'.$linkIcon).'</a>':'—';
+  $linkedin=$present&&$person['linkedin']!==''?
+   '<a href="'.h($person['linkedin']).'" rel="noopener noreferrer" target=_blank>Apri profilo</a>':'—';
   $body.='<tr role=row>'.($present?'<th scope=row role=rowheader>'.h(trim($person['first_name'].' '.$person['last_name'])).'</th>':
    '<th scope=row role=rowheader data-column=Nome>'.h($person['first_name']?:'—').'</th>'.
    '<td role=cell data-column=Cognome>'.h($person['last_name']?:'—').'</td>').
    '<td role=cell data-column='.($present?'Email':'Mail').'>'.h($person['email']?:'—').'</td>'.
    '<td role=cell data-column=Azienda>'.h($person['company']?:'—').'</td>'.
    '<td role=cell data-column=Ruolo>'.h($person['job']?:'—').'</td>'.
-   '<td role=cell data-column=LinkedIn>'.($present?$linkedin:'<div class=roster-action>'.$linkedin.'</div>').'</td>'.
+   ($present?'<td role=cell data-column=LinkedIn>'.$linkedin.'</td>':'').
    '<td role=cell data-column=Categoria>'.h($present?EVENT_REGISTRATION_KINDS[$person['registration_kind']]:
     registrationBadgeLabel($person['registration_kind']));
   $answers=json_decode($person['registration_answers'],true,8,JSON_THROW_ON_ERROR);
@@ -230,32 +254,38 @@ function adminEventRoster(int $id,bool $present,bool $export): void {
    }
    $body.='</details>';
   }
-  $personParams=$params+['person'=>$person['id'],'pagina'=>$page];
-  if(!$archived)$body.=($globalAdmin&&!flag($person['admin_staff'])?eventPersonCategoryForm($list,$personParams,$person):'').
-   post($list,$personParams).'<input type=hidden name=action value=print>'.button('Stampa / ristampa badge','secondary').'</form>';
-  if(!$present&&!$archived&&!flag($person['admin_staff']))$body.='<details><summary>Annulla iscrizione</summary>'.post($list,$personParams).
-   '<input type=hidden name=action value=cancel><input type=hidden name=booking_token value="'.
-   h(adminCancellationToken($id,(int)$person['id'],$person['badge'])).'"><label class=toggle><input type=checkbox name=confirm value=1 required>'.
-   'Confermo: annulla solo l’iscrizione. Il check-in resta registrato.</label>'.button('Annulla iscrizione','danger').'</form></details>';
+  $personParams=$params+['person'=>$person['id'],'pagina'=>$page]+$search;
+  $canCancel=!flag($person['admin_staff']);
+  if(!$archived&&$globalAdmin&&$canCancel)$body.=eventPersonCategoryForm($list,$personParams,$person);
+  $printForm=$archived?'':post($list,$personParams).'<input type=hidden name=action value=print>'.
+   ($present?button('Stampa / ristampa badge','secondary'):
+    '<button type=submit class="secondary roster-icon" aria-label="Stampa / ristampa badge" title="Stampa / ristampa badge">'.$printIcon.'</button>').
+   '</form>';
+  if($present)$body.=$printForm;
   $body.='</td>';
   if(!$present&&!$archived){
-   $body.='<td role=cell data-column="Ticket (reinvia)">';
+   $body.='<td role=cell data-column=Azioni><div class=roster-actions>';
    if(filter_var($person['email'],FILTER_VALIDATE_EMAIL)){
-    $state=$delivery[$person['id']]??null;
-    $body.=post('admin-ticket-resend',$params+['person'=>$person['id'],'pagina'=>$page]).
-     '<div class=roster-action><button type=submit class="secondary roster-icon" aria-label="Reinvia biglietto" title="Reinvia biglietto">'.$mailIcon.'</button></div>'.
-     ($state?'<small>'.h(mailStateLabel($state)).'</small>':'').'</form>';
-   }else $body.='<div class=roster-action>—</div>';
-   $body.='</td>';
+    $body.=post('admin-ticket-resend',$personParams).
+     '<button type=submit class="secondary roster-icon" aria-label="Reinvia biglietto" title="Reinvia biglietto">'.$mailIcon.'</button></form>';
+   }else $body.='<span></span>';
+   $body.=$printForm;
+   if($canCancel)$body.='<details class=roster-cancel><summary class="button secondary roster-icon" title="Annulla iscrizione">'.
+    $trashIcon.'<span class=sr-only>Annulla iscrizione</span></summary>'.post($list,$personParams).
+    '<input type=hidden name=action value=cancel><input type=hidden name=booking_token value="'.
+    h(adminCancellationToken($id,(int)$person['id'],$person['badge'])).'"><label class=toggle><input type=checkbox name=confirm value=1 required>'.
+    'Confermo: annulla solo l’iscrizione. Il check-in resta registrato.</label>'.button('Conferma annullamento','danger').'</form></details>';
+   $state=$delivery[$person['id']]??null;
+   $body.='</div>'.($state?'<small>'.h(mailStateLabel($state)).'</small>':'').'</td>';
   }
   $body.='</tr>';
  }
  $body.='</tbody></table></div>';
  if($pages>1){
   $body.='<nav class=pagination aria-label="Pagine elenco">'.
-   ($page>1?a($list,'Precedente',$params+['pagina'=>$page-1],'button secondary'):'<span></span>').
+   ($page>1?a($list,'Precedente',$params+['pagina'=>$page-1]+$search,'button secondary'):'<span></span>').
    '<span>Pagina '.h($page).' di '.h($pages).'</span>'.
-   ($page<$pages?a($list,'Successiva',$params+['pagina'=>$page+1],'button secondary'):'<span></span>').'</nav>';
+   ($page<$pages?a($list,'Successiva',$params+['pagina'=>$page+1]+$search,'button secondary'):'<span></span>').'</nav>';
  }
  page($title,$body.'</section>');
 }
