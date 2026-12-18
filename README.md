@@ -1,5 +1,7 @@
 # Eventizer
 
+> Nota di test: questa riga serve a verificare il flusso delle pull request.
+
 Eventizer è un portale in italiano per pubblicare eventi, gestire le iscrizioni e accogliere i partecipanti. Comprende un catalogo pubblico, un'area personale, un pannello di amministrazione, un desk per check-in e badge e un'area riservata agli sponsor. È sviluppato in PHP e JavaScript e usa PostgreSQL.
 
 **Indice:** [Funzionalità](#funzionalità) · [Guida operativa](#guida-operativa) · [Installazione](#installazione) · [Aggiornamenti e backup](#aggiornamenti-e-backup) · [Aprire un file `.zip.age`](#aprire-un-file-zipage) · [Risoluzione dei problemi](#risoluzione-dei-problemi) · [Guida tecnica di approfondimento](Installazione_Eventizer.md)
