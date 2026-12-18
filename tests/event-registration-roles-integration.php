@@ -38,6 +38,12 @@ if(isset($argv[1])){
  }elseif($argv[1]==='manage'){
   $_GET=['i'=>$argv[2]];
   management($route,false);
+ }elseif($argv[1]==='change-email'){
+  if(isset($argv[4]))$_SESSION=['uid'=>$argv[4],'version'=>$argv[5]];
+  $_GET=['i'=>$argv[2]];
+  $_POST=['action'=>'change-email','email'=>$argv[3]];
+  try{management($route,true);}
+  catch(DomainException $ex){error(400,$ex->getMessage());}
  }elseif(in_array($argv[1],['stand-admin','stand-admin-view'],true)){
   $route='admin-sponsors';
   $_GET=['e'=>$argv[2],'s'=>$argv[3]];
@@ -272,5 +278,37 @@ rolesRequest('directory-all','2',$lastId,$lastEmail);
 checkRoles(!one('SELECT 1 FROM portal_identities WHERE id=?',[$lastId])&&
  substr_count(rolesRequest('directory-all','2'),'<tr>')===51,
  'Confirming with the exact email must remove the user and make the last available page accessible.');
+
+$previous='staff@example.test';
+$newAddress='corrected@example.test';
+$staffVersion=(int)one('SELECT version FROM users WHERE id=?',[$promoted])['version'];
+$registration=one('SELECT badge,registration_kind,registered,eligible FROM people WHERE id=?',[$sponsorPerson]);
+$legacy=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered)
+ VALUES(?,'New','Member',?,?,true) RETURNING id",[$otherId,$previous,bin2hex(random_bytes(16))]);
+query("INSERT INTO mail_outbox(transport,kind,recipient,state,expires_at)
+ VALUES('graph','code',?,'accepted',clock_timestamp()+interval '5 minutes')",[$previous]);
+checkRoles(str_contains(rolesRequest('manage',(string)$identity),'Salva email')&&
+ !str_contains(rolesRequest('manage',(string)one('SELECT id FROM portal_identities WHERE email=?',['operator@example.test'])['id']),'Salva email'),
+ 'Only a portal profile must show the email change form.');
+foreach(['incorrect'=>'indirizzo email valido','admin@example.test'=>'già associato'] as $address=>$message){
+ checkRoles(str_contains(rolesRequest('change-email',(string)$identity,$address),$message)&&
+  portalAccount($previous,false)!==null,'An invalid or duplicate address must leave the account unchanged.');
+}
+checkRoles(str_contains(rolesRequest('change-email',(string)$identity,$newAddress,(string)$promoted,(string)$staffVersion),
+ 'riservata agli amministratori')&&portalAccount($previous,false)!==null,'A non-admin must not be able to change the email.');
+query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,?)',[$promoted,$otherId]);
+rolesRequest('change-email',(string)$identity,' Corrected@Example.Test ');
+$updated=portalAccount($newAddress,false);
+checkRoles($updated&&$updated['id']===$profile['id']&&flag($updated['email_unverified'])&&
+ (int)$updated['password_version']>(int)$profile['password_version']&&portalAccount($previous,false)===null&&
+ one('SELECT email FROM portal_identities WHERE id=?',[$identity])['email']===$newAddress&&
+ !one('SELECT 1 FROM portal_identities WHERE email=?',[$previous]),
+ 'The normalized address must replace the old one without changing the account or directory ID.');
+checkRoles(one('SELECT badge,registration_kind,registered,eligible,email FROM people WHERE id=?',[$sponsorPerson])===
+ ($registration+['email'=>$newAddress])&&one('SELECT email FROM people WHERE id=?',[$legacy['id']])['email']===$newAddress&&
+ one('SELECT email,version FROM users WHERE id=?',[$promoted])===['email'=>$newAddress,'version'=>$staffVersion+1]&&
+ one('SELECT 1 FROM event_organizers WHERE user_id=? AND event_id=?',[$promoted,$otherId])!==null&&
+ !one("SELECT 1 FROM mail_outbox WHERE kind='code' AND recipient=?",[$previous]),
+ 'Bookings and roles must be preserved while old operational sessions and codes expire.');
 
 echo "Event registration role integration checks passed.\n";
