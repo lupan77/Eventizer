@@ -321,7 +321,7 @@ function requireLoginMail(array $settings): void {
 function sendParticipantCode(array $settings,string $address,array $context): never {
   requireLoginMail($settings);
   $challenge=emailCodeChallenge('access',$address,$settings);
-  $id=queueEmailCode($settings,$challenge,'Codice di verifica '.PRODUCT_NAME,'Il tuo codice di accesso');
+  $id=queueAccessEmailCode($settings,$challenge);
   unset($challenge['code']);
   $_SESSION['participant_challenge']=['outbox_id'=>$id]+$challenge+$context;
   $async=function_exists('fastcgi_finish_request');
