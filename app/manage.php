@@ -119,13 +119,15 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   if($test)error(403,'Le abilitazioni di prova non possono essere riattivate.');
   $action=field('action');
   if($account&&$action==='enrol')enrolPortalAccount($account,$params);
-  if($account&&$target&&$action==='change-email'){
-   $changed=changePortalAccountEmail($account,$target,email(),(int)me()['id']);
-   if($changed&&$uid===(int)$_SESSION['uid']){
+  if($account&&$target&&$action==='save-profile'){
+   $name=field('fullname',210);
+   if($name==='')throw new DomainException('Inserisci il nome della persona.');
+   $emailChanged=saveManagedPortalProfile($account,$target,email(),$name!==$staffName?$name:null,$uid,(int)me()['id']);
+   if($emailChanged&&$uid===(int)$_SESSION['uid']){
     $_SESSION['version']=(int)one('SELECT version FROM users WHERE id=?',[$uid])['version'];
     clearParticipantSession();
    }
-   flash($changed?'Indirizzo email aggiornato.':'L’indirizzo email è già quello indicato.');
+   flash('Profilo salvato.');
    amvRedirect('admin-user',$params);
   }
   if($action!=='')error(405,'Operazione non disponibile.');
@@ -140,8 +142,8 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
     amvRedirect('admin-user',['i'=>$duplicate['id']]);
    }
   }
-  $name=field('fullname',210);$password=inputPassword('password');
-  if($name==='')throw new DomainException('Inserisci il nome della persona.');
+  $name=$account?$staffName:field('fullname',210);$password=inputPassword('password');
+  if($name==='')throw new DomainException($account?'Inserisci il nome nel profilo prima di salvare i ruoli.':'Inserisci il nome della persona.');
   $hash=$password!==''?makePassword('password'):null;
   $isAdmin=isset($_POST['admin']);$active=isset($_POST['active']);
   $organizerIds=roleAssignmentIds('organizer_events',$events);
@@ -228,26 +230,24 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
    '</p><p>Le vecchie abilitazioni di prova non sono utilizzabili. Per riutilizzare l’indirizzo, verifica l’account tramite la normale procedura di registrazione.</p></section>'.$delete);
   return;
  }
- if($account&&($account['company']!==''||$account['job']!==''||$account['linkedin']!=='')){
-  $body.='<section class=surface><h2>Profilo</h2>'.
+ if($account){
+  $body.='<div class="split managed-profile"><section class=surface><h2>Profilo</h2>'.
    ($account['company']!==''?'<p><strong>Azienda, associazione o community</strong><br>'.h($account['company']).'</p>':'').
    ($account['job']!==''?'<p><strong>Ruolo</strong><br>'.h($account['job']).'</p>':'').
-   ($account['linkedin']!==''?'<p><a href="'.h($account['linkedin']).'" rel="noopener noreferrer" target=_blank>Profilo LinkedIn</a></p>':'').'</section>';
- }
- if($account){
-  $body.=portalEnrolmentForm($account,rows('SELECT id,title,test_only FROM events WHERE NOT archived ORDER BY start_at DESC'),$params).
-   '<section class=surface><h2>Email dell’account</h2>'.post('admin-user',$params).
-   '<input type=hidden name=action value=change-email>'.
-   in('Email','email',$account['email'],'email',true,'maxlength=254').
+   ($account['linkedin']!==''?'<p><a href="'.h($account['linkedin']).'" rel="noopener noreferrer" target=_blank>Profilo LinkedIn</a></p>':'').
+   post('admin-user',$params).'<input type=hidden name=action value=save-profile><div class=split>'.
+   in('Nome','fullname',$staffName,'text',true,'maxlength=210').
+   in('Email dell’account','email',$account['email'],'email',true,'maxlength=254').'</div>'.
    '<p class=muted>Il nuovo indirizzo sarà usato per l’accesso. Le iscrizioni e i ruoli non cambiano.</p>'.
-   button('Salva email').'</form></section>';
+   button('Salva').'</form></section>'.
+   portalEnrolmentForm($account,rows('SELECT id,title,test_only FROM events WHERE NOT archived ORDER BY start_at DESC'),$params).'</div>';
  }
  $admin=flag($u['admin']??false);
  $body.='<section class=surface>'.($account?'<h2>Ruoli operativi</h2>':'').
  ($assignment&&!$uid?'<p>Salva per abilitare l’accesso allo sponsor <strong>'.h($assignment['name']).'</strong>.</p>':'').
- post('admin-user',$params).($account?'':'<div class=split>').
+ post('admin-user',$params).($account?'':'<div class=split>'.
  in('Nome','fullname',$staffName,'text',true,'maxlength=210').
- ($account?'':in('Email','email',$u['email']??'','email',true,$u?'readonly':'').'</div>').
+ in('Email','email',$u['email']??'','email',true,$u?'readonly':'').'</div>').
  newPasswordInput('Nuova password per Admin e Organizer, facoltativa',false).
  (($u['password_hash']??null)===null?'<p class=muted>Con Exchange Online attivo, Admin e Organizer possono scegliere la prima password '.
   'al prossimo accesso, dopo aver verificato l’email. Gli altri utenti accedono con il codice email.</p>':'').
@@ -280,7 +280,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
   roleAssignmentMenu('Seleziona eventi Desk',$deskChoices,'Nessun evento attivo disponibile.').
   '</fieldset><fieldset><legend>Ruolo sponsor per stand</legend>'.
   roleAssignmentMenu('Seleziona stand sponsor',$standChoices,'Nessuno stand disponibile per gli eventi attivi.');
- page('Utente',$body.'</fieldset></div>'.button('Salva utente').'</form></section>'.$delete);
+ page('Utente',$body.'</fieldset></div>'.button($account?'Salva ruoli':'Salva utente').'</form></section>'.$delete);
 }
 
 function globalUserDeletionForm(string $route,array $params,string $email): string {
@@ -291,9 +291,9 @@ function globalUserDeletionForm(string $route,array $params,string $email): stri
   button('Elimina definitivamente','danger').'</form>';
 }
 
-function changePortalAccountEmail(array $account,array $identity,string $email,int $adminId): bool {
+function saveManagedPortalProfile(array $account,array $identity,string $email,?string $name,int $uid,int $adminId): bool {
  $previous=$identity['email'];
- return atomic(function()use($account,$identity,$previous,$email,$adminId){
+ return atomic(function()use($account,$identity,$previous,$email,$name,$uid,$adminId){
   query('SELECT pg_advisory_xact_lock(68170425)');
   if(!one('SELECT 1 FROM users WHERE id=? AND version=? AND admin AND active AND NOT test_only',
    [$adminId,$_SESSION['version']]))throw new DomainException('Accedi di nuovo come amministratore.');
@@ -303,36 +303,47 @@ function changePortalAccountEmail(array $account,array $identity,string $email,i
   if(!one('SELECT 1 FROM portal_accounts a JOIN portal_identities i ON i.email=a.identity_email
    WHERE a.id=? AND NOT a.test_only AND i.id=? AND i.email=?',[$account['id'],$identity['id'],$previous]))
    throw new DomainException('L’account è cambiato. Riapri la scheda utente.');
-  if($previous===$email)return false;
-  foreach(['users','portal_accounts'] as $table){
-   if(one("SELECT 1 FROM $table WHERE identity_email=? GROUP BY test_only HAVING count(*)>1",[$previous]))
-    throw new DomainException('L’indirizzo attuale è associato a più profili nello stesso contesto.');
+  $emailChanged=$previous!==$email;
+  if($emailChanged)replaceManagedPortalEmail($identity,$email);
+  if($name!==null){
+   $parts=operatingName($name);
+   query('UPDATE portal_accounts SET first_name=?,last_name=? WHERE id=?',[$parts['first_name'],$parts['last_name'],$account['id']]);
+   if($uid)query('UPDATE users SET name=? WHERE id=? AND identity_email=?',[$name,$uid,$email]);
+   audit('nome utente aggiornato');
   }
-  if(one('SELECT 1 FROM participant_applications WHERE email=?
-   UNION ALL SELECT 1 FROM people WHERE portal_account_id IS NULL AND lower(btrim(email))=? LIMIT 1',[$email,$email])||
-   !one('INSERT INTO portal_identities(email) VALUES(?) ON CONFLICT(email) DO NOTHING RETURNING id',[$email]))
-   throw new DomainException('Questo indirizzo è già associato a un account o a un’iscrizione.');
-
-  $accounts='SELECT id FROM portal_accounts WHERE identity_email=?';
-  $person="(portal_account_id IN ($accounts) OR (portal_account_id IS NULL AND lower(btrim(email))=?))";
-  query("SELECT id FROM events WHERE id IN (SELECT event_id FROM people WHERE $person
-   UNION SELECT event_id FROM event_waitlist WHERE account_id IN ($accounts)) ORDER BY id FOR UPDATE",
-   [$previous,$previous,$previous]);
-  query("UPDATE people SET email=? WHERE $person",[$email,$previous,$previous]);
-  query('UPDATE portal_accounts SET email=?,email_unverified=true,password_version=password_version+1 WHERE identity_email=?',
-   [$email,$previous]);
-  query('UPDATE users SET email=?,version=version+1 WHERE identity_email=?',[$email,$previous]);
-  // The immediate foreign keys use the email; keep the directory ID after moving their references.
-  query('DELETE FROM portal_identities WHERE id=?',[$identity['id']]);
-  query('UPDATE portal_identities SET id=? WHERE email=?',[$identity['id'],$email]);
-  query('DELETE FROM participant_applications WHERE email=?',[$previous]);
-  query("DELETE FROM mail_outbox WHERE kind='code' AND recipient IN (?,?) AND expires_at>clock_timestamp()",[$previous,$email]);
-  query("UPDATE mail_outbox SET state='expired',payload=NULL,lease=NULL,lease_until=NULL
-   WHERE lower(btrim(recipient))=? AND state IN ('queued','processing')
-    AND kind IN ('registration','cancellation','reminder','waitlist')",[$previous]);
-  audit('indirizzo email utente aggiornato');
-  return true;
+  return $emailChanged;
  });
+}
+
+function replaceManagedPortalEmail(array $identity,string $email): void {
+ $previous=$identity['email'];
+ foreach(['users','portal_accounts'] as $table){
+  if(one("SELECT 1 FROM $table WHERE identity_email=? GROUP BY test_only HAVING count(*)>1",[$previous]))
+   throw new DomainException('L’indirizzo attuale è associato a più profili nello stesso contesto.');
+ }
+ if(one('SELECT 1 FROM participant_applications WHERE email=?
+  UNION ALL SELECT 1 FROM people WHERE portal_account_id IS NULL AND lower(btrim(email))=? LIMIT 1',[$email,$email])||
+  !one('INSERT INTO portal_identities(email) VALUES(?) ON CONFLICT(email) DO NOTHING RETURNING id',[$email]))
+  throw new DomainException('Questo indirizzo è già associato a un account o a un’iscrizione.');
+
+ $accounts='SELECT id FROM portal_accounts WHERE identity_email=?';
+ $person="(portal_account_id IN ($accounts) OR (portal_account_id IS NULL AND lower(btrim(email))=?))";
+ query("SELECT id FROM events WHERE id IN (SELECT event_id FROM people WHERE $person
+  UNION SELECT event_id FROM event_waitlist WHERE account_id IN ($accounts)) ORDER BY id FOR UPDATE",
+  [$previous,$previous,$previous]);
+ query("UPDATE people SET email=? WHERE $person",[$email,$previous,$previous]);
+ query('UPDATE portal_accounts SET email=?,email_unverified=true,password_version=password_version+1 WHERE identity_email=?',
+  [$email,$previous]);
+ query('UPDATE users SET email=?,version=version+1 WHERE identity_email=?',[$email,$previous]);
+ // The immediate foreign keys use the email; keep the directory ID after moving their references.
+ query('DELETE FROM portal_identities WHERE id=?',[$identity['id']]);
+ query('UPDATE portal_identities SET id=? WHERE email=?',[$identity['id'],$email]);
+ query('DELETE FROM participant_applications WHERE email=?',[$previous]);
+ query("DELETE FROM mail_outbox WHERE kind='code' AND recipient IN (?,?) AND expires_at>clock_timestamp()",[$previous,$email]);
+ query("UPDATE mail_outbox SET state='expired',payload=NULL,lease=NULL,lease_until=NULL
+  WHERE lower(btrim(recipient))=? AND state IN ('queued','processing')
+   AND kind IN ('registration','cancellation','reminder','waitlist')",[$previous]);
+ audit('indirizzo email utente aggiornato');
 }
 
 function deleteGlobalUser(int $identityId,int $adminId,int $listPage=0): never {
