@@ -28,6 +28,32 @@ function emailCodeChallenge(string $purpose,string $address,array $settings=[]):
  return $challenge+['hash'=>emailCodeHash($challenge,$code),'code'=>$code];
 }
 
+function queueAccessEmailCode(array $settings,array $challenge): int {
+ $product=PRODUCT_NAME;
+ $body=<<<TEXT
+Hai richiesto di accedere a $product, il portale
+per la gestione degli eventi delle community.
+
+Il tuo codice di verifica è:
+
+{$challenge['code']}
+
+Il codice è valido per {$challenge['minutes']} minuti e può essere
+utilizzato una sola volta.
+
+Inseriscilo nella pagina di accesso che hai
+aperto nel browser.
+
+Se non hai richiesto tu questo codice, puoi
+ignorare questa comunicazione.
+
+Non condividere il codice con altre persone.
+
+Il team di $product
+TEXT;
+ return queuePortalMail($settings,'code',$challenge['email'],$product.' - Il tuo codice di accesso',$body,$challenge['expires']);
+}
+
 function queueEmailCode(array $settings,array $challenge,string $subject,string $intro): int {
  return queuePortalMail($settings,'code',$challenge['email'],$subject,
   "$intro: ".$challenge['code'].".\n\nScade tra ".$challenge['minutes'].

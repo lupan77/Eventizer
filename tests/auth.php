@@ -10,6 +10,12 @@ function checkAuth(bool $condition,string $message): void {
  if(!$condition)throw new RuntimeException($message);
 }
 
+function queuePortalMail(array $settings,string $kind,string $recipient,string $subject,string $body,int $expires): int {
+ global $queuedMail;
+ $queuedMail=compact('kind','recipient','subject','body','expires');
+ return 1;
+}
+
 foreach(['Abcdefg1!','abcdefgh1!','Abcdefghi!','Abcdefgh12','Abcdefgh1/'] as $weak){
  $_POST['password']=$weak;
  try{
@@ -30,6 +36,36 @@ checkAuth(preg_match('/\A[0-9]{6}\z/',$reset['code'])===1,'The code must have ex
 checkAuth(abs($reset['expires']-time()-420)<=1,'The default email code lifetime must be seven minutes.');
 $configured=emailCodeChallenge('access','participant@example.test',['code_minutes'=>9]);
 checkAuth(abs($configured['expires']-time()-540)<=1,'New email codes must use the configured lifetime.');
+$access=emailCodeChallenge('access','participant@example.test');
+queueAccessEmailCode([],['code'=>'012345']+$access);
+checkAuth($queuedMail===[
+ 'kind'=>'code','recipient'=>$access['email'],'subject'=>'Eventizer - Il tuo codice di accesso',
+ 'body'=><<<'TEXT'
+Hai richiesto di accedere a Eventizer, il portale
+per la gestione degli eventi delle community.
+
+Il tuo codice di verifica è:
+
+012345
+
+Il codice è valido per 7 minuti e può essere
+utilizzato una sola volta.
+
+Inseriscilo nella pagina di accesso che hai
+aperto nel browser.
+
+Se non hai richiesto tu questo codice, puoi
+ignorare questa comunicazione.
+
+Non condividere il codice con altre persone.
+
+Il team di Eventizer
+TEXT,
+ 'expires'=>$access['expires'],
+],'The access email must preserve the code, copy, and expiry sent to the queue.');
+queueAccessEmailCode(['code_minutes'=>9],$configured);
+checkAuth(str_contains($queuedMail['body'],"{$configured['code']}\n\nIl codice è valido per 9 minuti")&&
+ $queuedMail['expires']===$configured['expires'],'The access email must report the lifetime of the issued code.');
 foreach(['0','11','7.5',''] as $invalid){
  try{
   emailCodeMinutes(['code_minutes'=>$invalid]);
