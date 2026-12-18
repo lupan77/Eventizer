@@ -38,10 +38,10 @@ if(isset($argv[1])){
  }elseif($argv[1]==='manage'){
   $_GET=['i'=>$argv[2]];
   management($route,false);
- }elseif($argv[1]==='change-email'){
-  if(isset($argv[4]))$_SESSION=['uid'=>$argv[4],'version'=>$argv[5]];
+ }elseif($argv[1]==='save-profile'){
+  if(isset($argv[5]))$_SESSION=['uid'=>$argv[5],'version'=>$argv[6]];
   $_GET=['i'=>$argv[2]];
-  $_POST=['action'=>'change-email','email'=>$argv[3]];
+  $_POST=['action'=>'save-profile','email'=>$argv[3],'fullname'=>$argv[4]];
   try{management($route,true);}
   catch(DomainException $ex){error(400,$ex->getMessage());}
  }elseif(in_array($argv[1],['stand-admin','stand-admin-view'],true)){
@@ -58,7 +58,7 @@ if(isset($argv[1])){
   }
  }else{
   $_GET=['a'=>$argv[2]];
-  $_POST=['fullname'=>'New Member','staff_events'=>$argv[1]==='staff'||$argv[1]==='combined'?array_slice($argv,3,1):[]];
+  $_POST=['staff_events'=>$argv[1]==='staff'||$argv[1]==='combined'?array_slice($argv,3,1):[]];
   if($argv[1]==='combined')$_POST+=['active'=>'1','organizer_events'=>[$argv[4]]];
   if($argv[1]==='desk-sponsor')$_POST+=['active'=>'1','desks'=>[$argv[3]],'stands'=>[$argv[4]]];
   if($argv[1]==='sponsor')$_POST+=['active'=>'1','stands'=>[$argv[3]]];
@@ -139,7 +139,7 @@ checkRoles(str_contains(rolesRequest('directory','staff@example.test'),'staff@ex
  'Email search must work with and without JavaScript and report unmatched queries.');
 $editor=rolesRequest('manage',(string)$identity);
 checkRoles(str_contains($editor,'Ruolo staff per evento')&&str_contains($editor,'Second event · '.formatEventTime($other['start_at']))&&
- str_contains($editor,'name="staff_events[]"')&&substr_count($editor,'>Salva utente<')===1&&
+ str_contains($editor,'name="staff_events[]"')&&substr_count($editor,'>Salva ruoli<')===1&&
  !str_contains($editor,'Salva assegnazioni Staff')&&!str_contains($editor,'staff-event-assignments'),
  'The Manage form must show the Staff options under the same save button as the operational roles.');
 $sponsorPerson=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered,registration_kind)
@@ -287,28 +287,47 @@ $legacy=one("INSERT INTO people(event_id,first_name,last_name,email,badge,regist
  VALUES(?,'New','Member',?,?,true) RETURNING id",[$otherId,$previous,bin2hex(random_bytes(16))]);
 query("INSERT INTO mail_outbox(transport,kind,recipient,state,expires_at)
  VALUES('graph','code',?,'accepted',clock_timestamp()+interval '5 minutes')",[$previous]);
-checkRoles(str_contains(rolesRequest('manage',(string)$identity),'Salva email')&&
- !str_contains(rolesRequest('manage',(string)one('SELECT id FROM portal_identities WHERE email=?',['operator@example.test'])['id']),'Salva email'),
- 'Only a portal profile must show the email change form.');
+$page=rolesRequest('manage',(string)$identity);
+$document=new DOMDocument();
+$document->loadHTML($page,LIBXML_NOERROR|LIBXML_NOWARNING);
+$profileLayout=new DOMXPath($document);
+$profileBox='//div[contains(@class,"managed-profile")]/section[1]';
+checkRoles($profileLayout->evaluate('count('.$profileBox.'/form/div[@class="split"][label/input[@name="fullname"]][label/input[@name="email"]])')===1.0&&
+ $profileLayout->evaluate('count('.$profileBox.'/form/button[text()="Salva"])')===1.0&&
+ $profileLayout->evaluate('count('.$profileBox.'/following-sibling::section/h2)')===1.0&&
+ $profileLayout->evaluate('count('.$profileBox.'/../following-sibling::section/form[not(.//input[@name="fullname" or @name="email"])][button="Salva ruoli"])')===1.0&&
+ !str_contains(rolesRequest('manage',(string)one('SELECT id FROM portal_identities WHERE email=?',['operator@example.test'])['id']),'value=save-profile'),
+ 'Only a portal profile must group name and email under one save, next to participation and separate from roles.');
 foreach(['incorrect'=>'indirizzo email valido','admin@example.test'=>'già associato'] as $address=>$message){
- checkRoles(str_contains(rolesRequest('change-email',(string)$identity,$address),$message)&&
-  portalAccount($previous,false)!==null,'An invalid or duplicate address must leave the account unchanged.');
+ checkRoles(str_contains(rolesRequest('save-profile',(string)$identity,$address,'Ada Corrected'),$message)&&
+  portalAccount($previous,false)['first_name']===$profile['first_name']&&
+  one('SELECT name FROM users WHERE id=?',[$promoted])['name']==='New Member',
+  'An invalid or duplicate address must not change the email or name.');
 }
-checkRoles(str_contains(rolesRequest('change-email',(string)$identity,$newAddress,(string)$promoted,(string)$staffVersion),
+checkRoles(str_contains(rolesRequest('save-profile',(string)$identity,$newAddress,'Ada Corrected',(string)$promoted,(string)$staffVersion),
  'riservata agli amministratori')&&portalAccount($previous,false)!==null,'A non-admin must not be able to change the email.');
 query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,?)',[$promoted,$otherId]);
-rolesRequest('change-email',(string)$identity,' Corrected@Example.Test ');
+rolesRequest('save-profile',(string)$identity,' Corrected@Example.Test ','Ada Corrected');
 $updated=portalAccount($newAddress,false);
 checkRoles($updated&&$updated['id']===$profile['id']&&flag($updated['email_unverified'])&&
+ $updated['first_name']==='Ada'&&$updated['last_name']==='Corrected'&&
  (int)$updated['password_version']>(int)$profile['password_version']&&portalAccount($previous,false)===null&&
  one('SELECT email FROM portal_identities WHERE id=?',[$identity])['email']===$newAddress&&
  !one('SELECT 1 FROM portal_identities WHERE email=?',[$previous]),
- 'The normalized address must replace the old one without changing the account or directory ID.');
+ 'One save must update the name and normalized email without changing the account or directory ID.');
 checkRoles(one('SELECT badge,registration_kind,registered,eligible,email FROM people WHERE id=?',[$sponsorPerson])===
  ($registration+['email'=>$newAddress])&&one('SELECT email FROM people WHERE id=?',[$legacy['id']])['email']===$newAddress&&
- one('SELECT email,version FROM users WHERE id=?',[$promoted])===['email'=>$newAddress,'version'=>$staffVersion+1]&&
+ one('SELECT email,name,version FROM users WHERE id=?',[$promoted])===['email'=>$newAddress,'name'=>'Ada Corrected','version'=>$staffVersion+1]&&
  one('SELECT 1 FROM event_organizers WHERE user_id=? AND event_id=?',[$promoted,$otherId])!==null&&
  !one("SELECT 1 FROM mail_outbox WHERE kind='code' AND recipient=?",[$previous]),
  'Bookings and roles must be preserved while old operational sessions and codes expire.');
+
+$portalOnly='zz01@example.test';
+$portalOnlyId=one('SELECT id FROM portal_identities WHERE email=?',[$portalOnly])['id'];
+rolesRequest('save-profile',(string)$portalOnlyId,$portalOnly,'Elena De Rossi');
+$portalOnlyProfile=portalAccount($portalOnly,false);
+checkRoles($portalOnlyProfile['last_name']==='De Rossi'&&!flag($portalOnlyProfile['email_unverified'])&&
+ !one('SELECT id FROM users WHERE identity_email=?',[$portalOnly]),
+ 'A name-only save must persist for a portal-only profile without changing email verification or creating an operator.');
 
 echo "Event registration role integration checks passed.\n";
