@@ -34,7 +34,22 @@ try{
   $count++;
   return true;
  };
- while($count<100&&microtime(true)<$deadline&&$processPortalMail(true)){}
+ $processCampaign=static function()use(&$count,$settings,$deadline): bool {
+  if($count>=100||microtime(true)>=$deadline)return false;
+  $campaign=processCampaignMail($settings);
+  if($campaign===null)return false;
+  if(in_array($campaign,['failed','queued','uncertain'],true))
+   recordMailWorkerError('Errore di invio di una comunicazione. Controlla il rapporto in Comunicazioni.');
+  $count++;
+  if(in_array($campaign,['accepted','failed','queued','uncertain'],true)&&microtime(true)+2.5<$deadline)usleep(2500000);
+  return true;
+ };
+ $turn=is_file(MAIL_WORKER_TURN)?require MAIL_WORKER_TURN:[];
+ $campaignFirst=($turn['next']??'portal')==='campaign';
+ setupWrite(['next'=>$campaignFirst?'portal':'campaign'],MAIL_WORKER_TURN);
+ mailWorkerRound($processCampaign,static function()use($deadline,$processPortalMail){
+  return microtime(true)<$deadline&&$processPortalMail(true);
+ },$campaignFirst);
  try{
   $eventErrors=queueEventOperations($deadline);
  }catch(Throwable $exception){
@@ -51,13 +66,9 @@ try{
  }
  foreach($eventErrors as $detail)fwrite(STDERR,'AMV: '.$detail."\n");
  while($count<100&&microtime(true)<$deadline){
-  if($processPortalMail())continue;
-  $campaign=processCampaignMail($settings);
-  if($campaign===null)break;
-  if(in_array($campaign,['failed','queued','uncertain'],true))
-   recordMailWorkerError('Errore di invio di una comunicazione. Controlla il rapporto in Comunicazioni.');
-  $count++;
-  if(in_array($campaign,['accepted','failed','queued','uncertain'],true)&&microtime(true)+2.5<$deadline)usleep(2500000);
+  if(!mailWorkerRound($processCampaign,static function()use(&$count,$deadline,$processPortalMail){
+   return $count<100&&microtime(true)<$deadline&&$processPortalMail();
+  }))break;
  }
  if($count)fwrite(STDOUT,"Email elaborate: ".$count."\n");
  if($eventErrors){

@@ -4,8 +4,20 @@ defined('AMV') || exit;
 
 const MAIL_WORKER_SUCCESS=STORAGE.'/mail-worker-success.php';
 const MAIL_WORKER_ERROR=STORAGE.'/mail-worker-error.php';
+const MAIL_WORKER_TURN=STORAGE.'/mail-worker-turn.php';
 const MAIL_WORKER_STALE_SECONDS=180;
 const MAIL_CODE_WARNING_SECONDS=120;
+
+function mailWorkerRound(callable $campaign,callable $portal,bool $campaignFirst=true): bool {
+ if($campaignFirst){
+  $campaignProcessed=$campaign();
+  $portalProcessed=$portal();
+ }else{
+  $portalProcessed=$portal();
+  $campaignProcessed=$campaign();
+ }
+ return $campaignProcessed||$portalProcessed;
+}
 
 function mailQueueStatus(): array {
  $queue=one("SELECT floor(extract(epoch FROM statement_timestamp()-min(created_at))) AS oldest_seconds,

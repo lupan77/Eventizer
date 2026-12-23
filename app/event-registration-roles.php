@@ -39,10 +39,12 @@ function registerEventRole(array $event,array $user,string $role,bool $notify=tr
   }else{
    $account=one('SELECT id,first_name,last_name,company,job FROM portal_accounts
     WHERE identity_email=? AND NOT test_only AND NOT email_unverified',[$address]);
-   $names=preg_split('/\s+/u',trim($user['name']),2);
+   $complete=$account&&$account['first_name']!==''&&$account['last_name']!=='';
+   $first=$complete?$account['first_name']:($user['first_name']??$user['name']);
+   $last=$complete?$account['last_name']:($user['last_name']??'');
    $person=one('INSERT INTO people(event_id,first_name,last_name,email,company,job,badge,portal_account_id,
     registered,sharing,staff_questions_pending,admin_auto_enrolled) VALUES(?,?,?,?,?,?,?,?,true,true,?,?) RETURNING *',
-    [$event['id'],($account['first_name']??'')?:($names[0]??''),($account['last_name']??'')?:($names[1]??''),
+    [$event['id'],$first,$last,
      $address,$account['company']??'',$account['job']??'',bin2hex(random_bytes(16)),$account['id']??null,
      (int)$questions,(int)$automatic]);
   }

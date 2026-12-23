@@ -35,11 +35,6 @@ function operatingAccountExists(string $email): bool {
  return one('SELECT 1 FROM users WHERE identity_email=? AND active AND NOT test_only LIMIT 1',[$email])!==null;
 }
 
-function operatingName(string $name): array {
- $names=preg_split('/\s+/u',trim($name),2)?:[];
- return ['first_name'=>$names[0]??'','last_name'=>$names[1]??''];
-}
-
 function saveParticipantProfile(string $email,bool $test,array $details): void {
  query("INSERT INTO portal_accounts(email,test_only,first_name,last_name,company,job,linkedin)
   VALUES(?,?,?,?,?,?,?) ON CONFLICT(email,test_only) DO UPDATE
@@ -72,8 +67,8 @@ function signInPortalOperator(array $staff,bool $adminMfaVerified=false): void {
   query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$email]);
   if(!one('SELECT 1 FROM users WHERE id=? AND version=? AND active AND NOT test_only',[$staff['id'],$staff['version']]))
    error(403,'Credenziali non più valide. Accedi di nuovo.');
-  if(!$adminMfaVerified)return verifiedParticipantAccount($email,operatingName($staff['name']));
-  saveParticipantProfile($email,false,operatingName($staff['name']));
+  if(!$adminMfaVerified)return verifiedParticipantAccount($email,[]);
+  saveParticipantProfile($email,false,[]);
   return portalAccount($email,false)??error(404,'Profilo non disponibile.');
  });
  signIn($staff,['admin_mfa_verified'=>$adminMfaVerified]);
@@ -285,8 +280,8 @@ function participantEntry(string $route,bool $isPost): void {
    flash('Non risulta un account per questa email. Completa la registrazione.');
    amvRedirect('participant-register');
   }
-  $first=$register?field('first_name',100):'';
-  $last=$register?field('last_name',100):'';
+  $first=$register?nameField('first_name'):'';
+  $last=$register?nameField('last_name'):'';
   if($register&&($first===''||$last===''))throw new DomainException('Inserisci nome e cognome.');
   $company=$register?field('company',160):'';
   $job=$register?field('job',160):'';

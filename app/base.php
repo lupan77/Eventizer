@@ -15,6 +15,12 @@ function field(string $name,int $limit=500): string {
  $v=$_POST[$name]??''; if(!is_string($v) || strlen($v)>$limit) throw new DomainException('Controlla la lunghezza dei campi.');
  return trim($v);
 }
+function nameField(string $name): string {
+ $value=field($name,400);
+ if(!mb_check_encoding($value,'UTF-8')||str_contains($value,"\0")||mb_strlen($value,'UTF-8')>100)
+  throw new DomainException('Controlla la lunghezza e il contenuto di nome e cognome.');
+ return $value;
+}
 function inputPassword(string $name,int $limit=72): string {
  $v=$_POST[$name]??''; if(!is_string($v) || strlen($v)>$limit || str_contains($v,"\0")) throw new DomainException('Password non valida.');
  return $v;

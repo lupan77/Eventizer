@@ -12,7 +12,7 @@ function participantDetailFields(array $details): string {
 }
 
 function participantDetailInput(): array {
- $details=['first_name'=>field('first_name',100),'last_name'=>field('last_name',100),'company'=>field('company',160),'job'=>field('job',160)];
+ $details=['first_name'=>nameField('first_name'),'last_name'=>nameField('last_name'),'company'=>field('company',160),'job'=>field('job',160)];
  if($details['first_name']===''||$details['last_name']==='')throw new DomainException('Inserisci nome e cognome.');
  return $details;
 }
