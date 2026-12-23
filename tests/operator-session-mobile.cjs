@@ -35,9 +35,49 @@ async function queueScan(page, badge) {
     await page.waitForFunction(() => document.querySelector("#desk-pending").textContent.includes(": 1."));
 }
 
+async function checkPageTitleSizes(browser) {
+    for (const width of [320, 768, 1440]) {
+        const context = await browser.newContext({viewport: {width, height: 900}});
+        try {
+            const page = await context.newPage();
+            await page.goto(`${origin}/eventi`);
+            const reference = await page.locator("#eventi h1").evaluate(element => getComputedStyle(element).fontSize);
+            for (const [path, selector] of [
+                ["/", ".banner-copy h1"],
+                ["/privacy", "main h1"],
+                ["/accedi", "main h1"],
+                ["/eventi/event", ".event-intro h1"],
+            ]) {
+                await page.goto(`${origin}${path}`);
+                assert.equal(await page.locator(selector).first().evaluate(element => getComputedStyle(element).fontSize),
+                    reference, `${path} title must match the catalog at ${width}px`);
+            }
+            const sizes = await page.evaluate(() => {
+                const fixture = document.createElement("div");
+                fixture.innerHTML = '<div class="participant-area-header"><h1>Profilo</h1></div>' +
+                    '<div class="booking-detail"><h1>Iscrizione</h1></div>' +
+                    '<h1 class="stand-logo-card">Stand</h1>' +
+                    '<div class="banner-track"><div class="banner-copy"><h2>Banner</h2></div></div>' +
+                    '<div class="hero"><h1>Home</h1></div><h1>Fotocamera</h1>';
+                document.body.classList.add("desk-camera-page");
+                document.querySelector("main").append(fixture);
+                const result = Array.from(fixture.querySelectorAll("h1,h2"),
+                    element => getComputedStyle(element).fontSize);
+                fixture.remove();
+                document.body.classList.remove("desk-camera-page");
+                return result;
+            });
+            assert(sizes.every(size => size === reference), `Special page titles must match at ${width}px: ${sizes}`);
+        } finally {
+            await context.close();
+        }
+    }
+}
+
 async function main() {
     const browser = await chromium.launch({executablePath: process.env.CHROME_BIN || undefined});
     try {
+        await checkPageTitleSizes(browser);
         const context = await browser.newContext(devices["Pixel 7"]);
         const page = await context.newPage();
         const freshHash = createHash("sha256").update(freshBadge).digest("hex");
