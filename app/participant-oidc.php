@@ -526,9 +526,10 @@ function participantOidcButtons(string $action,string $source): string {
   $buttons.=post('participant-oidc-start').'<input type=hidden name=provider value="'.h($provider).'">'.
    '<input type=hidden name=action value="'.h($action).'">'.
    '<input type=hidden name=source value="'.h($source).'">'.
-   '<button class=secondary>Continua con '.h($label).'</button></form>';
+   '<button class="secondary oidc-provider-button"><img src="'.h(asset('oidc-'.$provider.'.svg')).
+   '" alt="" aria-hidden=true width=24 height=24><span>Continua con '.h($label).'</span></button></form>';
  }
- return $buttons===''?'':'<div class=oidc-options><p>Oppure</p><div class=row>'.$buttons.'</div></div>';
+ return $buttons===''?'':'<div class=oidc-options><p class=oidc-divider>oppure</p><div class=oidc-providers>'.$buttons.'</div></div>';
 }
 
 function participantOidcAdminPage(bool $isPost): void {

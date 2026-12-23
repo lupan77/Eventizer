@@ -356,12 +356,19 @@ function participantEntry(string $route,bool $isPost): void {
  $optional=$register?'<div class=split>'.
   in('Azienda, associazione o community (facoltativo)','company','','text',false,'autocomplete=organization maxlength=160').
   in('Ruolo (facoltativo)','job','','text',false,'autocomplete=organization-title maxlength=160').'</div>'.linkedinProfileField(''):'';
- $body=heading($title,participantEventContext($event)).'<section class="surface setup"><p>'.h($intro).'</p>'.
-  post($route).($register&&$event?'<input type=hidden name=signup_context value="'.h($signupContext).'">':'').
+ $entryForm=post($route).($register&&$event?'<input type=hidden name=signup_context value="'.h($signupContext).'">':'').
   $fields.in('Email','email',$prefill,'email',true,'autocomplete=email').$optional.
   ($register&&$collaudo?newPasswordInput('Password'):'').
-  button($register?$registerLabel:'Continua').'</form>'.$accountActions.'</section>'.
-  participantOidcButtons($register?'register':'login',$route);
+  button($register?$registerLabel:'Continua',$register?'':'participant-login-submit').'</form>';
+ $socialOptions=participantOidcButtons($register?'register':'login',$route);
+ if($register){
+  $body=heading($title,participantEventContext($event)).'<section class="surface setup"><p>'.h($intro).'</p>'.
+   $entryForm.$accountActions.'</section>'.$socialOptions;
+ }else{
+  $body='<section class="surface setup participant-login-card">'.heading($title,participantEventContext($event)).
+   '<p class=participant-login-intro>'.h($intro).'</p>'.$entryForm.$socialOptions.
+   '<p class=participant-login-account>Non hai un account? '.a($otherRoute,$registerLabel).'</p></section>';
+ }
  page($title,$body);
 }
 

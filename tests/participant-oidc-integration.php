@@ -387,6 +387,33 @@ try{
  $GLOBALS['route']='participant-oidc-merge';
  $GLOBALS['portalSchemaReady']=false;
  $_SESSION=[];
+ $GLOBALS['area']='public';
+ $GLOBALS['route']='participant-login';
+ ob_start();
+ participantEntry('participant-login',false);
+ $loginHtml=ob_get_clean();
+ $loginDocument=new DOMDocument();
+ $loginDocument->loadHTML('<?xml encoding="UTF-8">'.$loginHtml,LIBXML_NOERROR|LIBXML_NOWARNING);
+ $loginXpath=new DOMXPath($loginDocument);
+ $loginCard='//section[contains(concat(" ",normalize-space(@class)," ")," participant-login-card ")]';
+ checkOidc($loginXpath->query($loginCard.'//input[@name="email" and @type="email"]')->length===1&&
+  $loginXpath->query($loginCard.'//button[contains(@class,"participant-login-submit")]')->length===1&&
+  $loginXpath->query($loginCard.'//button[contains(@class,"oidc-provider-button")]/img[@alt="" and @aria-hidden="true"]')->length===3,
+  'Login must keep email first and render available branded providers within one card.');
+ foreach(PARTICIPANT_OIDC_PROVIDER_NAMES as $provider){
+  checkOidc($loginXpath->query($loginCard.'//form[input[@name="provider" and @value="'.$provider.'"]]'.
+   '/input[@name="action" and @value="login"]')->length===1,
+   'Each branded button must retain its provider and login action.');
+ }
+ query("UPDATE portal_oidc_provider_settings SET enabled=false WHERE provider='google'");
+ $filteredButtons=participantOidcButtons('login','participant-login');
+ checkOidc(!str_contains($filteredButtons,'oidc-google.svg')&&str_contains($filteredButtons,'oidc-microsoft.svg'),
+  'Disabled providers must not appear in the branded login options.');
+ query("UPDATE portal_oidc_settings SET enabled=false WHERE singleton");
+ checkOidc(participantOidcButtons('login','participant-login')==='',
+  'No social controls or separator should appear when social login is disabled.');
+ query("UPDATE portal_oidc_settings SET enabled=true WHERE singleton");
+ query("UPDATE portal_oidc_provider_settings SET enabled=true WHERE provider='google'");
  query('UPDATE portal_oidc_settings SET allow_registration=false WHERE singleton');
  try{
   participantOidcCreateAccount('google','https://accounts.google.com','blocked-registration',

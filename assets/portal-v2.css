@@ -375,6 +375,22 @@ main.account-entry { max-width:675px; }
 .account-entry .page-head { text-align:center; }
 .account-entry .split { align-items:end; }
 .account-entry .account-actions { margin-top:.9rem; }
+.participant-login-card{width:min(100%,480px);padding:clamp(20px,4vw,32px)}
+.participant-login-card .page-head{margin:0 0 12px}
+.participant-login-card h1{font-size:clamp(1.7rem,4vw,2.1rem)}
+.participant-login-intro{text-align:center;color:var(--muted);margin-bottom:24px}
+.participant-login-card input[type=email]{min-height:54px}
+.participant-login-submit{width:100%;min-height:54px}
+.participant-login-account{text-align:center;margin:24px 0 0;color:var(--muted)}
+.participant-login-account a{font-weight:650}
+.oidc-options{width:100%;max-width:675px;margin:24px auto 0}
+.oidc-divider{display:flex;align-items:center;gap:14px;color:var(--muted);font-size:.88rem;margin:0 0 20px}
+.oidc-divider::before,.oidc-divider::after{content:"";height:1px;flex:1;background:var(--line)}
+.oidc-providers{display:grid;gap:12px}
+.oidc-providers form{margin:0}
+.oidc-provider-button{width:100%;min-height:54px;gap:12px}
+.oidc-provider-button img{flex:none}
+.oidc-provider-button span{min-width:0}
 .participant-code-message,.participant-code-submit,.participant-code-retry{text-align:center}
 .participant-code-message em{font-size:calc(1em - 2pt)}
 .participant-code-retry a{font-size:calc(1em - 1pt);text-decoration:none}
