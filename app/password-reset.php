@@ -85,7 +85,9 @@ function updatePasswordFromCode(array $challenge,string $hash): bool {
     WHERE id=? AND version=? AND identity_email=? AND active AND NOT test_only AND '.
     ($setup?'password_hash IS NULL':'password_hash IS NOT NULL'),
     [$hash,$account['id'],$account['version'],$address]);
-  return $updated->rowCount()===1;
+  if($updated->rowCount()!==1)return false;
+  confirmParticipantEmail($address);
+  return true;
  });
 }
 

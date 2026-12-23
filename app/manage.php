@@ -104,7 +104,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
  $assignedOrganizer=$uid?array_column(rows('SELECT event_id FROM event_organizers WHERE user_id=?',[$uid]),'event_id','event_id'):[];
  $assignedStaff=$targetEmail!==null&&!$test&&!flag($u['admin']??false)?array_column(rows("SELECT DISTINCT p.event_id FROM people p
   JOIN events e ON e.id=p.event_id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
-  WHERE ".eventRegistrationIdentity()."=? AND p.registered AND p.eligible AND (p.assigned_staff OR p.registration_kind='staff') AND ".ROLE_ASSIGNABLE_EVENT,
+  WHERE ".eventRegistrationIdentity()."=? AND ".eventRoleLegacyEligible()." AND p.registered AND p.eligible AND (p.assigned_staff OR p.registration_kind='staff') AND ".ROLE_ASSIGNABLE_EVENT,
   [$targetEmail]),'event_id','event_id'):[];
  $assignmentId=id('assegna');
  $assignment=null;
@@ -369,11 +369,12 @@ function replaceManagedPortalEmail(array $identity,string $email): void {
   throw new DomainException('Questo indirizzo è già associato a un account o a un’iscrizione.');
 
  $accounts='SELECT id FROM portal_accounts WHERE identity_email=?';
- $person="(portal_account_id IN ($accounts) OR (portal_account_id IS NULL AND lower(btrim(email))=?))";
+ $person="(portal_account_id IN ($accounts) OR (portal_account_id IS NULL AND lower(btrim(email))=?
+  AND EXISTS(SELECT 1 FROM portal_accounts WHERE identity_email=? AND NOT test_only AND NOT email_unverified)))";
  query("SELECT id FROM events WHERE id IN (SELECT event_id FROM people WHERE $person
   UNION SELECT event_id FROM event_waitlist WHERE account_id IN ($accounts)) ORDER BY id FOR UPDATE",
-  [$previous,$previous,$previous]);
- query("UPDATE people SET email=? WHERE $person",[$email,$previous,$previous]);
+  [$previous,$previous,$previous,$previous]);
+ query("UPDATE people SET email=? WHERE $person",[$email,$previous,$previous,$previous]);
  query('UPDATE portal_accounts SET email=?,email_unverified=true,password_version=password_version+1 WHERE identity_email=?',
   [$email,$previous]);
  query('UPDATE users SET email=?,version=version+1 WHERE identity_email=?',[$email,$previous]);

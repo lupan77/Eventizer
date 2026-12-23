@@ -141,6 +141,31 @@ $created=portalAccount('new-operator@example.test',false);
 checkRoles($created&&$created['first_name']==='Maria Luisa'&&$created['last_name']==='De Rossi'&&flag($created['email_unverified'])&&
  one("SELECT name FROM users WHERE identity_email='new-operator@example.test'")['name']==='Maria Luisa De Rossi',
  'New operators must have distinct names without claiming that their email is verified.');
+$unrelated=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,assigned_staff)
+ VALUES(?,'Unrelated','Legacy',?,?,true,true) RETURNING id",[$otherId,$created['email'],bin2hex(random_bytes(16))]);
+atomic(fn()=>registerEventStaff($other,['name'=>'Maria Luisa De Rossi','identity_email'=>$created['identity_email']],false));
+$newRegistration=one('SELECT id,portal_account_id FROM people WHERE event_id=? AND portal_account_id=?',[$otherId,$created['id']]);
+[$owner,$ownerArgs]=participantBookingOwner($created['identity_email']);
+$pendingMail=one("SELECT id FROM mail_outbox WHERE recipient=? AND kind='registration' ORDER BY id DESC LIMIT 1",[$created['email']]);
+$deliveries=[];
+$deliver=static function(string $to)use(&$deliveries){$deliveries[]=$to;};
+checkRoles($newRegistration&&one('SELECT 1 FROM people p WHERE p.id=? AND '.$owner,[$newRegistration['id'],...$ownerArgs])&&
+ flag(one('SELECT assigned_staff FROM people WHERE id=?',[$unrelated['id']])['assigned_staff'])&&
+ processOneMail(['mode'=>'graph'],(int)$pendingMail['id'],$deliver)===null&&!$deliveries,
+ 'A new operator registration must be linked without claiming legacy records, and its ticket must wait for email verification.');
+atomic(fn()=>saveStaffEventAssignments(['identity_email'=>$created['identity_email']],[],[$otherId=>$otherId]));
+checkRoles(flag(one('SELECT assigned_staff FROM people WHERE id=?',[$unrelated['id']])['assigned_staff'])&&
+ !flag(one('SELECT assigned_staff FROM people WHERE id=?',[$newRegistration['id']])['assigned_staff']),
+ 'Removing an unverified operator assignment must not modify a legacy registration.');
+atomic(fn()=>registerEventStaff($other,['name'=>'Maria Luisa De Rossi','identity_email'=>$created['identity_email']],false));
+$codeMail=enqueuePortalMail('live','code',$created['email'],'Code','Verification code',time()+300);
+checkRoles(processOneMail(['mode'=>'graph'],$codeMail,$deliver)['state']==='accepted'&&$deliveries===[$created['email']],
+ 'A held ticket must not prevent verification codes from being sent.');
+$deliveries=[];
+atomic(fn()=>verifiedParticipantAccount($created['identity_email'],[]));
+checkRoles(processOneMail(['mode'=>'graph'],(int)$pendingMail['id'],$deliver)['state']==='accepted'&&
+ $deliveries===[$created['email']],
+ 'The pending operator ticket must be delivered once the address is verified.');
 $legacyOperator=['name'=>'Gian Marco Bianchi','identity_email'=>'old-operator@example.test'];
 atomic(fn()=>registerEventStaff($other,$legacyOperator,false));
 checkRoles(one("SELECT first_name,last_name FROM people WHERE event_id=? AND email=?",[$otherId,$legacyOperator['identity_email']])===
@@ -431,5 +456,35 @@ checkRoles(one('SELECT first_name,last_name,email FROM people WHERE id=?',[$lega
  ['first_name'=>'Gian Marco','last_name'=>'Bianchi']&&
  one('SELECT name FROM users WHERE id=?',[$promoted])['name']==='Gian Marco Bianchi',
  'Changing email and opting in must update linked bookings and the operator, but not unverified legacy names.');
+
+$unverified=one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+ VALUES('unverified-legacy@example.test','New','Owner',true) RETURNING *");
+$unverifiedIdentity=one('SELECT id,email FROM portal_identities WHERE email=?',[$unverified['identity_email']]);
+$unverifiedLegacy=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered)
+ VALUES(?,'Legacy','Owner',?,?,true) RETURNING id",[$otherId,$unverified['email'],bin2hex(random_bytes(16))]);
+$linked=one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered)
+ VALUES(?,'New','Owner',?,?,?,true) RETURNING id",[$otherId,$unverified['email'],bin2hex(random_bytes(16)),$unverified['id']]);
+saveManagedPortalProfile($unverified,$unverifiedIdentity,'renamed-unverified@example.test','New','Owner',0,$admin,true,managedProfileVersion($unverified));
+atomic(fn()=>verifiedParticipantAccount('renamed-unverified@example.test',[]));
+[$owner,$ownerArgs]=participantBookingOwner('renamed-unverified@example.test');
+checkRoles(one('SELECT email FROM people WHERE id=?',[$unverifiedLegacy['id']])['email']===$unverified['email']&&
+ one('SELECT email FROM people WHERE id=?',[$linked['id']])['email']==='renamed-unverified@example.test'&&
+ !one('SELECT 1 FROM people p WHERE p.id=? AND '.$owner,[$unverifiedLegacy['id'],...$ownerArgs]),
+ 'Changing an unverified email must never transfer unrelated legacy registrations, even after verification.');
+
+$staleAccount=one("INSERT INTO portal_accounts(email,first_name,last_name)
+ VALUES('stale-booking@example.test','Old','Name') RETURNING *");
+$staleIdentity=one('SELECT id,email FROM portal_identities WHERE email=?',[$staleAccount['identity_email']]);
+saveManagedPortalProfile($staleAccount,$staleIdentity,$staleAccount['email'],'Corrected','Name',0,$admin,true,managedProfileVersion($staleAccount));
+$_POST=['registration_fields_version'=>eventRegistrationFieldVersion('participant',visibleRegistrationFields($other,'participant'))];
+try{
+ bookEvent($otherId,$staleAccount,$staleAccount,true);
+ throw new RuntimeException('An enrollment with stale profile data was accepted.');
+}catch(DomainException $ex){
+ checkRoles(str_contains($ex->getMessage(),'Il profilo è cambiato')&&
+  one('SELECT first_name FROM portal_accounts WHERE id=?',[$staleAccount['id']])['first_name']==='Corrected'&&
+  !one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=?',[$otherId,$staleAccount['id']]),
+  'A stale enrollment must not overwrite an administrator correction or create a booking.');
+}
 
 echo "Event registration role integration checks passed.\n";

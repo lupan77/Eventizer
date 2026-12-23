@@ -44,6 +44,8 @@ $hash=password_hash($password,PASSWORD_DEFAULT);
 query("INSERT INTO users(name,email,password_hash,admin) VALUES
  ('Desk','desk@example.test',?,false),('Other Desk','other@example.test',?,false),
  ('Sponsor','sponsor@example.test',?,false),('Admin','admin@example.test',?,true)",[$hash,$hash,$hash,$hash]);
+query("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+ VALUES('desk@example.test','Desk','Operator',true)");
 $versionBeforeMfa=(int)one('SELECT version FROM users WHERE id=4')['version'];
 query("INSERT INTO events(title,slug,venue,description,start_at,end_at,desk_open,sponsors_open,published) VALUES
  ('Event','event','Venue','',now(),now()+interval '1 day',true,true,true),
@@ -136,6 +138,8 @@ try{
  expectOperator($login[0]===303&&str_contains($headers,'Location: /desk/event/scansione-rapida')&&
   preg_match('/Set-Cookie: amv_operatore=[a-f0-9]{64};[^\n]*Max-Age=86[0-9]{3}; path=\/; secure; HttpOnly; SameSite=Lax/i',$headers)===1,
   'Desk login must return to the scanner and set a secure persistent cookie.');
+ expectOperator(one("SELECT 1 FROM portal_accounts WHERE identity_email='desk@example.test' AND NOT email_unverified AND verified_at IS NOT NULL")!==null,
+  'A successful Desk email-code login must verify the existing operator profile.');
  $token=$tokenHash();
  expectOperator(one("SELECT 1 FROM operator_tokens WHERE token_hash=? AND area='desk' AND event_id=1
   AND expires_at BETWEEN clock_timestamp()+interval '86395 seconds' AND clock_timestamp()+interval '24 hours'",[$token])!==null,

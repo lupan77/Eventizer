@@ -134,6 +134,20 @@ try{
  checkReset(!updatePasswordFromCode($setup,$oldHash)&&password_verify($oldPassword,portalAccount($pending,false)['password_hash']),
   'Setup must be single-use and leave the separate participant password unchanged.');
 
+ $newAdmin='unverified-admin@example.test';
+ query("INSERT INTO users(name,email,admin) VALUES('Unverified admin',?,true)",[$newAdmin]);
+ query("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified) VALUES(?,'New','Admin',true)",[$newAdmin]);
+ $newSetup=createPasswordResetChallenge($settings,$newAdmin,true);
+ $newCode='';
+ $result=processOneMail($settings,$newSetup['outbox_id'],transport:static function(string $to,string $subject,string $body)use(&$newCode){
+  if(preg_match('/\b([0-9]{6})\b/',$body,$match))$newCode=$match[1];
+ });
+ $_POST=['code'=>$newCode,'password'=>'OperatingPassword3!'];
+ checkReset(($result['state']??null)==='accepted'&&verifyEmailCode($newSetup)&&
+  updatePasswordFromCode($newSetup,makePassword('password'))&&
+  !flag(portalAccount($newAdmin,false)['email_unverified']),
+  'A successful first-password email challenge must also verify the operator profile.');
+
  $operator='desk@example.test';
  query("INSERT INTO users(name,email,password_hash) VALUES('Desk operator',?,?)",[$operator,$oldHash]);
  checkReset(createPasswordResetChallenge($settings,$operator)['account']===null&&!staffPasswordMatches($operator,$oldPassword),

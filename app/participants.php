@@ -46,6 +46,12 @@ function saveParticipantProfile(string $email,bool $test,array $details): void {
   [$email,(int)$test,$details['first_name']??'',$details['last_name']??'',$details['company']??'',$details['job']??'',$details['linkedin']??'']);
 }
 
+function confirmParticipantEmail(string $email): ?array {
+ return one('UPDATE portal_accounts SET email_unverified=false,verified_at=clock_timestamp(),
+  password_hash=NULL,password_version=password_version+1
+  WHERE identity_email=? AND NOT test_only AND email_unverified RETURNING *',[$email]);
+}
+
 function clearParticipantSession(): void {
  unset($_SESSION['participant'],$_SESSION['participant_challenge'],$_SESSION['participant_prefill'],
   $_SESSION['participant_return_event'],$_SESSION['participant_return_route'],$_SESSION['participant_return_invite'],$_SESSION['participant_return_room'],
@@ -422,11 +428,20 @@ function verifyParticipantCode(bool $isPost): void {
     $staff=$operators[0];
     if(['id'=>(int)$staff['id'],'version'=>(int)$staff['version']]===$identity&&
      !staffRequiresMfa($staff)&&staffLoginAllowed($staff,$context)){
-     unset($_SESSION['participant_challenge']);
-     if($context['route']!=='participant-staff')finishStaffLogin($staff,$context);
-     signInPortalOperator($staff);
-     revokeOperatorToken();
-     continueParticipantSignIn($context['event'],$context['destination'],$context['invite'],$context['room']);
+     $confirmed=atomic(function()use($address,$identity,$challenge){
+      query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$address]);
+      if(!emailCodeCurrent($challenge)||!one('SELECT 1 FROM users WHERE id=? AND version=? AND identity_email=?
+       AND active AND NOT test_only',[$identity['id'],$identity['version'],$address]))return false;
+      confirmParticipantEmail($address);
+      return true;
+     });
+     if($confirmed){
+      unset($_SESSION['participant_challenge']);
+      if($context['route']!=='participant-staff')finishStaffLogin($staff,$context);
+      signInPortalOperator($staff);
+      revokeOperatorToken();
+      continueParticipantSignIn($context['event'],$context['destination'],$context['invite'],$context['room']);
+     }
     }
    }
   }elseif($valid&&!$context&&($registration!==null||mailLoginEligible($address))){

@@ -84,6 +84,7 @@ foreach([true,false] as $selfService){
  checkSponsorSharing(!flag(one('SELECT announcements FROM portal_accounts WHERE id=?',[$account['id']])['announcements']),
   'Repeating an active booking must not re-enable event updates.');
  cancelEventBookings($event,[(int)$person['id']]);
+ $account=portalAccount($account['identity_email'],false);
  checkSponsorSharing(bookEvent($event,$account,$details,$selfService)&&
   one('SELECT sharing,sharing_registrants FROM people WHERE id=?',[$person['id']])===['sharing'=>true,'sharing_registrants'=>false],
   'Rebooking after cancellation must restore the check-in-only default.');

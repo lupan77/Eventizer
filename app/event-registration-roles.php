@@ -12,9 +12,14 @@ function registerEventStaff(array $event,array $user,bool $automatic): void {
  registerEventRole($event,$user,$automatic?'admin':'staff');
 }
 
+function eventRoleLegacyEligible(): string {
+ return "(p.portal_account_id IS NOT NULL OR NOT EXISTS(SELECT 1 FROM portal_accounts pending
+  WHERE pending.identity_email=lower(btrim(p.email)) AND NOT pending.test_only AND pending.email_unverified))";
+}
+
 function eventRolePersonPredicate(): string {
  return 'id IN (SELECT p.id FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
-  WHERE p.event_id=? AND '.eventRegistrationIdentity().'=?)';
+  WHERE p.event_id=? AND '.eventRegistrationIdentity().'=? AND '.eventRoleLegacyEligible().')';
 }
 
 function registerEventRole(array $event,array $user,string $role,bool $notify=true): void {
@@ -25,9 +30,13 @@ function registerEventRole(array $event,array $user,string $role,bool $notify=tr
  $automatic=$role==='admin';
  $address=$user['identity_email'];
  $identity=eventRegistrationIdentity();
+ $account=one('SELECT id,first_name,last_name,company,job,email_unverified FROM portal_accounts
+  WHERE identity_email=? AND NOT test_only',[$address]);
+ $unverified=$account&&flag($account['email_unverified']);
+ $owner=$unverified?'p.portal_account_id=?':"$identity=?";
  $registrations=rows("SELECT p.id,p.registered,p.eligible FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
-  WHERE p.event_id=? AND $identity=? ORDER BY (p.registered AND p.eligible) DESC,
-  (p.portal_account_id IS NOT NULL) DESC,p.id FOR UPDATE OF p",[$event['id'],$address]);
+  WHERE p.event_id=? AND $owner ORDER BY (p.registered AND p.eligible) DESC,
+  (p.portal_account_id IS NOT NULL) DESC,p.id FOR UPDATE OF p",[$event['id'],$unverified?$account['id']:$address]);
  $person=$registrations[0]??null;
  $registered=$person&&flag($person['eligible'])&&flag($person['registered']);
  if(!$registered){
@@ -37,8 +46,6 @@ function registerEventRole(array $event,array $user,string $role,bool $notify=tr
     staff_questions_pending=?,admin_auto_enrolled=? WHERE id=? RETURNING *",
     [bin2hex(random_bytes(16)),(int)$questions,(int)$automatic,$person['id']]);
   }else{
-   $account=one('SELECT id,first_name,last_name,company,job FROM portal_accounts
-    WHERE identity_email=? AND NOT test_only AND NOT email_unverified',[$address]);
    $complete=$account&&$account['first_name']!==''&&$account['last_name']!=='';
    $first=$complete?$account['first_name']:($user['first_name']??$user['name']);
    $last=$complete?$account['last_name']:($user['last_name']??'');
@@ -49,12 +56,15 @@ function registerEventRole(array $event,array $user,string $role,bool $notify=tr
      (int)$questions,(int)$automatic]);
   }
  }
- query("UPDATE people SET $column=true WHERE NOT $column AND ".eventRolePersonPredicate(),[$event['id'],$address]);
+ if($unverified)query("UPDATE people SET $column=true WHERE NOT $column AND id=?",[$person['id']]);
+ else query("UPDATE people SET $column=true WHERE NOT $column AND ".eventRolePersonPredicate(),[$event['id'],$address]);
  if(!$registered){
   query('DELETE FROM event_waitlist WHERE event_id=? AND account_id IN
    (SELECT id FROM portal_accounts WHERE identity_email=? AND NOT test_only)',[$event['id'],$address]);
-  if(!$automatic&&$notify)
-   queueRegistrationNotice($event,['email'=>$address,'first_name'=>$person['first_name'],'last_name'=>$person['last_name']],$person['badge']);
+  if(!$automatic&&$notify){
+   $mail=queueRegistrationNotice($event,['email'=>$address,'first_name'=>$person['first_name'],'last_name'=>$person['last_name']],$person['badge']);
+   if($unverified)query('UPDATE mail_outbox SET last_result=? WHERE id=?',[MAIL_AWAITING_VERIFICATION,$mail]);
+  }
  }
 }
 
@@ -87,7 +97,7 @@ function revokeAdminEventRegistrations(string $address): void {
   eligible=CASE WHEN admin_auto_enrolled AND NOT source.keep THEN false ELSE target.eligible END
   FROM (SELECT p.id,(p.checked_in IS NOT NULL OR e.archived OR e.manually_completed OR e.end_at<=CURRENT_TIMESTAMP) AS keep
    FROM people p JOIN events e ON e.id=p.event_id LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
-   WHERE p.admin_staff AND $identity=?) source WHERE target.id=source.id",[$address]);
+   WHERE p.admin_staff AND $identity=? AND ".eventRoleLegacyEligible().") source WHERE target.id=source.id",[$address]);
 }
 
 function saveStaffEventAssignments(array $user,array $selected,array $previous): void {
@@ -105,7 +115,7 @@ function saveStaffEventAssignments(array $user,array $selected,array $previous):
 function saveOperationalStaffEvents(array $user,array $selected,array $events,bool $admin): void {
  $identity=eventRegistrationIdentity();
  $existing=array_column(rows("SELECT DISTINCT p.event_id FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
-  WHERE p.operational_staff AND $identity=?",[$user['identity_email']]),'event_id','event_id');
+  WHERE p.operational_staff AND $identity=? AND ".eventRoleLegacyEligible(),[$user['identity_email']]),'event_id','event_id');
  foreach($events as $option){
   $id=(int)$option['id'];
   if(isset($selected[$id])){
