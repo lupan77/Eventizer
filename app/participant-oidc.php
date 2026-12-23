@@ -392,7 +392,8 @@ function participantOidcRegistration(string $reference,bool $isPost): void {
   '<div class=split>'.in('Azienda, associazione o community (facoltativo)','company','','text',false,'autocomplete=organization maxlength=160').
   in('Ruolo (facoltativo)','job','','text',false,'autocomplete=organization-title maxlength=160').'</div>'.
   linkedinProfileField('').
-  button('Crea il mio profilo').'</form><p>Hai già un account? '.a('participant-login','Continua con email').'</p></section>';
+  button('Crea il mio profilo','participant-form-submit').'</form>'.
+  '<p class=participant-form-alternative>Hai già un account? '.a('participant-login','Continua con email').'</p></section>';
  page('Completa il profilo',$body,['noindex'=>true]);
 }
 

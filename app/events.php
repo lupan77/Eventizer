@@ -721,7 +721,7 @@ function eventEnrolment(int $id,?string $identity,bool $isPost): void {
   page('Cambia account',heading('Cambia account',$event['title']).'<section class="surface setup">'.
    '<p>Accedi con un account partecipante per iscriverti a questo evento.</p>'.
    post('participant-enrol',$params).'<input type=hidden name=action value=change-account>'.
-   button('Accedi con un’altra email').'</form><p>'.a('event','Torna all’evento',['e'=>$id]).'</p></section>');
+   button('Accedi con un’altra email','participant-form-submit').'</form><p>'.a('event','Torna all’evento',['e'=>$id]).'</p></section>');
   return;
  }
  unset($_SESSION['participant_return_event'],$_SESSION['participant_return_route'],$_SESSION['participant_return_invite']);
@@ -746,6 +746,6 @@ function eventEnrolment(int $id,?string $identity,bool $isPost): void {
   '<p>Categoria di iscrizione: <strong>'.h(EVENT_REGISTRATION_KINDS[$kind]).'</strong></p>'.
   ($invite===null?waitlistPageSection($event,$account,$available):'').
   ($available?post('participant-enrol',$params).($needsProfile?participantDetailFields($account):'').eventRegistrationExtraFields($event,$kind).
-   button('Conferma iscrizione').'</form>':'').
+   button('Conferma iscrizione','participant-form-submit').'</form>':'').
   '<p>'.a('event','Torna all’evento',['e'=>$id]).'</p></section>');
 }

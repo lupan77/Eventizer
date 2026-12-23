@@ -139,7 +139,7 @@ function participantStaffQuestions(array $event,string $identity,bool $isPost): 
  page('Domande di iscrizione',heading('Domande di iscrizione',$event['title']).'<section class="surface setup">'.
   '<p>Sei già iscritto come Staff. Le risposte sono facoltative: puoi proseguire anche senza compilare i campi.</p>'.
   post('participant-staff-questions',['e'=>$eventId]).eventRegistrationExtraFields($event,'staff').
-  button('Continua').'</form></section>',['noindex'=>true]);
+  button('Continua','participant-form-submit').'</form></section>',['noindex'=>true]);
 }
 
 function participantSponsorPreferenceAvailable(array $event): bool {

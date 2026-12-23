@@ -443,6 +443,12 @@ try{
  checkOidc(str_contains($registrationHtml,'<main id=content class="wrap account-entry">')&&
   str_contains($registrationHtml,'name="company"')&&str_contains($registrationHtml,'name="job"'),
   'Social profile completion must use the existing account-entry layout that aligns multiline field labels and stacks fields on mobile.');
+ $registrationDocument=new DOMDocument();
+ $registrationDocument->loadHTML('<?xml encoding="UTF-8">'.$registrationHtml,LIBXML_NOERROR|LIBXML_NOWARNING);
+ $registrationXpath=new DOMXPath($registrationDocument);
+ checkOidc($registrationXpath->query('//form//button[contains(@class,"participant-form-submit") and text()="Crea il mio profilo"]')->length===1&&
+  $registrationXpath->query('//p[contains(@class,"participant-form-alternative")]/a[contains(@href,"/accedi")]')->length===1,
+  'Social registration must center its submit action and retain the styled email login alternative.');
  $_SESSION=[];
 
   $mergeTarget=one("INSERT INTO portal_accounts(email,first_name,last_name,announcements,email_unverified)

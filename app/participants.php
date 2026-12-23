@@ -288,8 +288,6 @@ function participantEntry(string $route,bool $isPost): void {
   participantOidcRestoreReturnContext($oidcMerge['context']);
   amvRedirect('participant-login');
  }
- $accountActions='<div class="toolbar account-actions"><span>Hai già un account?</span>'.
-  a('participant-login','Accedi',[],'button secondary').'</div>';
  $prefill=$_SESSION['participant_prefill'][$route]??'';
  if($isPost){
   if($register&&!hash_equals($signupContext,field('signup_context',64)))
@@ -358,11 +356,11 @@ function participantEntry(string $route,bool $isPost): void {
  $entryForm=post($route).($register&&$event?'<input type=hidden name=signup_context value="'.h($signupContext).'">':'').
   $fields.in('Email','email',$prefill,'email',true,'autocomplete=email').$optional.
   ($register&&$collaudo?newPasswordInput('Password'):'').
-  button($register?$registerLabel:'Continua',$register?'':'participant-login-submit').'</form>';
+  button($register?$registerLabel:'Continua',$register?'participant-form-submit':'participant-login-submit').'</form>';
  $socialOptions=participantOidcButtons($register?'register':'login',$route);
  if($register){
   $body=heading($title,participantEventContext($event)).'<section class="surface setup"><p>'.h($intro).'</p>'.
-   $entryForm.$accountActions.'</section>'.$socialOptions;
+   $entryForm.'</section>'.$socialOptions;
  }else{
   $body='<section class="surface setup participant-login-card">'.heading($title,participantEventContext($event)).
    '<p class=participant-login-intro>'.h($intro).'</p>'.$entryForm.$socialOptions.'</section>';
@@ -418,7 +416,7 @@ function participantCollaudoAccess(array $pending,bool $isPost): void {
  page('Accedi ai tuoi eventi',heading('Accedi ai tuoi eventi',participantEventContext(participantReturnEvent())).
   '<section class="surface setup">'.$message.post('participant-staff').
   in('Email','email',$address,'email',true,'autocomplete=username readonly').
-  in('Password','password','','password',true,'autocomplete=current-password').button('Accedi').'</form>'.
+  in('Password','password','','password',true,'autocomplete=current-password').button('Accedi','participant-form-submit').'</form>'.
   '<p>'.a('participant-login','Usa un’altra email').'</p></section>');
 }
 
@@ -447,7 +445,7 @@ function participantStaffAccess(bool $isPost): void {
  $title=$context['route']==='participant-staff'?'Accedi ai tuoi eventi':'Accesso operatori';
  page($title,heading($title,participantEventContext($event)).'<section class="surface setup">'.$message.
   post('participant-staff').in('Email','email',$address,'email',true,'autocomplete=username readonly').
-  in('Password','password','','password',true,'autocomplete=current-password').button('Accedi').'</form>'.
+  in('Password','password','','password',true,'autocomplete=current-password').button('Accedi','participant-form-submit').'</form>'.
   passwordResetLink().
   '<p>'.a(staffLoginReturn($context)[0],'Usa un’altra email',staffLoginReturn($context)[1]??[]).'</p></section>');
 }
