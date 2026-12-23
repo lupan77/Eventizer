@@ -15,6 +15,7 @@ const AMV_ROUTES = [
  'participant-oidc-merge'=>'/accedi/social/collega-account',
  'participant-oidc-link-start'=>'/accedi/profilo/metodi/collega',
  'participant-oidc-link-confirm'=>'/accedi/profilo/metodi/conferma',
+ 'participant-oidc-verify-link'=>'/accedi/social/conferma',
  'participant-oidc-unlink'=>'/accedi/profilo/metodi/scollega',
  'participant-oidc-microsoft-callback'=>'/accedi/social/microsoft/callback',
  'participant-oidc-google-callback'=>'/accedi/social/google/callback',

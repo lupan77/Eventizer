@@ -113,6 +113,18 @@ if(($argv[1]??null)==='--migrate-existing'){
  checkOidc(migratePortalSchema(),'The simulated schema 25 must migrate to the current schema.');
  exit;
 }
+if(($argv[1]??null)==='--concurrent-attach'){
+ $db->exec('SET search_path TO amv_web, pg_catalog');
+ $cfg=['secret'=>str_repeat('a',64)];
+ $account=one("SELECT * FROM portal_accounts WHERE identity_email='race@example.test'");
+ echo "ready\n";
+ flush();
+ try{
+  atomic(fn()=>participantOidcAttachIdentity($account,$argv[2],$argv[3],$argv[4]));
+  echo "attached\n";
+ }catch(DomainException){echo "blocked\n";}
+ exit;
+}
 checkOidc(!one("SELECT to_regnamespace('amv_web') AS name")['name'],'Use an empty PostgreSQL database.');
 atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
 $db->exec('SET search_path TO amv_web, pg_catalog');
@@ -606,25 +618,51 @@ try{
   one("SELECT 1 FROM mail_outbox WHERE kind='security' AND recipient='classic@example.test'")!==null,
   'Linking an identity must preserve the existing profile and queue a primary-email security notice.');
  try{
-  atomic(fn()=>participantOidcUnlinkIdentity($classic,'microsoft','oidc-microsoft'));
-  throw new RuntimeException('The only available sign-in method was removed.');
+  atomic(fn()=>participantOidcAttachIdentity($classic,'google','https://accounts.google.com','classic-google'));
+  throw new RuntimeException('A second provider was attached to the same account.');
  }catch(DomainException){}
- checkOidc((int)one('SELECT count(*) AS n FROM portal_external_identities WHERE portal_account_id=?',
-  [$classic['id']])['n']===1,
-  'The only working sign-in method must remain linked.');
- atomic(fn()=>participantOidcAttachIdentity($classic,'google','https://accounts.google.com','classic-google'));
+ checkOidc(!participantOidcMergeTargetAvailable([
+  'provider'=>'google','issuer'=>'https://accounts.google.com','subject'=>'classic-google','email'=>'classic@example.test',
+ ])&&atomic(fn()=>participantOidcCompleteEmailMerge('classic@example.test',[
+  'provider'=>'google','issuer'=>'https://accounts.google.com','subject'=>'classic-google','email'=>'classic@example.test',
+ ]))===null&&
+  (int)one('SELECT count(*) AS n FROM portal_external_identities WHERE portal_account_id=?',[$classic['id']])['n']===1,
+  'Existing providers must block both direct attachment and verified-email merge of another provider.');
+ $raceAccount=one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+  VALUES('race@example.test','Race','Participant',false) RETURNING id");
+ $db->beginTransaction();
+ query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',['race@example.test']);
+ $workers=[];
+ foreach([['google','https://accounts.google.com','race-google'],
+  ['microsoft','https://login.microsoftonline.com/tenant/v2.0','race-microsoft']] as $identity){
+  $worker=proc_open([PHP_BINARY,__FILE__,'--concurrent-attach',...$identity],
+   [0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
+  checkOidc(is_resource($worker)&&trim((string)fgets($pipes[1]))==='ready','Cannot start concurrent attachment.');
+  $workers[]=[$worker,$pipes];
+ }
+ $db->commit();
+ $results=[];
+ foreach($workers as [$worker,$pipes]){
+  $results[]=trim((string)stream_get_contents($pipes[1]));fclose($pipes[1]);
+  $workerError=stream_get_contents($pipes[2]);fclose($pipes[2]);
+  checkOidc(proc_close($worker)===0&&$workerError==='','Concurrent attachment failed: '.$workerError);
+ }
+ sort($results);
+ checkOidc($results===['attached','blocked']&&
+  (int)one('SELECT count(*) AS n FROM portal_external_identities WHERE portal_account_id=?',[$raceAccount['id']])['n']===1,
+  'Concurrent attachments to one account must admit only one provider.');
+ query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+  VALUES(?,'google','https://accounts.google.com','legacy-google')",[$classic['id']]);
  $classicMicrosoft=participantOidcSignIn('microsoft','https://login.microsoftonline.com/tenant/v2.0',
   'classic-subject');
  $_SESSION=[];
  setParticipantSession($classicMicrosoft,null,'oidc-microsoft');
  checkOidc(activeParticipant()===$classic['identity_email'],'A linked OIDC session should work before unlinking.');
- atomic(fn()=>participantOidcUnlinkIdentity($classic,'microsoft','oidc-microsoft'));
- checkOidc((int)one('SELECT count(*) AS n FROM portal_external_identities WHERE portal_account_id=?',
-  [$classic['id']])['n']===1&&one("SELECT 1 FROM portal_external_identity_audit
-   WHERE portal_account_id=? AND action='unlinked'",[$classic['id']])!==null,
-  'A second working provider permits unlinking, with an audit record and no profile deletion.');
- checkOidc(activeParticipant()===null,
-  'Unlinking the exact identity used by the current session must invalidate that session immediately.');
+ checkOidc(participantOidcSignIn('google','https://accounts.google.com','legacy-google')!==null&&
+  participantOidcSignIn('microsoft','https://login.microsoftonline.com/tenant/v2.0','classic-subject')!==null&&
+  (int)one('SELECT count(*) AS n FROM portal_external_identities WHERE portal_account_id=?',[$classic['id']])['n']===2&&
+  activeParticipant()===$classic['identity_email'],
+  'Pre-existing multiple associations must remain intact and both must continue to work.');
 
  query('UPDATE portal_oidc_settings SET enabled=false WHERE singleton');
  checkOidc(!participantOidcFeatureEnabled('google')&&participantOidcSignIn('google',

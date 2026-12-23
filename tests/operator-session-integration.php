@@ -71,6 +71,8 @@ pauseMailDispatch(3600);
 $sessionDir=sys_get_temp_dir().'/eventizer-operator-'.bin2hex(random_bytes(8));
 expectOperator(mkdir($sessionDir,0700),'Cannot create session directory.');
 $server=null;
+$oidcServer=null;
+$oidcWebRoot=$sessionDir.'/oidc-web';
 try{
  $socket=stream_socket_server('tcp://127.0.0.1:0');
  expectOperator(is_resource($socket),'Cannot reserve a local port.');
@@ -81,7 +83,9 @@ try{
  chmod(STATE,0600);
  $oidcConfig=$sessionDir.'/oidc.php';
  $oidcFixture=['public_base_url'=>'https://eventizer.example.test',
-  'providers'=>['microsoft'=>['client_id'=>'fixture-client','client_secret'=>'fixture-secret']]];
+  'providers'=>['microsoft'=>['client_id'=>'fixture-client','client_secret'=>'fixture-secret'],
+   'google'=>['client_id'=>'fixture-client','client_secret'=>'fixture-secret'],
+   'linkedin'=>['client_id'=>'fixture-client','client_secret'=>'fixture-secret','pkce_s256_enabled'=>true]]];
  expectOperator(file_put_contents($oidcConfig,'<?php return '.var_export($oidcFixture,true).';',LOCK_EX)!==false&&
   chmod($oidcConfig,0600),'Cannot write protected OIDC test configuration.');
  $args=[PHP_BINARY];
@@ -98,10 +102,10 @@ try{
  }
  expectOperator($ready,'HTTP test server did not start.');
  $cookies=[];
- $request=static function(string $path,?array $post=null)use($address,&$cookies): array {
+ $request=static function(string $path,?array $post=null,?string $serverAddress=null)use($address,&$cookies): array {
   $headers=['Cookie: '.implode('; ',array_map(fn($name,$value)=>"$name=$value",array_keys($cookies),$cookies))];
   if($post!==null)$headers[]='Content-Type: application/x-www-form-urlencoded';
-  $stream=fopen('http://'.$address.$path,'rb',false,stream_context_create(['http'=>[
+  $stream=fopen('http://'.($serverAddress??$address).$path,'rb',false,stream_context_create(['http'=>[
    'method'=>$post===null?'GET':'POST','header'=>$headers,'content'=>$post===null?'':http_build_query($post),
    'ignore_errors'=>true,'follow_location'=>0,'timeout'=>5,
   ]]));
@@ -122,7 +126,7 @@ try{
   $policies=array_values(array_filter($response[2],
    static fn(string $header): bool=>str_starts_with($header,'Content-Security-Policy:')));
   $formAction=in_array($path,['/accedi','/accedi/registrati','/accedi/profilo'],true)?
-   "'self' https://login.microsoftonline.com https://login.live.com":"'self'";
+   "'self' https://login.microsoftonline.com https://login.live.com https://accounts.google.com":"'self'";
   expectOperator($policies===["Content-Security-Policy: default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action ".$formAction."; img-src 'self' data:; object-src 'none'"],
    'Only participant login, registration and profile may allow Microsoft form redirects; other CSP directives must remain unchanged.');
  }
@@ -596,6 +600,139 @@ try{
   'An existing account must retain its normal login destination.');
  query('UPDATE portal_oidc_settings SET enabled=true,allow_registration=true WHERE singleton');
  query("UPDATE portal_oidc_provider_settings SET enabled=true WHERE provider='microsoft'");
+ query("UPDATE portal_oidc_provider_settings SET enabled=true WHERE provider='google'");
+ query("UPDATE portal_oidc_provider_settings SET enabled=true WHERE provider='linkedin'");
+ expectOperator(mkdir($oidcWebRoot,0700)&&
+  symlink(dirname(__DIR__).'/app',$oidcWebRoot.'/app')&&
+  symlink(__DIR__.'/fixtures/oidc-http-client.php',$oidcWebRoot.'/oidc-client.php'),
+  'Cannot prepare isolated callback HTTP fixture.');
+ $index=(string)file_get_contents(dirname(__DIR__).'/index.php');
+ $clientRequire="require __DIR__.'/app/participant-oidc-client.php';";
+ expectOperator(substr_count($index,$clientRequire)===1&&
+  file_put_contents($oidcWebRoot.'/index.php',str_replace($clientRequire,
+   "require __DIR__.'/oidc-client.php';",$index),LOCK_EX)!==false,
+  'Cannot prepare the callback test entry point.');
+ $socket=stream_socket_server('tcp://127.0.0.1:0');
+ expectOperator(is_resource($socket),'Cannot reserve a callback test port.');
+ $oidcAddress=stream_socket_get_name($socket,false);
+ fclose($socket);
+ $oidcServer=proc_open([...$args,'-d','session.save_path='.$sessionDir,
+  '-S',$oidcAddress,'-t',$oidcWebRoot],
+  [0=>['file','/dev/null','r'],1=>['file',$sessionDir.'/oidc-server.log','a'],
+   2=>['file',$sessionDir.'/oidc-server.log','a']],$pipes,null,
+  array_merge(getenv(),['EVENTIZER_OIDC_CONFIG_FILE'=>$oidcConfig,'EVENTIZER_OIDC_DISABLE'=>'0']));
+ expectOperator(is_resource($oidcServer),'Cannot start callback HTTP fixture.');
+ $ready=false;
+ for($i=0;$i<100;$i++){
+  if($connection=@stream_socket_client('tcp://'.$oidcAddress,$errno,$errstr,0.1)){
+   fclose($connection);$ready=true;break;
+  }
+  usleep(20000);
+ }
+ expectOperator($ready,'Callback HTTP fixture did not start.');
+ $callbackFlow=static function(string $provider,string $code)use($request,$csrf,$oidcAddress,&$cookies): array {
+  $cookies=[];
+  $login=$request('/accedi',null,$oidcAddress);
+  $start=$request('/accedi/social/inizia',[
+   'csrf'=>$csrf($login),'provider'=>$provider,'action'=>'login','source'=>'participant-login',
+  ],$oidcAddress);
+  $locations=array_values(array_filter($start[2],static fn($header)=>str_starts_with($header,'Location: ')));
+  expectOperator($start[0]===302&&count($locations)===1,'The OIDC flow must start with an authorization redirect.');
+  parse_str((string)parse_url(substr($locations[0],10),PHP_URL_QUERY),$authorization);
+  expectOperator(is_string($authorization['state']??null),'The OIDC attempt must carry a state.');
+  return $request('/accedi/social/'.$provider.'/callback?'.http_build_query([
+   'state'=>$authorization['state'],'code'=>$code,
+  ]),null,$oidcAddress);
+ };
+ foreach(['callback-first@example.test','callback-decline@example.test','callback-linked@example.test',
+  'callback-second@example.test'] as $fixtureEmail)
+  query("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+   VALUES(?,'Fixture','Participant',false)",[$fixtureEmail]);
+ foreach(['linked','second'] as $fixtureIdentity)
+  query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+   SELECT id,'microsoft','https://login.microsoftonline.com/tenant/v2.0',? FROM portal_accounts WHERE identity_email=?",
+   ['fixture-'.$fixtureIdentity,'callback-'.$fixtureIdentity.'@example.test']);
+ $callback=$callbackFlow('microsoft','first');
+ $locations=array_values(array_filter($callback[2],static fn($header)=>str_starts_with($header,'Location: ')));
+ expectOperator($callback[0]===303&&count($locations)===1&&
+  preg_match('~^Location: (/accedi/social/collega-account\?ref=[a-f0-9]{48})$~',$locations[0],$mergeLocation)===1,
+  'A real callback must create the login-time link proposal for an existing profile without a provider.');
+ $proposalPath=$mergeLocation[1];
+ parse_str((string)parse_url($proposalPath,PHP_URL_QUERY),$proposalQuery);
+ $proposal=$request($proposalPath);
+ expectOperator($redirectsTo($request($proposalPath,[
+  'csrf'=>$csrf($proposal),'reference'=>$proposalQuery['ref'],'action'=>'confirm',
+ ]),'/accedi')&&$redirectsTo($enterEmail('/accedi','callback-first@example.test'),$verify),
+  'A callback-created proposal must require consent and the email OTP.');
+ $correctCode=operatorQueuedCode('callback-first@example.test');
+ $wrongCode=$correctCode==='000000'?'000001':'000000';
+ expectOperator($request($verify,['csrf'=>$csrf($request($verify)),'code'=>$wrongCode])[0]===403&&
+  one("SELECT 1 FROM portal_external_identities WHERE subject='fixture-first'")===null,
+  'A wrong OTP must not attach a callback-created proposal.');
+ expectOperator($redirectsTo($request($verify,[
+   'csrf'=>$csrf($request($verify)),'code'=>$correctCode,
+  ]),'/i-miei-eventi')&&
+  one("SELECT 1 FROM portal_external_identities WHERE subject='fixture-first'")!==null,
+  'A callback-created proposal must link only after consent and the email OTP.');
+ $callback=$callbackFlow('google','decline');
+ $locations=array_values(array_filter($callback[2],static fn($header)=>str_starts_with($header,'Location: ')));
+ expectOperator($callback[0]===303&&count($locations)===1&&
+  preg_match('~^Location: (/accedi/social/collega-account\?ref=[a-f0-9]{48})$~',$locations[0],$mergeLocation)===1,
+  'A Google callback must also offer an existing profile for linking.');
+ $proposalPath=$mergeLocation[1];
+ parse_str((string)parse_url($proposalPath,PHP_URL_QUERY),$proposalQuery);
+ $proposal=$request($proposalPath);
+ expectOperator($redirectsTo($request($proposalPath,[
+  'csrf'=>$csrf($proposal),'reference'=>$proposalQuery['ref'],'action'=>'cancel',
+ ]),'/accedi')&&one("SELECT 1 FROM portal_external_identities WHERE subject='fixture-decline'")===null,
+  'Declining the callback-created proposal must not attach an identity.');
+ expectOperator($redirectsTo($callbackFlow('microsoft','linked'),'/i-miei-eventi')&&
+  one("SELECT 1 FROM mail_outbox WHERE recipient='callback-linked@example.test' AND kind='code'")===null,
+  'A callback for an already linked provider must sign in without an additional email OTP.');
+ expectOperator($redirectsTo($callbackFlow('google','second'),'/accedi')&&
+  (int)one("SELECT count(*) AS n FROM portal_accounts WHERE identity_email='callback-second@example.test'")['n']===1&&
+  (int)one("SELECT count(*) AS n FROM portal_external_identities i JOIN portal_accounts a ON a.id=i.portal_account_id
+   WHERE a.identity_email='callback-second@example.test'")['n']===1,
+  'A second provider with the same email must not create another account or association.');
+ $callback=$callbackFlow('google','new');
+ $locations=array_values(array_filter($callback[2],static fn($header)=>str_starts_with($header,'Location: ')));
+ expectOperator($callback[0]===303&&count($locations)===1&&
+  preg_match('~^Location: (/accedi/social/registrati\?ref=([a-f0-9]{48}))$~',$locations[0],$registerLocation)===1,
+  'A callback for a new social user must reach profile completion.');
+ $register=$request($registerLocation[1]);
+ expectOperator($redirectsTo($request($registerLocation[1],[
+  'csrf'=>$csrf($register),'pending_id'=>$registerLocation[2],
+  'email'=>'callback-new@example.test','first_name'=>'Fixture','last_name'=>'Participant',
+ ]),'/eventi')&&
+  one("SELECT 1 FROM portal_external_identities WHERE subject='fixture-new'")!==null&&
+  one("SELECT 1 FROM mail_outbox WHERE recipient='callback-new@example.test' AND kind='code'")===null,
+  'A new social account with unchanged provider email must register without an email OTP.');
+ foreach([['google','changed','callback-changed@example.test'],['linkedin','missing','callback-missing@example.test'],
+  ['linkedin','linkedin','callback-linkedin@example.test'],
+  ['microsoft','new-microsoft','callback-new-microsoft@example.test']] as [$provider,$code,$email]){
+  $callback=$callbackFlow($provider,$code);
+  $locations=array_values(array_filter($callback[2],static fn($header)=>str_starts_with($header,'Location: ')));
+  expectOperator($callback[0]===303&&count($locations)===1&&
+   preg_match('~^Location: (/accedi/social/registrati\?ref=([a-f0-9]{48}))$~',$locations[0],$registerLocation)===1,
+   'A new social callback must lead to profile completion.');
+  $form=$request($registerLocation[1]);
+  $result=$request($registerLocation[1],[
+   'csrf'=>$csrf($form),'pending_id'=>$registerLocation[2],
+   'email'=>$email,'first_name'=>'Fixture','last_name'=>'Participant',
+  ]);
+  if(in_array($code,['changed','missing'],true)){
+   expectOperator($redirectsTo($result,$verify)&&
+    one('SELECT 1 FROM portal_external_identities WHERE subject=?',['fixture-'.$code])===null,
+    'An absent or changed provider email must require OTP before account creation.');
+   $result=$request($verify,['csrf'=>$csrf($request($verify)),'code'=>operatorQueuedCode($email)]);
+  }
+  expectOperator($redirectsTo($result,'/eventi')&&
+   one('SELECT 1 FROM portal_external_identities WHERE subject=?',['fixture-'.$code])!==null,
+   'Profile completion must attach the social identity after any required OTP.');
+  if(in_array($code,['linkedin','new-microsoft'],true))
+   expectOperator(one("SELECT 1 FROM mail_outbox WHERE recipient=? AND kind='code'",[$email])===null,
+    'A new social account with unchanged provider email must not require OTP.');
+ }
  foreach([[0,false],[0,true],[2,false],[2,true]] as [$eventId,$changedEmail]){
   $cookies=[];
   $request('/accedi');
@@ -625,8 +762,127 @@ try{
   expectOperator($redirectsTo($result,$destination),
    'New social accounts must go to the catalog or preserve the event registration and invitation.');
  }
+ $existingSocial=one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+  VALUES('social-existing@example.test','Existing','Participant',false) RETURNING id");
+ $cookies=[];
+ $request('/accedi');
+ $reference=bin2hex(random_bytes(24));
+ session_id($cookies['amv_portale']);
+ session_start();
+ $_SESSION['participant_oidc_registrations'][$reference]=[
+  'provider'=>'microsoft','issuer'=>'https://login.microsoftonline.com/tenant/v2.0',
+  'subject'=>'social-existing-subject','provider_email'=>'other-social@example.test','first_name'=>'','last_name'=>'',
+  'context'=>['event_id'=>2,'route'=>'participant-enrol','invite'=>'spk12','room'=>null],
+  'expires_at'=>time()+600,
+ ];
+ session_write_close();
+ $path='/accedi/social/registrati?ref='.$reference;
+ $form=$request($path);
+ expectOperator($redirectsTo($request($path,[
+  'csrf'=>$csrf($form),'pending_id'=>$reference,'email'=>'social-existing@example.test',
+  'first_name'=>'Existing','last_name'=>'Participant',
+ ]),$verify)&&one('SELECT 1 FROM portal_external_identities WHERE portal_account_id=?',[$existingSocial['id']])===null,
+  'An existing account selected during social registration must require its email code before linking.');
+ $verifiedSocial=$request($verify,['csrf'=>$csrf($request($verify)),'code'=>operatorQueuedCode('social-existing@example.test')]);
+ $location=array_values(array_filter($verifiedSocial[2],static fn($header)=>str_starts_with($header,'Location: ')));
+ expectOperator($verifiedSocial[0]===303&&count($location)===1&&
+  preg_match('~^Location: (/accedi/social/conferma\?ref=([a-f0-9]{48}))$~',$location[0],$confirmation)===1&&
+  one('SELECT 1 FROM portal_external_identities WHERE portal_account_id=?',[$existingSocial['id']])===null,
+  'Verified ownership must lead to explicit confirmation, not directly attach the social identity.');
+ $confirmPage=$request($confirmation[1]);
+ expectOperator($redirectsTo($request($confirmation[1],[
+  'csrf'=>$csrf($confirmPage),'reference'=>$confirmation[2],'action'=>'confirm',
+ ]),'/eventi/other-event/iscriviti?invito=spk12')&&
+  one('SELECT 1 FROM portal_external_identities WHERE portal_account_id=? AND subject=?',
+   [$existingSocial['id'],'social-existing-subject'])!==null,
+  'Confirmation after OTP must link the identity and preserve the original event invitation.');
+ $profile=$request('/accedi/profilo');
+ expectOperator($profile[0]===200&&!str_contains($profile[1],'Metodi di accesso'),
+  'The participant profile must not display social access management.');
+ foreach(['/accedi/profilo/metodi/collega','/accedi/profilo/metodi/conferma','/accedi/profilo/metodi/scollega'] as $disabledPath){
+  expectOperator($request($disabledPath)[0]===404&&$request($disabledPath,[
+   'csrf'=>$csrf($profile),'provider'=>'microsoft','action'=>'confirm',
+  ])[0]===404,'Profile provider management endpoints must reject GET and POST.');
+ }
+ expectOperator($request('/accedi/social/inizia',[
+  'csrf'=>$csrf($profile),'provider'=>'microsoft','action'=>'link','source'=>'participant-profile',
+ ])[0]===400,'The social login endpoint must also reject the former profile-link action.');
+ expectOperator(one('SELECT 1 FROM portal_external_identities WHERE portal_account_id=? AND subject=?',
+  [$existingSocial['id'],'social-existing-subject'])!==null,
+  'Disabled self-service endpoints must not alter linked identities.');
+ $legacyState=str_repeat('1',64);
+ $legacyBinding=str_repeat('2',64);
+ session_id($cookies['amv_portale']);
+ session_start();
+ $_SESSION['participant_oidc_binding']=$legacyBinding;
+ session_write_close();
+ query("INSERT INTO portal_oidc_attempts(state_hash,browser_binding,provider,action,source_route,nonce,code_verifier,
+  portal_account_id,account_version,expires_at)
+  VALUES(?,?,'microsoft','link','participant-profile','nonce','verifier',?,0,clock_timestamp()+interval '10 minutes')",
+  [hash('sha256',$legacyState),$legacyBinding,$existingSocial['id']]);
+ expectOperator($redirectsTo($request('/accedi/social/microsoft/callback?state='.$legacyState.'&code=unused'),'/accedi')&&
+  one('SELECT 1 FROM portal_oidc_attempts WHERE state_hash=?',[hash('sha256',$legacyState)])===null&&
+  (int)one('SELECT count(*) AS n FROM portal_external_identities WHERE portal_account_id=?',[$existingSocial['id']])['n']===1,
+  'Legacy profile-link attempts started before deployment must be consumed and rejected.');
+ $cookies=[];
+ $request('/accedi');
+ $reference=bin2hex(random_bytes(24));
+ session_id($cookies['amv_portale']);
+ session_start();
+ $_SESSION['participant_oidc_registrations'][$reference]=[
+  'provider'=>'microsoft','issuer'=>'https://login.microsoftonline.com/tenant/v2.0',
+  'subject'=>'another-social-subject','provider_email'=>'other-social@example.test','first_name'=>'','last_name'=>'',
+  'context'=>['event_id'=>0,'route'=>'participant-enrol','invite'=>null,'room'=>null],
+  'expires_at'=>time()+600,
+ ];
+ session_write_close();
+ $path='/accedi/social/registrati?ref='.$reference;
+ $form=$request($path);
+ expectOperator($redirectsTo($request($path,[
+  'csrf'=>$csrf($form),'pending_id'=>$reference,'email'=>'social-existing@example.test',
+  'first_name'=>'Existing','last_name'=>'Participant',
+ ]),$verify)&&$redirectsTo($request($verify,[
+  'csrf'=>$csrf($request($verify)),'code'=>operatorQueuedCode('social-existing@example.test'),
+ ]),'/accedi')&&
+  (int)one('SELECT count(*) AS n FROM portal_external_identities WHERE portal_account_id=?',[$existingSocial['id']])['n']===1,
+  'Even a verified email must not permit linking a second social identity.');
+
+ $mergeAccount=one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+  VALUES('merge-flow@example.test','Merge','Participant',false) RETURNING id");
+ $cookies=[];
+ $request('/accedi');
+ $reference=bin2hex(random_bytes(24));
+ session_id($cookies['amv_portale']);
+ session_start();
+ $_SESSION['participant_oidc_merge_proposals'][$reference]=[
+  'provider'=>'microsoft','issuer'=>'https://login.microsoftonline.com/tenant/v2.0',
+  'subject'=>'merge-flow-subject','email'=>'merge-flow@example.test',
+  'context'=>['event_id'=>2,'route'=>'participant-enrol','invite'=>'spk12','room'=>null],
+  'expires_at'=>time()+600,
+ ];
+ session_write_close();
+ $proposalPath='/accedi/social/collega-account?ref='.$reference;
+ $proposal=$request($proposalPath);
+ expectOperator($redirectsTo($request($proposalPath,[
+  'csrf'=>$csrf($proposal),'reference'=>$reference,'action'=>'confirm',
+ ]),'/accedi')&&$redirectsTo($enterEmail('/accedi','merge-flow@example.test'),$verify),
+  'A login-time link must require both explicit consent and email verification.');
+ $correctCode=operatorQueuedCode('merge-flow@example.test');
+ $invalidCode=$correctCode==='000000'?'000001':'000000';
+ expectOperator($request($verify,['csrf'=>$csrf($request($verify)),'code'=>$invalidCode])[0]===403&&
+  one('SELECT 1 FROM portal_external_identities WHERE portal_account_id=?',[$mergeAccount['id']])===null,
+  'A wrong code must never link a provider.');
+ expectOperator($redirectsTo($request($verify,[
+  'csrf'=>$csrf($request($verify)),'code'=>$correctCode,
+ ]),'/eventi/other-event/iscriviti?invito=spk12')&&
+  one('SELECT 1 FROM portal_external_identities WHERE portal_account_id=? AND subject=?',
+   [$mergeAccount['id'],'merge-flow-subject'])!==null,
+  'A correct code must link the first provider and preserve the event invitation.');
  query('UPDATE portal_oidc_settings SET enabled=false,allow_registration=false WHERE singleton');
  query("UPDATE portal_oidc_provider_settings SET enabled=false WHERE provider='microsoft'");
+ $cookies=[];
+ expectOperator($redirectsTo($codeLogin('/accedi','merge-flow@example.test'),'/i-miei-eventi'),
+  'An account linked to a social provider must still be able to sign in with email and OTP.');
  $cookies=[];
  expectOperator(file_put_contents(PARTICIPANT_MAIL,"<?php return ['mode'=>'off'];",LOCK_EX)!==false,'Cannot disable email in test.');
  $signup='/accedi/registrati';
@@ -860,9 +1116,15 @@ try{
  if(is_file($sessionDir.'/server.log'))fwrite(STDERR,file_get_contents($sessionDir.'/server.log'));
  throw $error;
 }finally{
+ if(is_resource($oidcServer)){proc_terminate($oidcServer);proc_close($oidcServer);}
  if(is_resource($server)){proc_terminate($server);proc_close($server);}
  if(is_file(STATE))unlink(STATE);
  if(is_file(PARTICIPANT_MAIL))unlink(PARTICIPANT_MAIL);
+ if(is_dir($oidcWebRoot)){
+  foreach(['index.php','app','oidc-client.php'] as $fixture)
+   if(file_exists($oidcWebRoot.'/'.$fixture)||is_link($oidcWebRoot.'/'.$fixture))unlink($oidcWebRoot.'/'.$fixture);
+  rmdir($oidcWebRoot);
+ }
  foreach(new FilesystemIterator($sessionDir) as $entry)unlink($entry->getPathname());
  rmdir($sessionDir);
 }

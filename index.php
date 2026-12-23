@@ -76,7 +76,7 @@ header('X-Content-Type-Options: nosniff');
 $formAction="'self'";
 if(in_array($route,['participant-login','participant-register','participant-profile'],true)){
  // Chrome also checks the external redirect after the local OIDC form POST.
- $formAction.=" https://login.microsoftonline.com https://login.live.com";
+ $formAction.=" https://login.microsoftonline.com https://login.live.com https://accounts.google.com";
 }
 header("Content-Security-Policy: default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action {$formAction}; img-src 'self' data:; object-src 'none'");
 $isPost=$_SERVER['REQUEST_METHOD']==='POST';

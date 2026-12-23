@@ -105,57 +105,42 @@ function participantOidcRecentlyAuthenticated(array $account): bool {
   $session['authenticated_at']>=time()-PARTICIPANT_OIDC_RECENT_AUTH_SECONDS;
 }
 
-function participantOidcStart(bool $isPost,bool $link=false): never {
+function participantOidcStart(bool $isPost): never {
  if(!$isPost)error(405,'Operazione non disponibile.');
  $provider=field('provider',16);
  if(!in_array($provider,PARTICIPANT_OIDC_PROVIDER_NAMES,true)||!participantOidcProviderAvailable($provider))
   error(503,'Questo accesso non è disponibile.');
- $action=$link?'link':field('action',16);
- if(!$link&&!in_array($action,['login','register'],true))error(400,'Operazione non disponibile.');
+ $action=field('action',16);
+ if(!in_array($action,['login','register'],true))error(400,'Operazione non disponibile.');
  if($action==='register'&&!participantOidcRegistrationEnabled())
   error(503,'La registrazione con questo provider non è disponibile.');
- $source=$link?'participant-profile':field('source',32);
- if(!in_array($source,['participant-login','participant-register','participant-profile'],true)||
-  ($action==='login'&&$source!=='participant-login')||($action==='register'&&$source!=='participant-register')||
-  ($action==='link'&&$source!=='participant-profile'))
+ $source=field('source',32);
+ if(($action==='login'&&$source!=='participant-login')||($action==='register'&&$source!=='participant-register'))
   error(400,'Operazione non disponibile.');
  $binding=participantOidcBrowserBinding();
  $ip=$_SERVER['REMOTE_ADDR']??'';
  if(!rateAttempt('participant-oidc-session',$binding,10)||
   !rateAttempt('participant-oidc-ip',is_string($ip)?$ip:'',60))
   error(429,'Troppi tentativi. Riprova tra dieci minuti.');
- $account=null;
- if($link){
-  $account=participantOidcCurrentAccount();
-  if(!$account||!participantOidcAccountEligible($account)||!participantOidcRecentlyAuthenticated($account))
-   error(403,'Per collegare un metodo, accedi di nuovo con il tuo account Eventizer.');
- }
  $config=participantOidcProviderConfiguration($provider);
  if(!$config)error(503,'Questo accesso non è configurato.');
  $client=participantOidcClient($provider,$config);
  $authorization=$client->captureAuthorizationRequest();
  $context=participantOidcReturnContext();
  $attemptExpires=time()+PARTICIPANT_OIDC_ATTEMPT_SECONDS;
- atomic(function()use($binding,$provider,$action,$source,$authorization,$context,$account,$attemptExpires){
+ atomic(function()use($binding,$provider,$action,$source,$authorization,$context,$attemptExpires){
   query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$binding]);
   query('DELETE FROM portal_oidc_attempts WHERE expires_at<=clock_timestamp()');
   if((int)one('SELECT count(*) AS n FROM portal_oidc_attempts WHERE browser_binding=?',[$binding])['n']>=5)
    throw new DomainException('Hai già avviato troppi accessi. Riprova dopo aver completato o chiuso una scheda.');
   if(!participantOidcFeatureEnabled($provider,true))throw new DomainException('Questo accesso non è più disponibile.');
-  if($account){
-   $current=one('SELECT * FROM portal_accounts WHERE id=? AND identity_email=? AND password_version=?
-    AND NOT test_only FOR UPDATE',
-    [(int)$account['id'],$account['identity_email'],(int)$account['password_version']]);
-   if(!$current||!participantOidcAccountEligible($current)||!participantOidcRecentlyAuthenticated($current))
-    throw new DomainException('Per collegare un metodo, accedi di nuovo con il tuo account Eventizer.');
-  }
   if($action==='register'&&!participantOidcRegistrationEnabled(true))
    throw new DomainException('La registrazione con questo provider non è disponibile.');
   query('INSERT INTO portal_oidc_attempts(state_hash,browser_binding,provider,action,source_route,nonce,code_verifier,
    portal_account_id,account_version,return_context,expires_at)
    VALUES(?,?,?,?,?,?,?,?,?,CAST(? AS jsonb),to_timestamp(?))',
    [hash('sha256',$authorization['state']),$binding,$provider,$action,$source,$authorization['nonce'],
-    $authorization['code_verifier'],$account['id']??null,$account['password_version']??null,
+    $authorization['code_verifier'],null,null,
     json_encode($context,JSON_THROW_ON_ERROR),$attemptExpires]);
  });
  header('Location: '.$authorization['url'],true,302);
@@ -185,6 +170,10 @@ function participantOidcCallback(string $provider,bool $isPost): never {
   flash('Accesso scaduto o non valido. Continua con email.');
   amvRedirect('participant-login');
  }
+ if(!in_array($attempt['action'],['login','register'],true)){
+  flash('Questa operazione non è più disponibile. Continua con email.');
+  amvRedirect('participant-login');
+ }
  $source=$attempt['source_route'];
  if(isset($_GET['error'])){
   flash('Accesso annullato. Il tuo account non è stato modificato.');
@@ -198,16 +187,6 @@ function participantOidcCallback(string $provider,bool $isPost): never {
  if(!participantOidcFeatureEnabled($provider)||!participantOidcProviderReady($provider)){
   flash('Questo accesso non è più disponibile. Continua con email.');
   amvRedirect($source==='participant-profile'?'participant-profile':'participant-login');
- }
- $account=null;
- if($attempt['action']==='link'){
-  $account=participantOidcCurrentAccount();
-  if(!$account||(int)$account['id']!==(int)$attempt['portal_account_id']||
-   (int)$account['password_version']!==(int)$attempt['account_version']||
-   !participantOidcRecentlyAuthenticated($account)){
-   flash('La sessione è cambiata. Accedi con email e riprova il collegamento.');
-   amvRedirect('participant-profile');
-  }
  }
  $client=null;
  try{
@@ -223,16 +202,6 @@ function participantOidcCallback(string $provider,bool $isPost): never {
  }
  $issuer=$claims->iss;
  $subject=$claims->sub;
- if($attempt['action']==='link'){
-  $existing=participantOidcIdentityAccount($provider,$issuer,$subject);
-  if($existing){
-   if((int)$existing['id']===(int)$account['id'])flash('Questo metodo è già collegato al profilo.');
-   else flash('Questo metodo di accesso non è disponibile per il profilo corrente.');
-   amvRedirect('participant-profile');
-  }
-  participantOidcStorePendingLink($provider,$issuer,$subject,$account,participantOidcAttemptContext($attempt));
-  amvRedirect('participant-profile');
- }
  $sessionParticipant=$_SESSION['participant']??null;
  if(is_array($sessionParticipant)){
   if(($sessionParticipant['operator']??null)!==null){
@@ -246,8 +215,8 @@ function participantOidcCallback(string $provider,bool $isPost): never {
   if($sessionAccount){
    $linkedAccount=participantOidcIdentityAccount($provider,$issuer,$subject);
    if(!$linkedAccount||(int)$linkedAccount['id']!==(int)$sessionAccount['id']){
-    flash('Per collegare questo provider al profilo corrente, usa Metodi di accesso nel profilo.');
-    amvRedirect('participant-profile');
+    flash('Per usare un altro provider, esci e riparti dalla pagina di accesso.');
+    amvRedirect('participant-login');
    }
   }
  }
@@ -263,8 +232,7 @@ function participantOidcCallback(string $provider,bool $isPost): never {
  $candidate=$providerEmail===null?null:portalAccount($providerEmail,false);
  if($candidate&&!flag($candidate['test_only'])&&
   !one('SELECT 1 FROM users WHERE identity_email=? LIMIT 1',[$providerEmail])&&
-  !one('SELECT 1 FROM portal_external_identities WHERE portal_account_id=? AND provider=?',
-   [$candidate['id'],$provider])){
+  !one('SELECT 1 FROM portal_external_identities WHERE portal_account_id=?',[$candidate['id']])){
   $reference=bin2hex(random_bytes(24));
   $proposals=$_SESSION['participant_oidc_merge_proposals']??[];
   if(!is_array($proposals))$proposals=[];
@@ -281,6 +249,10 @@ function participantOidcCallback(string $provider,bool $isPost): never {
    amvRedirect('participant-oidc-merge',['ref'=>$reference]);
   }
   flash('Completa o chiudi una richiesta di collegamento già avviata.');
+  amvRedirect('participant-login');
+ }
+ if($candidate){
+  flash('Questo profilo non è disponibile per il collegamento. Continua con email Eventizer.');
   amvRedirect('participant-login');
  }
  if(!participantOidcRegistrationEnabled()){
@@ -307,19 +279,6 @@ function participantOidcCallback(string $provider,bool $isPost): never {
  ];
  $_SESSION['participant_oidc_registrations']=$registrations;
  amvRedirect('participant-oidc-register',['ref'=>$reference]);
-}
-
-function participantOidcStorePendingLink(string $provider,string $issuer,string $subject,array $account,array $context): string {
- $item=participantOidcPendingLinkRecord($provider,$issuer,$subject,$account,$context);
- $pending=$_SESSION['participant_oidc_pending_links']??[];
- if(!is_array($pending))$pending=[];
- foreach($pending as $key=>$item){
-  if(!is_array($item)||(int)($item['expires_at']??0)<=time())unset($pending[$key]);
- }
- if(count($pending)>=5)throw new DomainException('Hai troppi collegamenti in sospeso. Riprova più tardi.');
- $pending[$item['reference']]=$item;
- $_SESSION['participant_oidc_pending_links']=$pending;
- return $item['reference'];
 }
 
 function participantOidcPendingLinkRecord(string $provider,string $issuer,string $subject,array $account,array $context,
@@ -401,73 +360,37 @@ function participantOidcLinkConfirmation(array $pending): string {
  $label=PARTICIPANT_OIDC_PROVIDER_DETAILS[$pending['provider']]['label'];
  return '<section class="surface setup"><h2>Collegare '.$label.'?</h2>'.
   '<p>Vuoi collegare '.$label.' al tuo account Eventizer? Manterrai le iscrizioni, i biglietti e le preferenze.</p>'.
-  post('participant-oidc-link-confirm').'<input type=hidden name=reference value="'.h($pending['reference']).'">'.
+  post('participant-oidc-verify-link',['ref'=>$pending['reference']]).'<input type=hidden name=reference value="'.h($pending['reference']).'">'.
   '<div class=row><button name=action value=confirm>Collega account</button>'.
   '<button class=secondary name=action value=cancel>Continua con email</button></div></form></section>';
 }
 
-function participantOidcProfileMethods(array $account): string {
- $methods=participantOidcLinkedMethods((int)$account['id']);
- $linked=array_column($methods,'provider');
- $recent=participantOidcRecentlyAuthenticated($account);
- $body='<section class=surface><h2>Metodi di accesso</h2>'.
-  '<p class=muted>L’email principale resta il recapito per comunicazioni e biglietti.</p>';
- $body.=$methods?'<ul class=list>':'';
- foreach($methods as $method){
-  $provider=$method['provider'];$label=PARTICIPANT_OIDC_PROVIDER_DETAILS[$provider]['label'];
-  $body.='<li><div><strong>'.h($label).'</strong><small>Collegato '.h(formatEventTime($method['linked_at'])).'</small></div>'.
-   post('participant-oidc-unlink').'<input type=hidden name=provider value="'.h($provider).'">'.
-   '<button class=secondary'.($recent?'':' disabled').'>Scollega</button></form></li>';
- }
- if($methods)$body.='</ul>';
- $available=false;
- foreach(PARTICIPANT_OIDC_PROVIDER_NAMES as $provider){
-  if(in_array($provider,$linked,true)||!participantOidcProviderAvailable($provider))continue;
-  $available=true;
-  $label=PARTICIPANT_OIDC_PROVIDER_DETAILS[$provider]['label'];
-  $body.='<form method=post action="'.h(url('participant-oidc-link-start')).'">'.csrf().
-   '<input type=hidden name=provider value="'.h($provider).'">'.
-   '<button class=secondary'.($recent?'':' disabled').'>Collega '.$label.'</button></form>';
- }
- if(!$methods&&!$available)$body.='<p class=muted>Nessun metodo esterno è configurato.</p>';
- if(!$recent&&($methods||$available))
-  $body.='<p class=muted>Per collegare o scollegare un metodo, accedi di nuovo con email Eventizer.</p>';
- $pending=$_SESSION['participant_oidc_pending_links']??[];
- foreach(is_array($pending)?$pending:[] as $reference=>$item){
-  if(!is_array($item)||(int)($item['expires_at']??0)<=time()||
-   (int)($item['account_id']??0)!==(int)$account['id']||
-   (int)($item['account_version']??-1)!==(int)$account['password_version'])continue;
-  $body.=participantOidcLinkConfirmation($item);
- }
- return $body.'</section>';
-}
-
-function participantOidcConfirmLink(bool $isPost): never {
- if(!$isPost)error(405,'Operazione non disponibile.');
- $reference=field('reference',48);
- if(!preg_match('/\A[a-f0-9]{48}\z/',$reference))throw new DomainException('Richiesta di collegamento non valida.');
+function participantOidcConfirmLink(bool $isPost): void {
+ $reference=$_GET['ref']??null;
+ if(!is_string($reference)||!preg_match('/\A[a-f0-9]{48}\z/',$reference))
+  throw new DomainException('Richiesta di collegamento non valida.');
  $pending=$_SESSION['participant_oidc_pending_links'][$reference]??null;
- if(!is_array($pending)||(int)($pending['expires_at']??0)<=time())
+ if(!is_array($pending)||empty($pending['return_to_login'])||(int)($pending['expires_at']??0)<=time())
   throw new DomainException('La richiesta di collegamento è scaduta.');
  $account=participantOidcCurrentAccount();
  if(!$account||!participantOidcRecentlyAuthenticated($account)||
+  ($_SESSION['participant']['auth_method']??null)!=='email'||
   (int)$account['id']!==(int)$pending['account_id']||
   (int)$account['password_version']!==(int)$pending['account_version'])
   throw new DomainException('Per collegare un metodo, accedi di nuovo con il tuo account Eventizer.');
+ if(!$isPost){
+  page('Collega account',heading('Collega account').participantOidcLinkConfirmation($pending),['noindex'=>true]);
+  return;
+ }
+ if(!hash_equals($reference,field('reference',48)))throw new DomainException('Richiesta di collegamento non valida.');
  $action=field('action',16);
  if($action==='cancel'){
   unset($_SESSION['participant_oidc_pending_links'][$reference]);
-  if(!empty($pending['return_to_login'])){
-   clearParticipantSession();
-   participantOidcRestoreReturnContext($pending['context']);
-   flash('Il tuo account non è stato collegato a '.PARTICIPANT_OIDC_PROVIDER_DETAILS[$pending['provider']]['label'].
-    '. Per continuare, accedi con la tua email e il codice Eventizer.');
-   amvRedirect('participant-login');
-  }
+  clearParticipantSession();
   participantOidcRestoreReturnContext($pending['context']);
   flash('Il tuo account non è stato collegato a '.PARTICIPANT_OIDC_PROVIDER_DETAILS[$pending['provider']]['label'].
    '. Per continuare, accedi con la tua email e il codice Eventizer.');
-  amvRedirect('participant-profile');
+  amvRedirect('participant-login');
  }
  if($action!=='confirm')throw new DomainException('Operazione non disponibile.');
  $linked=atomic(fn()=>participantOidcAttachIdentity($account,$pending['provider'],$pending['issuer'],$pending['subject']));
@@ -476,19 +399,6 @@ function participantOidcConfirmLink(bool $isPost): never {
  flash($linked?'Metodo di accesso collegato. L’avviso è stato accodato al recapito principale.':'Questo metodo era già collegato.');
  $context=$pending['context'];
  continueParticipantSignIn((int)$context['event_id'],$context['route'],$context['invite'],$context['room']);
-}
-
-function participantOidcUnlink(bool $isPost): never {
- if(!$isPost)error(405,'Operazione non disponibile.');
- $provider=field('provider',16);
- if(!in_array($provider,PARTICIPANT_OIDC_PROVIDER_NAMES,true))throw new DomainException('Provider non disponibile.');
- $account=participantOidcCurrentAccount();
- if(!$account||!participantOidcRecentlyAuthenticated($account))
-  error(403,'Per scollegare un metodo, accedi di nuovo con il tuo account Eventizer.');
- $authMethod=$_SESSION['participant']['auth_method']??'';
- $removed=atomic(fn()=>participantOidcUnlinkIdentity($account,$provider,is_string($authMethod)?$authMethod:''));
- flash($removed?'Metodo di accesso rimosso. L’avviso è stato accodato al recapito principale.':'Questo metodo non era collegato.');
- amvRedirect('participant-profile');
 }
 
 function participantOidcClearAttempts(): void {
@@ -501,15 +411,15 @@ function participantOidcClearAttempts(): void {
 
 function participantOidcRoute(string $route,bool $isPost): void {
  if($route==='participant-oidc-start'){participantOidcStart($isPost);return;}
- if($route==='participant-oidc-link-start'){participantOidcStart($isPost,true);return;}
+ if(in_array($route,['participant-oidc-link-start','participant-oidc-link-confirm','participant-oidc-unlink'],true))
+  error(404,'Pagina non disponibile.');
  if($route==='participant-oidc-merge'){
   participantOidcMergeProposal(is_string($_GET['ref']??null)?$_GET['ref']:'',$isPost);return;
  }
  if($route==='participant-oidc-register'){
   participantOidcRegistration(is_string($_GET['ref']??null)?$_GET['ref']:'',$isPost);return;
  }
- if($route==='participant-oidc-link-confirm'){participantOidcConfirmLink($isPost);return;}
- if($route==='participant-oidc-unlink'){participantOidcUnlink($isPost);return;}
+ if($route==='participant-oidc-verify-link'){participantOidcConfirmLink($isPost);return;}
  foreach(PARTICIPANT_OIDC_PROVIDER_NAMES as $provider){
   if($route==='participant-oidc-'.$provider.'-callback'){
    participantOidcCallback($provider,$isPost);return;
