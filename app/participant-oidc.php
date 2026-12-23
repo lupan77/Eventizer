@@ -209,12 +209,15 @@ function participantOidcCallback(string $provider,bool $isPost): never {
    amvRedirect('participant-profile');
   }
  }
+ $client=null;
  try{
   $config=participantOidcProviderConfiguration($provider);
   if(!$config)throw new DomainException('Provider non disponibile.');
-  $claims=participantOidcClient($provider,$config)->exchangeAuthorizationCode($attempt,$code,$state);
+  $client=participantOidcClient($provider,$config);
+  $claims=$client->exchangeAuthorizationCode($attempt,$code,$state);
  }catch(Throwable $exception){
-  error_log('AMV OIDC callback rejected: '.$provider.' '.$exception::class);
+  error_log('AMV OIDC callback rejected: '.$provider.' '.$exception::class.' '.
+   ($client?->safeDiagnostic()??'phase=configuration'));
   flash('Accesso con il provider non riuscito. Continua con email.');
   amvRedirect($source==='participant-profile'?'participant-profile':'participant-login');
  }

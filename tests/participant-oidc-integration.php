@@ -66,6 +66,8 @@ function oidcProviderFixture(string $provider,string $clientId,array $key): arra
  $tenant='9188040d-6c67-4c5b-b112-36a304b66dad';
  $metadata=['issuer'=>$issuer,'authorization_endpoint'=>$authorize,'token_endpoint'=>$token,'jwks_uri'=>$jwks,
   'token_endpoint_auth_methods_supported'=>['client_secret_post']];
+ if($provider==='microsoft')
+  $metadata['token_endpoint_auth_methods_supported']=['client_secret_post','private_key_jwt','client_secret_basic'];
  if($provider==='google')$metadata['code_challenge_methods_supported']=['plain','S256'];
  return [
   'metadata'=>$metadata,
@@ -192,6 +194,12 @@ try{
     return ['status'=>200,'body'=>json_encode($context->metadata,JSON_THROW_ON_ERROR)];
    if(str_ends_with($url,'/token')||str_ends_with($url,'/accessToken')){
     parse_str((string)$body,$parameters);
+    if(str_contains($url,'login.microsoftonline.com')){
+     $basic='Authorization: Basic '.base64_encode(urlencode($providerConfig['client_id']).':'.
+      urlencode($providerConfig['client_secret']));
+     checkOidc(in_array($basic,$headers,true)&&!isset($parameters['client_secret']),
+      'Microsoft discovery advertising Basic must send the client credentials in the Authorization header.');
+    }
     $context->token_calls++;
     $expected=oidcBase64Url(hash('sha256',$context->verifier??'',true));
     $context->verifier_valid=($parameters['client_id']??null)===$providerConfig['client_id']&&
@@ -234,6 +242,43 @@ try{
   checkOidc(participantOidcNameClaim('Elena')==='Elena'&&
    participantOidcNameClaim('Maria Luisa De Rossi')==='Maria Luisa De Rossi',
    'Name claims must remain whole and must not be split into guessed first and last names.');
+
+  if($provider==='microsoft'){
+   foreach(['9188040d-6c67-4c5b-b112-36a304b66dad','11111111-2222-3333-4444-555555555555'] as $tenant){
+    $next=participantOidcClient($provider,$providerConfig,$transport)->captureAuthorizationRequest();
+    $context->verifier=$next['code_verifier'];
+    $context->claims=array_replace($fixture['claims'],[
+     'nonce'=>$next['nonce'],'tid'=>$tenant,'iss'=>'https://login.microsoftonline.com/'.$tenant.'/v2.0',
+    ]);
+    $attempt=['state_hash'=>hash('sha256',$next['state']),'nonce'=>$next['nonce'],
+     'code_verifier'=>$next['code_verifier']];
+    $claims=participantOidcClient($provider,$providerConfig,$transport)
+     ->exchangeAuthorizationCode($attempt,'synthetic-code',$next['state']);
+    checkOidc($claims->tid===$tenant,'Microsoft must accept personal and organizational tenant issuers.');
+    $context->claims['tid']='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+    $invalidTenantClient=participantOidcClient($provider,$providerConfig,$transport);
+    expectOidcRejection(fn()=>$invalidTenantClient->exchangeAuthorizationCode($attempt,'synthetic-code',$next['state']),
+     'Microsoft must reject an issuer whose tenant differs from tid.');
+    checkOidc(str_contains($invalidTenantClient->safeDiagnostic(),'phase=strict_claims'),
+     'Strict tenant validation failures must be distinguishable from token exchange failures.');
+   }
+   foreach([400,200] as $status){
+    $failedTransport=static function(string $url,?string $body,array $headers)use($transport,$status): array {
+     if($body!==null)return ['status'=>$status,'body'=>json_encode([
+      'error'=>'invalid_client','error_description'=>'DO-NOT-LOG synthetic secret and user data',
+      'error_codes'=>[7000215,'DO-NOT-LOG'], 'access_token'=>'DO-NOT-LOG',
+     ],JSON_THROW_ON_ERROR)];
+     return $transport($url,$body,$headers);
+    };
+    $failedClient=participantOidcClient($provider,$providerConfig,$failedTransport);
+    expectOidcRejection(fn()=>$failedClient->exchangeAuthorizationCode($attempt,'DO-NOT-LOG',$next['state']),
+     'Provider error responses must still fail authentication.');
+    $phase=$status===200?'token_response':'token_exchange';
+    checkOidc($failedClient->safeDiagnostic()==='phase='.$phase.' endpoint=token http='.$status.
+     ' curl=0 oauth=invalid_client provider_codes=7000215',
+     'Callback diagnostics must contain only known stages, status, allowlisted OAuth errors and numeric provider codes.');
+   }
+  }
 
   if($provider==='google'){
    $invalidClaims=[
