@@ -29,6 +29,22 @@ function expectOidcRejection(callable $operation,string $message): void {
  checkOidc($rejected,$message);
 }
 
+function oidcAdminPost(string $action,bool $enabled,int $userId,?string $provider=null): void {
+ $input=sys_get_temp_dir().'/eventizer-oidc-admin-'.bin2hex(random_bytes(8)).'.json';
+ checkOidc(file_put_contents($input,json_encode([
+  'action'=>$action,'enabled'=>$enabled?'1':'0','uid'=>$userId,'provider'=>$provider,
+ ],JSON_THROW_ON_ERROR),LOCK_EX)!==false,'Cannot save the synthetic OIDC admin request.');
+ $process=proc_open([PHP_BINARY,__FILE__,'--oidc-admin-post',$input],
+  [0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
+ checkOidc(is_resource($process),'Cannot start the isolated OIDC admin request.');
+ $stdout=stream_get_contents($pipes[1]);fclose($pipes[1]);
+ $stderr=stream_get_contents($pipes[2]);fclose($pipes[2]);
+ $status=proc_close($process);
+ @unlink($input);
+ checkOidc($status===0&&$stdout===''&&$stderr==='',
+  'The OIDC admin setting request must complete without SQL errors: '.$stderr);
+}
+
 function oidcKeyPair(string $kid): array {
  $private=openssl_pkey_new(['private_key_type'=>OPENSSL_KEYTYPE_RSA,'private_key_bits'=>2048]);
  checkOidc($private instanceof OpenSSLAsymmetricKey,'Cannot generate a local RSA key.');
@@ -66,6 +82,17 @@ checkOidc(is_string($dsn)&&str_starts_with($dsn,'pgsql:'),
  'Set EVENTIZER_TEST_PG_DSN to an empty disposable PostgreSQL database.');
 $db=new PDO($dsn,null,null,[PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);
 $GLOBALS['db']=$db;
+if(($argv[1]??null)==='--oidc-admin-post'){
+ $db->exec('SET search_path TO amv_web, pg_catalog');
+ $payload=json_decode((string)file_get_contents($argv[2]),true,8,JSON_THROW_ON_ERROR);
+ $GLOBALS['area']='admin';
+ $_SERVER['SCRIPT_NAME']='/index.php';
+ $_SESSION=['uid'=>(int)$payload['uid']];
+ $_POST=['action'=>$payload['action'],'enabled'=>$payload['enabled']];
+ if(is_string($payload['provider']??null))$_POST['provider']=$payload['provider'];
+ participantOidcAdminPage(true);
+ exit;
+}
 if(($argv[1]??null)==='--merge-post'){
  $db->exec('SET search_path TO amv_web, pg_catalog');
  $payload=json_decode((string)file_get_contents($argv[2]),true,16,JSON_THROW_ON_ERROR);
@@ -279,6 +306,26 @@ try{
  query("UPDATE portal_oidc_provider_settings SET enabled=true");
  checkOidc(participantOidcFeatureEnabled('google')&&participantOidcRegistrationEnabled(),
   'The global, provider and registration toggles must enable the flow.');
+ $oidcAdmin=one("INSERT INTO users(name,email,admin) VALUES
+  ('OIDC Test Admin','oidc-admin@example.test',true) RETURNING id");
+ oidcAdminPost('registration',false,(int)$oidcAdmin['id']);
+ checkOidc(!participantOidcRegistrationEnabled(),
+  'The registration toggle must persist a false value through the real admin POST handler.');
+ oidcAdminPost('registration',true,(int)$oidcAdmin['id']);
+ checkOidc(participantOidcRegistrationEnabled(),
+  'The registration toggle must persist a true value through the real admin POST handler.');
+ oidcAdminPost('global',false,(int)$oidcAdmin['id']);
+ checkOidc(!participantOidcFeatureEnabled('google'),
+  'The global provider toggle must persist a false value through the real admin POST handler.');
+ oidcAdminPost('global',true,(int)$oidcAdmin['id']);
+ checkOidc(participantOidcFeatureEnabled('google'),
+  'The global provider toggle must persist a true value through the real admin POST handler.');
+ oidcAdminPost('provider',false,(int)$oidcAdmin['id'],'google');
+ checkOidc(!participantOidcFeatureEnabled('google'),
+  'An individual provider toggle must persist a false value through the real admin POST handler.');
+ oidcAdminPost('provider',true,(int)$oidcAdmin['id'],'google');
+ checkOidc(participantOidcFeatureEnabled('google'),
+  'An individual provider toggle must persist a true value through the real admin POST handler.');
  query('UPDATE portal_oidc_settings SET allow_registration=false WHERE singleton');
  try{
   participantOidcCreateAccount('google','https://accounts.google.com','blocked-registration',
