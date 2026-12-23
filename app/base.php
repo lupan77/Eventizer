@@ -15,6 +15,12 @@ function field(string $name,int $limit=500): string {
  $v=$_POST[$name]??''; if(!is_string($v) || strlen($v)>$limit) throw new DomainException('Controlla la lunghezza dei campi.');
  return trim($v);
 }
+function nameField(string $name): string {
+ $value=field($name,400);
+ if(!mb_check_encoding($value,'UTF-8')||str_contains($value,"\0")||mb_strlen($value,'UTF-8')>100)
+  throw new DomainException('Controlla la lunghezza e il contenuto di nome e cognome.');
+ return $value;
+}
 function inputPassword(string $name,int $limit=72): string {
  $v=$_POST[$name]??''; if(!is_string($v) || strlen($v)>$limit || str_contains($v,"\0")) throw new DomainException('Password non valida.');
  return $v;
@@ -52,6 +58,11 @@ function eventPersonKey(): string {
  return "coalesce('email:'||nullif(a.identity_email,''),'email:'||nullif(lower(btrim(p.email)),''),'persona:'||p.id)";
 }
 function flag(mixed $v): bool {return $v===true || $v===1 || $v==='1' || $v==='t';}
+function requireVerifiedLegacyBooking(int $eventId,array $account): void {
+ if(flag($account['email_unverified'])&&one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id IS NULL
+  AND lower(btrim(email))=? LIMIT 1',[$eventId,$account['identity_email']]))
+  throw new DomainException('Esiste già un’iscrizione con questa email. Verifica l’indirizzo e riprova.');
+}
 function eventCompleted(array $event): bool {
  return flag($event['manually_completed']??false)||strtotime($event['end_at'])<=time();
 }

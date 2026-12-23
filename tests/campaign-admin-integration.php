@@ -22,6 +22,24 @@ function checkCampaign(bool $condition,string $message): void {
  if(!$condition)throw new RuntimeException($message);
 }
 
+$order=[];
+for($i=0;$i<3;$i++)checkCampaign(mailWorkerRound(
+ static function()use(&$order){$order[]='campaign';return true;},
+ static function()use(&$order){$order[]='portal';return true;}
+),'Both backlogged queues must make progress.');
+checkCampaign($order===['campaign','portal','campaign','portal','campaign','portal']&&
+ !mailWorkerRound(static fn()=>false,static fn()=>false),
+ 'The worker must alternate queues and stop when both are empty.');
+$order=[];
+foreach([false,true] as $campaignFirst){
+ $available=true;
+ mailWorkerRound(
+  static function()use(&$order,&$available){if(!$available)return false;$order[]='campaign';$available=false;return true;},
+  static function()use(&$order,&$available){if(!$available)return false;$order[]='portal';$available=false;return true;},
+  $campaignFirst);
+}
+checkCampaign($order===['portal','campaign'],'Alternating the initial queue must prevent starvation when one send consumes the whole run.');
+
 function renderCampaignHistory(): string {
  ob_start();
  try{campaignHistory();return ob_get_contents();}finally{ob_end_clean();}

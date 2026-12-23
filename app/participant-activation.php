@@ -13,8 +13,7 @@ function verifiedParticipantAccount(string $address,array $details): array {
  saveParticipantProfile($account['email']??$address,false,$details);
  $account=portalAccount($address,false)??throw new DomainException('Impossibile salvare il profilo.');
  if(flag($account['email_unverified']))
-  return one('UPDATE portal_accounts SET email_unverified=false,verified_at=clock_timestamp(),
-   password_hash=NULL,password_version=password_version+1 WHERE id=? RETURNING *',[$account['id']])
+  return confirmParticipantEmail($address)
    ??throw new DomainException('Impossibile verificare il profilo.');
  return $account;
 }

@@ -5,6 +5,7 @@ require_once __DIR__.'/campaign-schema.php';
 require_once __DIR__.'/tickets.php';
 
 const ADMIN_CANCELLATION_SUBJECT='Iscrizione annullata da un partecipante | Eventizer';
+const MAIL_AWAITING_VERIFICATION='In attesa della verifica dell’indirizzo email.';
 
 function ensureMailQueue(): void {
  static $ready=false;
@@ -138,12 +139,14 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null,bool
  expireQueuedMail();
  $lease=bin2hex(random_bytes(16));
  $row=one("UPDATE mail_outbox SET state='processing',attempts=attempts+1,lease=?,lease_until=clock_timestamp()+interval '2 minutes'
-  WHERE id=(SELECT id FROM mail_outbox WHERE transport IN (?, 'live') AND expires_at>clock_timestamp()
+  WHERE id=(SELECT m.id FROM mail_outbox m WHERE transport IN (?, 'live') AND expires_at>clock_timestamp()
    AND ((state='queued' AND ready_at<=clock_timestamp()) OR
-    (state='processing' AND NOT dispatch_started AND lease_until<=clock_timestamp()))".
-   ($id?' AND id=?':'').($codesOnly?" AND kind='code'":'')."
-   ORDER BY CASE WHEN kind='code' THEN 0 ELSE 1 END,id LIMIT 1 FOR UPDATE SKIP LOCKED)
-  RETURNING *",$id?[$lease,$mode,$id]:[$lease,$mode]);
+    (state='processing' AND NOT dispatch_started AND lease_until<=clock_timestamp()))
+   AND NOT (last_result=? AND EXISTS(SELECT 1 FROM portal_accounts a
+    WHERE a.identity_email=lower(btrim(m.recipient)) AND NOT a.test_only AND a.email_unverified))".
+   ($id?' AND m.id=?':'').($codesOnly?" AND kind='code'":'')."
+   ORDER BY CASE WHEN kind='code' THEN 0 ELSE 1 END,m.id LIMIT 1 FOR UPDATE OF m SKIP LOCKED)
+  RETURNING *",$id?[$lease,$mode,MAIL_AWAITING_VERIFICATION,$id]:[$lease,$mode,MAIL_AWAITING_VERIFICATION]);
  if(!$row)return null;
  if($wait=reserveMailSlot(false)){
   query("UPDATE mail_outbox SET state='queued',attempts=attempts-1,lease=NULL,lease_until=NULL,
@@ -174,8 +177,8 @@ function processOneMail(array $settings,int $id=0,?callable $transport=null,bool
    $detail='Il destinatario non è più un amministratore attivo.';
   }elseif(!$eventContact&&!$adminAlert&&!in_array($row['kind'],['code','probe'],true)&&
    one('SELECT 1 FROM portal_accounts WHERE identity_email=lower(btrim(?)) AND NOT test_only AND email_unverified',[$row['recipient']])){
-   $state='expired';
-   $detail='Indirizzo email non ancora verificato.';
+   $state=$row['last_result']===MAIL_AWAITING_VERIFICATION?'queued':'expired';
+   $detail=$state==='queued'?MAIL_AWAITING_VERIFICATION:'Indirizzo email non ancora verificato.';
   }elseif(!$eventContact&&$row['kind']==='cancellation'&&!$adminAlert&&
    (!isset($message['cancellation'])||!cancellationNoticeCurrent($message['cancellation']))){
    $state='expired';

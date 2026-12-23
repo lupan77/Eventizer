@@ -12,7 +12,7 @@ function participantDetailFields(array $details): string {
 }
 
 function participantDetailInput(): array {
- $details=['first_name'=>field('first_name',100),'last_name'=>field('last_name',100),'company'=>field('company',160),'job'=>field('job',160)];
+ $details=['first_name'=>nameField('first_name'),'last_name'=>nameField('last_name'),'company'=>field('company',160),'job'=>field('job',160)];
  if($details['first_name']===''||$details['last_name']==='')throw new DomainException('Inserisci nome e cognome.');
  return $details;
 }
@@ -96,6 +96,9 @@ function participantProfile(array $account,bool $isPost): void {
  $body='<div class=participant-area><div class=participant-area-header><div><h1>Il mio profilo</h1><p class=muted>'.h($label).
   '</p></div>'.a('participant-home','I miei eventi',[],'button secondary').'</div>'.
   '<section class=surface><h2>Dati personali</h2><p class=muted>'.h($account['email']).'</p>'.
+  (flag($account['email_unverified'])?'<p class=alert>L’indirizzo email non è ancora verificato. I biglietti delle nuove assegnazioni restano in attesa. '.
+   'Per verificarlo, usa il codice email per accedere oppure '.
+   a('participant-password-reset','reimposta la password operativa').'.</p>':'').
   '<form method=post enctype="multipart/form-data" action="'.h(url('participant-profile')).'">'.csrf().
   '<input type=hidden name=action value=profile>'.participantDetailFields($account).
   linkedinProfileField($account['linkedin']);

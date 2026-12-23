@@ -606,6 +606,7 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
    throw new DomainException('Scegli un evento compatibile con il tipo di account.');
   if($selfService&&(!publicEventVisible($event)||eventRegistrationStatus($event)!=='open'))
    throw new DomainException('Le iscrizioni a questo evento sono chiuse.');
+  requireVerifiedLegacyBooking($id,$account);
   $kind=eventRegistrationKind($id,$invite);
   $person=one('SELECT id,portal_account_id,registered,eligible,cancelled_at FROM people WHERE event_id=? AND (eligible OR cancelled_at IS NOT NULL) AND
    (portal_account_id=? OR (NOT CAST(? AS boolean) AND portal_account_id IS NULL AND lower(btrim(email))=?))
@@ -613,6 +614,14 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
    [$id,$account['id'],(int)flag($account['email_unverified']),$account['identity_email']]);
   $active=$person&&flag($person['eligible'])&&flag($person['registered']);
   if($active&&(int)$person['portal_account_id']===(int)$account['id'])return true;
+  if($selfService){
+   $current=one('SELECT identity_email,first_name,last_name,company,job,email_unverified FROM portal_accounts WHERE id=? FOR UPDATE',[$account['id']]);
+   if(!$current||$current['identity_email']!==$account['identity_email']||
+    $current['first_name']!==$account['first_name']||$current['last_name']!==$account['last_name']||
+    $current['company']!==$account['company']||$current['job']!==$account['job']||
+    flag($current['email_unverified'])!==flag($account['email_unverified']))
+    throw new DomainException('Il profilo è cambiato. Riapri la pagina di iscrizione.');
+  }
   if(!$active&&$kind==='participant'){
    promoteWaitlist($event);
    if(($selfService||waitlistOpen($event))&&!waitlistMayBook($event,$account,$person))return false;

@@ -20,7 +20,7 @@ if(isset($argv[1])){
  $db->exec('SET search_path TO amv_web, pg_catalog');
  $actor=one('SELECT id,version FROM users WHERE email=?',[$argv[1]==='category'?'operator@example.test':'admin@example.test']);
  $_SESSION=['uid'=>$actor['id'],'version'=>$actor['version'],'admin_mfa_verified'=>true];
- if($argv[1]==='category'){
+ if(in_array($argv[1],['category','category-admin'],true)){
   $_POST=['registration_kind'=>'speaker'];
   updateEventPersonCategory((int)$argv[2],(int)$argv[3]);
  }elseif($argv[1]==='directory'){
@@ -38,10 +38,17 @@ if(isset($argv[1])){
  }elseif($argv[1]==='manage'){
   $_GET=['i'=>$argv[2]];
   management($route,false);
+ }elseif($argv[1]==='create-operator'){
+  $_POST=['email'=>$argv[2],'first_name'=>$argv[3],'last_name'=>$argv[4],'active'=>'1'];
+  management($route,true);
  }elseif($argv[1]==='save-profile'){
-  if(isset($argv[5]))$_SESSION=['uid'=>$argv[5],'version'=>$argv[6]];
+  if(isset($argv[7]))$_SESSION=['uid'=>$argv[7],'version'=>$argv[8]];
   $_GET=['i'=>$argv[2]];
-  $_POST=['action'=>'save-profile','email'=>$argv[3],'fullname'=>$argv[4]];
+  $account=one('SELECT a.* FROM portal_accounts a JOIN portal_identities i ON i.email=a.identity_email
+   WHERE i.id=? AND NOT a.test_only',[$argv[2]]);
+  $_POST=['action'=>'save-profile','email'=>$argv[3],'first_name'=>$argv[4],'last_name'=>$argv[5],
+   'profile_version'=>($argv[6]??'')==='stale'?str_repeat('0',64):managedProfileVersion($account)];
+  if(($argv[6]??'')==='update')$_POST['update_future_registrations']='1';
   try{management($route,true);}
   catch(DomainException $ex){error(400,$ex->getMessage());}
  }elseif(in_array($argv[1],['stand-admin','stand-admin-view'],true)){
@@ -92,6 +99,9 @@ $adminBooking=one("SELECT id,badge_kind,registered,eligible,checked_in,sharing,s
  FROM people WHERE event_id=? AND email='admin@example.test'",[$existing]);
 checkRoles($adminBooking['badge_kind']==='staff'&&flag($adminBooking['registered'])&&flag($adminBooking['eligible'])&&
  $adminBooking['checked_in']===null,'Migration must register existing admins with a Staff badge but not check them in.');
+checkRoles(one("SELECT 1 FROM people p JOIN portal_accounts a ON a.id=p.portal_account_id
+ WHERE p.id=? AND a.identity_email='admin@example.test' AND a.email_unverified",[$adminBooking['id']])!==null,
+ 'Automatic administrator registrations must create and link an unverified profile when none exists.');
 checkRoles(flag($adminBooking['sharing'])&&!flag($adminBooking['sharing_registrants']),
  'An automatic admin registration must default to sharing after check-in only.');
 query('UPDATE people SET sharing=false WHERE id=?',[$adminBooking['id']]);
@@ -124,6 +134,87 @@ try{cancelEventBookings($existing,[(int)$adminBooking['id']]);throw new RuntimeE
 catch(DomainException){}
 
 $profile=one("INSERT INTO portal_accounts(email,first_name,last_name) VALUES('staff@example.test','New','Member') RETURNING *");
+$longName=str_repeat('è',100);
+$_POST=['first_name'=>$longName,'last_name'=>'De Rossi','company'=>'','job'=>''];
+checkRoles(participantDetailInput()['first_name']===$longName,'One hundred Unicode characters must be accepted in a name.');
+$_POST['first_name'].='è';
+try{participantDetailInput();throw new RuntimeException('An overlong name was accepted.');}catch(DomainException){}
+rolesRequest('create-operator','new-operator@example.test','Maria Luisa','De Rossi');
+$created=portalAccount('new-operator@example.test',false);
+checkRoles($created&&$created['first_name']==='Maria Luisa'&&$created['last_name']==='De Rossi'&&flag($created['email_unverified'])&&
+ one("SELECT name FROM users WHERE identity_email='new-operator@example.test'")['name']==='Maria Luisa De Rossi',
+ 'New operators must have distinct names without claiming that their email is verified.');
+$unrelated=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,assigned_staff)
+ VALUES(?,'Unrelated','Legacy',?,?,true,true) RETURNING id",[$existing,$created['email'],bin2hex(random_bytes(16))]);
+$existingEvent=one('SELECT * FROM events WHERE id=?',[$existing]);
+try{
+ atomic(fn()=>registerEventStaff($existingEvent,['name'=>'Maria Luisa De Rossi','identity_email'=>$created['identity_email']],false));
+ throw new RuntimeException('An unverified operator created a duplicate legacy registration.');
+}catch(DomainException $ex){
+ checkRoles(str_contains(mb_strtolower($ex->getMessage()),'verific')&&
+  (int)one('SELECT count(*) AS n FROM people WHERE event_id=? AND lower(btrim(email))=?',[$existing,$created['identity_email']])['n']===1&&
+  flag(one('SELECT assigned_staff FROM people WHERE id=?',[$unrelated['id']])['assigned_staff']),
+  'An unverified operator must not duplicate or change a legacy registration before verification.');
+}
+try{
+ bookEvent($existing,$created,['first_name'=>'Maria Luisa','last_name'=>'De Rossi','company'=>'','job'=>''],false);
+ throw new RuntimeException('An unverified profile created a duplicate legacy booking.');
+}catch(DomainException $ex){
+ checkRoles(str_contains(mb_strtolower($ex->getMessage()),'verific')&&
+  (int)one('SELECT count(*) AS n FROM people WHERE event_id=? AND lower(btrim(email))=?',[$existing,$created['identity_email']])['n']===1,
+  'An unverified profile must not create another booking when an unlinked registration exists.');
+}
+atomic(fn()=>registerEventStaff($other,['name'=>'Maria Luisa De Rossi','identity_email'=>$created['identity_email']],false));
+$newRegistration=one('SELECT id,portal_account_id FROM people WHERE event_id=? AND portal_account_id=?',[$otherId,$created['id']]);
+[$owner,$ownerArgs]=participantBookingOwner($created['identity_email']);
+$pendingMail=one("SELECT id FROM mail_outbox WHERE recipient=? AND kind='registration' ORDER BY id DESC LIMIT 1",[$created['email']]);
+$deliveries=[];
+$deliver=static function(string $to)use(&$deliveries){$deliveries[]=$to;};
+checkRoles($newRegistration&&one('SELECT 1 FROM people p WHERE p.id=? AND '.$owner,[$newRegistration['id'],...$ownerArgs])&&
+ flag(one('SELECT assigned_staff FROM people WHERE id=?',[$unrelated['id']])['assigned_staff'])&&
+ processOneMail(['mode'=>'graph'],(int)$pendingMail['id'],$deliver)===null&&!$deliveries,
+ 'A new operator registration must be linked without claiming legacy records, and its ticket must wait for email verification.');
+atomic(fn()=>saveStaffEventAssignments(['identity_email'=>$created['identity_email']],[],[$otherId=>$otherId]));
+checkRoles(flag(one('SELECT assigned_staff FROM people WHERE id=?',[$unrelated['id']])['assigned_staff'])&&
+ !flag(one('SELECT assigned_staff FROM people WHERE id=?',[$newRegistration['id']])['assigned_staff']),
+ 'Removing an unverified operator assignment must not modify a legacy registration.');
+atomic(fn()=>registerEventStaff($other,['name'=>'Maria Luisa De Rossi','identity_email'=>$created['identity_email']],false));
+$codeMail=enqueuePortalMail('live','code',$created['email'],'Code','Verification code',time()+300);
+checkRoles(processOneMail(['mode'=>'graph'],$codeMail,$deliver)['state']==='accepted'&&$deliveries===[$created['email']],
+ 'A held ticket must not prevent verification codes from being sent.');
+$deliveries=[];
+atomic(fn()=>verifiedParticipantAccount($created['identity_email'],[]));
+checkRoles(processOneMail(['mode'=>'graph'],(int)$pendingMail['id'],$deliver)['state']==='accepted'&&
+ $deliveries===[$created['email']],
+ 'The pending operator ticket must be delivered once the address is verified.');
+atomic(fn()=>registerEventStaff($existingEvent,['name'=>'Maria Luisa De Rossi','identity_email'=>$created['identity_email']],false));
+checkRoles(bookEvent($existing,portalAccount($created['identity_email'],false),
+ ['first_name'=>'Maria Luisa','last_name'=>'De Rossi','company'=>'','job'=>''],false),
+ 'A verified profile must be able to claim its existing registration.');
+checkRoles((int)one('SELECT count(*) AS n FROM people WHERE event_id=? AND lower(btrim(email))=?',
+ [$existing,$created['identity_email']])['n']===1&&
+ (int)one('SELECT portal_account_id FROM people WHERE id=?',[$unrelated['id']])['portal_account_id']===(int)$created['id'],
+ 'After verification an existing registration must be reused without creating a duplicate.');
+rolesRequest('category-admin',(string)$existing,(string)$unrelated['id']);
+checkRoles(one('SELECT registration_kind FROM people WHERE id=?',[$unrelated['id']])['registration_kind']==='speaker'&&
+ one('SELECT registration_kind FROM people WHERE id=?',[$newRegistration['id']])['registration_kind']==='participant',
+ 'Changing the reused registration category must not change another event.');
+$selected=rows('SELECT p.id FROM people p WHERE p.eligible AND p.registered AND '.eventPersonPredicate(),
+ [$existing,$existing,$existing,$unrelated['id']]);
+checkRoles(count($selected)===1&&(int)$selected[0]['id']===(int)$unrelated['id'],
+ 'Administrative cancellation must select only the reused registration in the chosen event.');
+$db->beginTransaction();
+try{
+ cancelEventBookings($existing,array_column($selected,'id'));
+ checkRoles(flag(one('SELECT eligible FROM people WHERE id=?',[$newRegistration['id']])['eligible']),
+  'Cancelling the reused registration must leave the other event unchanged.');
+}finally{$db->rollBack();}
+$legacyOperator=['name'=>'Gian Marco Bianchi','identity_email'=>'old-operator@example.test'];
+atomic(fn()=>registerEventStaff($other,$legacyOperator,false));
+$legacyBooking=one("SELECT first_name,last_name,portal_account_id FROM people WHERE event_id=? AND email=?",[$otherId,$legacyOperator['identity_email']]);
+checkRoles($legacyBooking['first_name']==='Gian Marco Bianchi'&&$legacyBooking['last_name']===''&&
+ $legacyBooking['portal_account_id']!==null&&flag(portalAccount($legacyOperator['identity_email'],false)['email_unverified']),
+ 'Operators without a profile must receive an unverified profile and linked registration without guessing name parts.');
 $identity=one('SELECT id FROM portal_identities WHERE email=?',[$profile['email']])['id'];
 $directory=rolesRequest('directory','');
 checkRoles(str_contains($directory,'Cerca per nome, cognome o email')&&!str_contains($directory,'staff@example.test'),
@@ -144,6 +235,31 @@ checkRoles(str_contains($editor,'Ruolo staff per evento')&&str_contains($editor,
  'The Manage form must show the Staff options under the same save button as the operational roles.');
 $sponsorPerson=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered,registration_kind)
  VALUES(?,'New','Member',?,?,?,true,'sponsor') RETURNING id",[$existing,$profile['email'],bin2hex(random_bytes(16)),$profile['id']])['id'];
+$db->beginTransaction();
+$process=null;
+try{
+ query("SET LOCAL lock_timeout='2s'");
+ query('SELECT id FROM events WHERE id=? FOR UPDATE',[$existing]);
+ $process=proc_open([PHP_BINARY,'-d','display_errors=stderr',__FILE__,'save-profile',(string)$identity,
+  $profile['email'],'New','Member','update'],[1=>['pipe','w'],2=>['pipe','w']],$pipes);
+ checkRoles(is_resource($process),'Starting the concurrent profile save failed.');
+ $waiting=false;
+ for($attempt=0;$attempt<100;$attempt++){
+  query('SELECT pg_stat_clear_snapshot()');
+  if(one("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'
+   AND query LIKE 'SELECT e.id FROM events e WHERE%'")){$waiting=true;break;}
+  usleep(50000);
+ }
+ checkRoles($waiting,'The profile save must wait for the locked event.');
+ query('UPDATE portal_accounts SET first_name=first_name WHERE id=?',[$profile['id']]);
+}finally{
+ $db->rollBack();
+ if(is_resource($process)){
+  $output=stream_get_contents($pipes[1]);fclose($pipes[1]);
+  $errors=stream_get_contents($pipes[2]);fclose($pipes[2]);
+  checkRoles(proc_close($process)===0&&$errors==='', 'Concurrent profile save failed: '.$errors);
+ }
+}
 query("INSERT INTO users(name,email) VALUES('Operator','operator@example.test')");
 checkRoles(str_contains(rolesRequest('category',(string)$existing,(string)$sponsorPerson),'Solo un amministratore'),
  'Desk and Organizer users must not be able to change badge categories.');
@@ -265,10 +381,10 @@ checkRoles(substr_count($firstPage,'<tr>')===51&&substr_count($lastPage,'<tr>')=
  str_contains($firstPage,'Pagina 1 di 2')&&str_contains($lastPage,'Pagina 2 di 2')&&!str_contains($firstPage,$lastEmail),
  'The complete directory must paginate 51 identities into 50 rows and one row, without duplicates.');
 checkRoles(str_contains($firstPage,'<td>Elena</td><td>Rossi</td>')&&
- str_contains($lastPage,'<td>Ada</td><td>De Luca</td><td>'.$lastEmail.'</td>')&&
+ str_contains($lastPage,'<td>Ada De Luca</td><td>—</td><td>'.$lastEmail.'</td>')&&
  str_contains($lastPage,'aria-label="Modifica '.$lastEmail.'"')&&str_contains($lastPage,'aria-label="Elimina '.$lastEmail.'"')&&
  !str_contains($firstPage,'aria-label="Elimina admin@example.test"'),
- 'Each row must show both names and email with labeled actions, but the current admin cannot delete themselves.');
+ 'The directory must preserve unsplit operator names, show labeled actions, and prevent administrators from deleting themselves.');
 $confirm=rolesRequest('directory-all','2',$lastId);
 checkRoles(str_contains($confirm,'Per confermare digita '.$lastEmail)&&str_contains($confirm,'name=csrf')&&
  str_contains(rolesRequest('directory-all','2',$lastId,'wrong@example.test'),'Digita l’indirizzo esatto')&&
@@ -292,22 +408,28 @@ $document=new DOMDocument();
 $document->loadHTML($page,LIBXML_NOERROR|LIBXML_NOWARNING);
 $profileLayout=new DOMXPath($document);
 $profileBox='//div[contains(@class,"managed-profile")]/section[1]';
-checkRoles($profileLayout->evaluate('count('.$profileBox.'/form/div[@class="split"][label/input[@name="fullname"]][label/input[@name="email"]])')===1.0&&
+checkRoles($profileLayout->evaluate('count('.$profileBox.'/form/div[@class="split"][label/input[@name="first_name"]][label/input[@name="last_name"]])')===1.0&&
+ $profileLayout->evaluate('count('.$profileBox.'/form/label/input[@name="email"])')===1.0&&
+ $profileLayout->evaluate('count('.$profileBox.'/form//input[@name="update_future_registrations" and not(@checked)])')===1.0&&
  $profileLayout->evaluate('count('.$profileBox.'/form/button[text()="Salva"])')===1.0&&
  $profileLayout->evaluate('count('.$profileBox.'/following-sibling::section/h2)')===1.0&&
- $profileLayout->evaluate('count('.$profileBox.'/../following-sibling::section/form[not(.//input[@name="fullname" or @name="email"])][button="Salva ruoli"])')===1.0&&
+ $profileLayout->evaluate('count('.$profileBox.'/../following-sibling::section/form[not(.//input[@name="first_name" or @name="last_name" or @name="email"])][button="Salva ruoli"])')===1.0&&
  !str_contains(rolesRequest('manage',(string)one('SELECT id FROM portal_identities WHERE email=?',['operator@example.test'])['id']),'value=save-profile'),
  'Only a portal profile must group name and email under one save, next to participation and separate from roles.');
 foreach(['incorrect'=>'indirizzo email valido','admin@example.test'=>'già associato'] as $address=>$message){
- checkRoles(str_contains(rolesRequest('save-profile',(string)$identity,$address,'Ada Corrected'),$message)&&
+ checkRoles(str_contains(rolesRequest('save-profile',(string)$identity,$address,'Ada','Corrected'),$message)&&
   portalAccount($previous,false)['first_name']===$profile['first_name']&&
   one('SELECT name FROM users WHERE id=?',[$promoted])['name']==='New Member',
   'An invalid or duplicate address must not change the email or name.');
 }
-checkRoles(str_contains(rolesRequest('save-profile',(string)$identity,$newAddress,'Ada Corrected',(string)$promoted,(string)$staffVersion),
+checkRoles(str_contains(rolesRequest('save-profile',(string)$identity,$newAddress,'Ada','Corrected','',(string)$promoted,(string)$staffVersion),
  'riservata agli amministratori')&&portalAccount($previous,false)!==null,'A non-admin must not be able to change the email.');
+checkRoles(str_contains(rolesRequest('save-profile',(string)$identity,$previous,'Ada',''),'Inserisci nome e cognome')&&
+ portalAccount($previous,false)['first_name']===$profile['first_name'],'Both profile name fields must be required on the server.');
+checkRoles(str_contains(rolesRequest('save-profile',(string)$identity,$previous,'Ada','Corrected','stale'),'Il profilo è cambiato')&&
+ portalAccount($previous,false)['first_name']===$profile['first_name'],'Stale forms must not overwrite newer names.');
 query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,?)',[$promoted,$otherId]);
-rolesRequest('save-profile',(string)$identity,' Corrected@Example.Test ','Ada Corrected');
+rolesRequest('save-profile',(string)$identity,' Corrected@Example.Test ','Ada','Corrected');
 $updated=portalAccount($newAddress,false);
 checkRoles($updated&&$updated['id']===$profile['id']&&flag($updated['email_unverified'])&&
  $updated['first_name']==='Ada'&&$updated['last_name']==='Corrected'&&
@@ -317,6 +439,7 @@ checkRoles($updated&&$updated['id']===$profile['id']&&flag($updated['email_unver
  'One save must update the name and normalized email without changing the account or directory ID.');
 checkRoles(one('SELECT badge,registration_kind,registered,eligible,email FROM people WHERE id=?',[$sponsorPerson])===
  ($registration+['email'=>$newAddress])&&one('SELECT email FROM people WHERE id=?',[$legacy['id']])['email']===$newAddress&&
+ one('SELECT first_name,last_name FROM people WHERE id=?',[$sponsorPerson])===['first_name'=>'New','last_name'=>'Member']&&
  one('SELECT email,name,version FROM users WHERE id=?',[$promoted])===['email'=>$newAddress,'name'=>'Ada Corrected','version'=>$staffVersion+1]&&
  one('SELECT 1 FROM event_organizers WHERE user_id=? AND event_id=?',[$promoted,$otherId])!==null&&
  !one("SELECT 1 FROM mail_outbox WHERE kind='code' AND recipient=?",[$previous]),
@@ -324,10 +447,89 @@ checkRoles(one('SELECT badge,registration_kind,registered,eligible,email FROM pe
 
 $portalOnly='zz01@example.test';
 $portalOnlyId=one('SELECT id FROM portal_identities WHERE email=?',[$portalOnly])['id'];
-rolesRequest('save-profile',(string)$portalOnlyId,$portalOnly,'Elena De Rossi');
+rolesRequest('save-profile',(string)$portalOnlyId,$portalOnly,'Maria Luisa','De Rossi');
 $portalOnlyProfile=portalAccount($portalOnly,false);
-checkRoles($portalOnlyProfile['last_name']==='De Rossi'&&!flag($portalOnlyProfile['email_unverified'])&&
+checkRoles($portalOnlyProfile['first_name']==='Maria Luisa'&&$portalOnlyProfile['last_name']==='De Rossi'&&!flag($portalOnlyProfile['email_unverified'])&&
  !one('SELECT id FROM users WHERE identity_email=?',[$portalOnly]),
  'A name-only save must persist for a portal-only profile without changing email verification or creating an operator.');
+$oldVersion=managedProfileVersion($portalOnlyProfile);
+query("UPDATE portal_accounts SET first_name='Giulia' WHERE id=?",[$portalOnlyProfile['id']]);
+$_SESSION=['uid'=>$admin,'version'=>one('SELECT version FROM users WHERE id=?',[$admin])['version']];
+try{
+ saveManagedPortalProfile($portalOnlyProfile,['id'=>$portalOnlyId,'email'=>$portalOnly],'new-portal@example.test',
+  'Maria Luisa','De Rossi',0,$admin,false,$oldVersion);
+ throw new RuntimeException('A stale profile was saved.');
+}catch(DomainException $ex){
+ checkRoles(str_contains($ex->getMessage(),'Il profilo è cambiato')&&
+  portalAccount($portalOnly,false)['first_name']==='Giulia'&&!portalAccount('new-portal@example.test',false),
+  'A stale form must not overwrite a newer name or change its email.');
+}
+
+$historyEvents=rows("INSERT INTO events(title,slug,venue,description,start_at,end_at,archived,manually_completed,test_only)
+ VALUES('Past','name-past','Venue','',now()-interval '2 days',now()-interval '1 day',false,false,false),
+ ('Ongoing','name-ongoing','Venue','',now()-interval '1 day',now()+interval '1 day',false,false,false),
+ ('Completed','name-completed','Venue','',now()+interval '1 day',now()+interval '2 days',false,true,false),
+ ('Archived','name-archived','Venue','',now()+interval '1 day',now()+interval '2 days',true,false,false),
+ ('Test','name-test','Venue','',now()+interval '1 day',now()+interval '2 days',false,false,true)
+ RETURNING id");
+foreach($historyEvents as $event)
+ query("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered)
+  VALUES(?,'Old','Name',?,?,?,true)",[$event['id'],$newAddress,bin2hex(random_bytes(16)),$profile['id']]);
+$otherProfile=one("INSERT INTO portal_accounts(email,first_name,last_name) VALUES('other-name@example.test','Other','Person') RETURNING id");
+$otherPerson=one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered)
+ VALUES(?,'Other','Person',?,?,?,true) RETURNING id",[$existing,$newAddress,bin2hex(random_bytes(16)),$otherProfile['id']]);
+rolesRequest('save-profile',(string)$identity,$newAddress,'Ada','Corrected','update');
+checkRoles(one('SELECT first_name,last_name FROM people WHERE id=?',[$legacy['id']])===['first_name'=>'New','last_name'=>'Member'],
+ 'Unverified accounts must not change unlinked legacy bookings.');
+query('UPDATE portal_accounts SET email_unverified=false WHERE id=?',[$profile['id']]);
+rolesRequest('save-profile',(string)$identity,$newAddress,'Ada','Corrected','update');
+checkRoles(one('SELECT first_name,last_name FROM people WHERE id=?',[$sponsorPerson])===['first_name'=>'Ada','last_name'=>'Corrected']&&
+ one('SELECT first_name,last_name FROM people WHERE id=?',[$legacy['id']])===['first_name'=>'Ada','last_name'=>'Corrected']&&
+ one('SELECT first_name,last_name FROM people WHERE id=?',[$otherPerson['id']])===['first_name'=>'Other','last_name'=>'Person']&&
+ (int)one("SELECT count(*) AS total FROM people p JOIN events e ON e.id=p.event_id
+  WHERE e.slug LIKE 'name-%' AND p.first_name='Old' AND p.last_name='Name'")['total']===5,
+ 'Opting in must update linked and legacy future bookings even with an unchanged profile, without touching other accounts or historical events.');
+rolesRequest('save-profile',(string)$identity,$newAddress,'Ada Corrected','De Rossi');
+rolesRequest('save-profile',(string)$identity,$newAddress,'Ada','Corrected De Rossi');
+checkRoles(portalAccount($newAddress,false)['first_name']==='Ada'&&
+ portalAccount($newAddress,false)['last_name']==='Corrected De Rossi',
+ 'Changing the boundary between names must be saved even when the combined name is unchanged.');
+rolesRequest('save-profile',(string)$identity,'final@example.test','Gian Marco','Bianchi','update');
+checkRoles(one('SELECT first_name,last_name,email FROM people WHERE id=?',[$legacy['id']])===
+ ['first_name'=>'Ada','last_name'=>'Corrected','email'=>'final@example.test']&&
+ one('SELECT first_name,last_name FROM people WHERE id=?',[$sponsorPerson])===
+ ['first_name'=>'Gian Marco','last_name'=>'Bianchi']&&
+ one('SELECT name FROM users WHERE id=?',[$promoted])['name']==='Gian Marco Bianchi',
+ 'Changing email and opting in must update linked bookings and the operator, but not unverified legacy names.');
+
+$unverified=one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+ VALUES('unverified-legacy@example.test','New','Owner',true) RETURNING *");
+$unverifiedIdentity=one('SELECT id,email FROM portal_identities WHERE email=?',[$unverified['identity_email']]);
+$unverifiedLegacy=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered)
+ VALUES(?,'Legacy','Owner',?,?,true) RETURNING id",[$otherId,$unverified['email'],bin2hex(random_bytes(16))]);
+$linked=one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered)
+ VALUES(?,'New','Owner',?,?,?,true) RETURNING id",[$otherId,$unverified['email'],bin2hex(random_bytes(16)),$unverified['id']]);
+saveManagedPortalProfile($unverified,$unverifiedIdentity,'renamed-unverified@example.test','New','Owner',0,$admin,true,managedProfileVersion($unverified));
+atomic(fn()=>verifiedParticipantAccount('renamed-unverified@example.test',[]));
+[$owner,$ownerArgs]=participantBookingOwner('renamed-unverified@example.test');
+checkRoles(one('SELECT email FROM people WHERE id=?',[$unverifiedLegacy['id']])['email']===$unverified['email']&&
+ one('SELECT email FROM people WHERE id=?',[$linked['id']])['email']==='renamed-unverified@example.test'&&
+ !one('SELECT 1 FROM people p WHERE p.id=? AND '.$owner,[$unverifiedLegacy['id'],...$ownerArgs]),
+ 'Changing an unverified email must never transfer unrelated legacy registrations, even after verification.');
+
+$staleAccount=one("INSERT INTO portal_accounts(email,first_name,last_name)
+ VALUES('stale-booking@example.test','Old','Name') RETURNING *");
+$staleIdentity=one('SELECT id,email FROM portal_identities WHERE email=?',[$staleAccount['identity_email']]);
+saveManagedPortalProfile($staleAccount,$staleIdentity,$staleAccount['email'],'Corrected','Name',0,$admin,true,managedProfileVersion($staleAccount));
+$_POST=['registration_fields_version'=>eventRegistrationFieldVersion('participant',visibleRegistrationFields($other,'participant'))];
+try{
+ bookEvent($otherId,$staleAccount,$staleAccount,true);
+ throw new RuntimeException('An enrollment with stale profile data was accepted.');
+}catch(DomainException $ex){
+ checkRoles(str_contains($ex->getMessage(),'Il profilo è cambiato')&&
+  one('SELECT first_name FROM portal_accounts WHERE id=?',[$staleAccount['id']])['first_name']==='Corrected'&&
+  !one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=?',[$otherId,$staleAccount['id']]),
+  'A stale enrollment must not overwrite an administrator correction or create a booking.');
+}
 
 echo "Event registration role integration checks passed.\n";
