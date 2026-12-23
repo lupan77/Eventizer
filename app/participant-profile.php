@@ -108,7 +108,7 @@ function participantProfile(array $account,bool $isPost): void {
  $body.='<label>Foto profilo (facoltativa)<input type=file name=photo accept="image/jpeg,image/png,image/webp"></label>'.
   '<p class=muted>JPG, PNG o WebP fino a 2 MB.</p>'.
   ($photo?check('Rimuovi la foto attuale','remove_photo'):'').
-  button('Salva profilo').'</form></section>'.participantOidcProfileMethods($account).'<div class=profile-preference>'.
+  button('Salva profilo').'</form></section><div class=profile-preference>'.
   a('participant-email-preference','Aggiornamento Eventi');
  page('Il mio profilo',$body.' <span aria-hidden=true>|</span> '.
   a('participant-sponsor-preferences','Dati Sponsor').'</div></div>');

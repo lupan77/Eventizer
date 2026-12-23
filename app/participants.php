@@ -250,7 +250,7 @@ function completeParticipantSignIn(array $account,?array $registration=null,stri
   $_SESSION['participant_return_route']=$destination;
   $_SESSION['participant_return_invite']=$invite;
   $_SESSION['participant_return_room']=$room;
-  amvRedirect('participant-profile');
+  amvRedirect('participant-oidc-verify-link',['ref'=>$pendingLink['reference']]);
  }
  if($registration!==null){
   $signupEvent=$registration['event_id'];
@@ -525,6 +525,8 @@ function verifyParticipantCode(bool $isPost): void {
      $account=portalAccount($address,false);
      if($account){
       if(!participantOidcAccountEligible($account))return ['blocked'=>true];
+      if(one('SELECT 1 FROM portal_external_identities WHERE portal_account_id=?',[$account['id']]))
+       return ['blocked'=>true];
       if(flag($account['email_unverified'])){
        $confirmed=confirmParticipantEmail($address);
        if(!$confirmed)return ['blocked'=>true];

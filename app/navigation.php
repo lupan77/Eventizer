@@ -11,8 +11,8 @@ function primaryNavSection(): string {
  if(in_array($area,['desk','sponsor','admin'],true))return $area;
  return match(true){
   in_array($route,['home','catalog','event','participant-enrol'],true)=>'events',
-  in_array($route,['participant-profile','participant-email-preference','participant-sponsor-preferences','participant-sharing','participant-oidc-link-start','participant-oidc-link-confirm','participant-oidc-unlink'],true)=>'profile',
-  in_array($route,['participant-login','participant-register','participant-code','participant-oidc-register','participant-activate','participant-staff','participant-password-reset','participant-password-code','participant-operating-password','participant-operating-password-code'],true)=>'login',
+  in_array($route,['participant-profile','participant-email-preference','participant-sponsor-preferences','participant-sharing'],true)=>'profile',
+  in_array($route,['participant-login','participant-register','participant-code','participant-oidc-register','participant-oidc-verify-link','participant-activate','participant-staff','participant-password-reset','participant-password-code','participant-operating-password','participant-operating-password-code'],true)=>'login',
   str_starts_with($route,'participant-')=>'my-events',
   default=>'',
  };

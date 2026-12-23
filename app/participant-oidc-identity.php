@@ -70,8 +70,7 @@ function participantOidcMergeTargetAvailable(array $merge): bool {
   !is_string($issuer)||$issuer===''||!is_string($subject)||$subject==='')return false;
  $account=one('SELECT id FROM portal_accounts WHERE identity_email=? AND NOT test_only',[$email]);
  return $account!==null&&!one('SELECT 1 FROM users WHERE identity_email=? LIMIT 1',[$email])&&
-  !one('SELECT 1 FROM portal_external_identities WHERE portal_account_id=? AND provider=?',
-   [$account['id'],$provider])&&
+  !one('SELECT 1 FROM portal_external_identities WHERE portal_account_id=?',[$account['id']])&&
   !one('SELECT 1 FROM portal_external_identities WHERE provider=? AND issuer=? AND subject=?',
    [$provider,$issuer,$subject]);
 }
@@ -90,8 +89,7 @@ function participantOidcCompleteEmailMerge(string $email,array $merge): ?array {
  participantOidcLockIdentity($provider,$issuer,$subject);
  $account=one('SELECT * FROM portal_accounts WHERE identity_email=? AND NOT test_only FOR UPDATE',[$email]);
  if(!$account||one('SELECT 1 FROM users WHERE identity_email=? LIMIT 1',[$email])||
-  one('SELECT 1 FROM portal_external_identities WHERE portal_account_id=? AND provider=?',
-   [$account['id'],$provider]))return null;
+  one('SELECT 1 FROM portal_external_identities WHERE portal_account_id=?',[$account['id']]))return null;
  if(flag($account['email_unverified'])){
   $account=confirmParticipantEmail($email);
   if(!$account)return null;
@@ -175,45 +173,13 @@ function participantOidcAttachIdentity(array $account,string $provider,string $i
   if((int)$existing['portal_account_id']===(int)$current['id'])return false;
   throw new DomainException('Questo metodo di accesso non è disponibile per il profilo corrente.');
  }
- if(one('SELECT 1 FROM portal_external_identities WHERE portal_account_id=? AND provider=? FOR UPDATE',
-  [$current['id'],$provider]))
-  throw new DomainException('È già collegato un account di questo provider.');
+ if(one('SELECT 1 FROM portal_external_identities WHERE portal_account_id=?',[$current['id']]))
+  throw new DomainException('È già collegato un provider social a questo profilo.');
  query('INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
   VALUES(?,?,?,?)',[$current['id'],$provider,$issuer,$subject]);
  $audit=one("INSERT INTO portal_external_identity_audit(portal_account_id,provider,action)
   VALUES(?,?,'linked') RETURNING id",[$current['id'],$provider]);
  queueParticipantSecurityNotice((int)$audit['id'],$current,$provider,'linked');
- return true;
-}
-
-function participantOidcUnlinkIdentity(array $account,string $provider,string $authMethod): bool {
- if(!$GLOBALS['db']->inTransaction())throw new LogicException('La rimozione deve essere atomica.');
- if(!in_array($provider,PARTICIPANT_OIDC_PROVIDER_NAMES,true))throw new DomainException('Provider non disponibile.');
- query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$account['identity_email']]);
- $candidate=one('SELECT issuer,subject FROM portal_external_identities WHERE portal_account_id=? AND provider=?',
-  [$account['id'],$provider]);
- if(!$candidate)return false;
- participantOidcLockIdentity($provider,$candidate['issuer'],$candidate['subject']);
- $current=one('SELECT * FROM portal_accounts WHERE id=? AND identity_email=? AND password_version=?
-  AND NOT test_only FOR UPDATE',
-  [(int)$account['id'],$account['identity_email'],(int)$account['password_version']]);
- if(!$current||!participantOidcAccountEligible($current))
-  throw new DomainException('Profilo non disponibile.');
- $identity=one('SELECT id FROM portal_external_identities
-  WHERE portal_account_id=? AND provider=? FOR UPDATE',[$current['id'],$provider]);
- if(!$identity)return false;
- $alternates=rows('SELECT provider FROM portal_external_identities WHERE portal_account_id=? AND provider<>?',
-  [$current['id'],$provider]);
- $hasWorkingAlternative=$authMethod==='email'&&mailMode(participantMailSettings())==='graph';
- foreach($alternates as $alternate){
-  if(participantOidcProviderAvailable($alternate['provider']))$hasWorkingAlternative=true;
- }
- if(!$hasWorkingAlternative)
-  throw new DomainException('Accedi di nuovo con un metodo diverso prima di rimuovere l’ultimo metodo utilizzabile.');
- query('DELETE FROM portal_external_identities WHERE id=?',[$identity['id']]);
- $audit=one("INSERT INTO portal_external_identity_audit(portal_account_id,provider,action)
-  VALUES(?,?,'unlinked') RETURNING id",[$current['id'],$provider]);
- queueParticipantSecurityNotice((int)$audit['id'],$current,$provider,'unlinked');
  return true;
 }
 
@@ -230,9 +196,4 @@ function queueParticipantSecurityNotice(int $auditId,array $account,string $prov
  if(query('UPDATE portal_external_identity_audit SET outbox_id=? WHERE id=? AND outbox_id IS NULL',
   [$outboxId,$auditId])->rowCount()!==1)
   throw new DomainException('Impossibile accodare l’avviso di sicurezza.');
-}
-
-function participantOidcLinkedMethods(int $accountId): array {
- return rows('SELECT provider,linked_at FROM portal_external_identities
-  WHERE portal_account_id=? ORDER BY linked_at,provider',[$accountId]);
 }
