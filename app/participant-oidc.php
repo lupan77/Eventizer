@@ -535,13 +535,15 @@ function participantOidcAdminPage(bool $isPost): void {
    $enabled=field('enabled',1)==='1';
    if($enabled&&participantOidcEmergencyDisabled())
     throw new DomainException('L’interruttore di blocco del server impedisce di attivare OIDC.');
-   query('UPDATE portal_oidc_settings SET enabled=?,updated_at=clock_timestamp() WHERE singleton',[$enabled]);
+   query('UPDATE portal_oidc_settings SET enabled=?,updated_at=clock_timestamp() WHERE singleton',
+    [$enabled?'true':'false']);
    audit($enabled?'accesso OIDC globale attivato':'accesso OIDC globale disattivato');
   }elseif($action==='registration'){
    $enabled=field('enabled',1)==='1';
    if($enabled&&participantOidcEmergencyDisabled())
     throw new DomainException('L’interruttore di blocco del server impedisce di attivare OIDC.');
-   query('UPDATE portal_oidc_settings SET allow_registration=?,updated_at=clock_timestamp() WHERE singleton',[$enabled]);
+   query('UPDATE portal_oidc_settings SET allow_registration=?,updated_at=clock_timestamp() WHERE singleton',
+    [$enabled?'true':'false']);
    audit($enabled?'registrazioni OIDC attivate':'registrazioni OIDC disattivate');
   }elseif($action==='provider'){
    $provider=field('provider',16);
@@ -550,7 +552,7 @@ function participantOidcAdminPage(bool $isPost): void {
    if($enabled&&(participantOidcEmergencyDisabled()||!participantOidcProviderReady($provider)))
     throw new DomainException('Configurazione o dipendenza del provider non disponibile.');
    query('UPDATE portal_oidc_provider_settings SET enabled=?,updated_at=clock_timestamp() WHERE provider=?',
-    [$enabled,$provider]);
+    [$enabled?'true':'false',$provider]);
    audit('stato accesso OIDC aggiornato');
   }else error(405,'Operazione non disponibile.');
   flash('Impostazioni OIDC aggiornate.');
@@ -590,7 +592,7 @@ function participantOidcAdminPage(bool $isPost): void {
    post('admin-authentication').'<input type=hidden name=action value=provider>'.
    '<input type=hidden name=provider value="'.h($provider).'">'.
    '<input type=hidden name=enabled value="'.($enabled?'0':'1').'">'.
-   '<button class=secondary'.(!$ready&&!$enabled?' disabled':'').'>'.($enabled?'Disattiva':'Attiva').'</button></form></section>';
+   '<button class=secondary'.(!$ready&&!$enabled?' disabled':'').'>'.($enabled?'Disattiva':($ready?'Attiva':'Configura prima')).'</button></form></section>';
  }
  page('Autenticazione',$body);
 }
