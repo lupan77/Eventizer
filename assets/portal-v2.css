@@ -381,8 +381,6 @@ main.account-entry { max-width:675px; }
 .participant-login-intro{text-align:center;color:var(--muted);margin-bottom:24px}
 .participant-login-card input[type=email]{min-height:54px}
 .participant-login-submit{width:100%;min-height:54px}
-.participant-login-account{text-align:center;margin:24px 0 0;color:var(--muted)}
-.participant-login-account a{font-weight:650}
 .oidc-options{width:100%;max-width:675px;margin:24px auto 0}
 .oidc-divider{display:flex;align-items:center;gap:14px;color:var(--muted);font-size:.88rem;margin:0 0 20px}
 .oidc-divider::before,.oidc-divider::after{content:"";height:1px;flex:1;background:var(--line)}

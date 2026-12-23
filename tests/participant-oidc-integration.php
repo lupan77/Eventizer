@@ -396,6 +396,10 @@ try{
  $loginDocument->loadHTML('<?xml encoding="UTF-8">'.$loginHtml,LIBXML_NOERROR|LIBXML_NOWARNING);
  $loginXpath=new DOMXPath($loginDocument);
  $loginCard='//section[contains(concat(" ",normalize-space(@class)," ")," participant-login-card ")]';
+ checkOidc(str_contains($loginHtml,'Inserisci la tua email per accedere o iscriverti.')&&
+  !str_contains($loginHtml,'Non hai un account?')&&
+  $loginXpath->query($loginCard.'//a[contains(@href,"/accedi/registrati")]')->length===0,
+  'The unified entry page must explain email-based login or signup without a separate registration link.');
  checkOidc($loginXpath->query($loginCard.'//input[@name="email" and @type="email"]')->length===1&&
   $loginXpath->query($loginCard.'//button[contains(@class,"participant-login-submit")]')->length===1&&
   $loginXpath->query($loginCard.'//button[contains(@class,"oidc-provider-button")]/img[@alt="" and @aria-hidden="true"]')->length===3,
