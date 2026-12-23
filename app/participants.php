@@ -97,10 +97,10 @@ function signInPortalOperator(array $staff,bool $adminMfaVerified=false): void {
  setParticipantSession($account,['id'=>(int)$staff['id'],'version'=>(int)$staff['version']],'operator');
 }
 
-function continueParticipantSignIn(int $eventId,string $destination,?string $invite,?string $room=null): never {
+function continueParticipantSignIn(int $eventId,string $destination,?string $invite,?string $room=null,bool $newAccount=false): never {
  $identity=activeParticipant();
  if($identity&&($pending=pendingStaffEvent($identity))){
-  if($eventId)$_SESSION['participant_after_staff']=[$eventId,$destination,$invite,$room];
+  if($eventId||$newAccount)$_SESSION['participant_after_staff']=[$eventId,$destination,$invite,$room,$newAccount];
   amvRedirect('participant-staff-questions',['e'=>$pending['id']]);
  }
  if($eventId&&$destination==='participant-enrol'){
@@ -130,7 +130,7 @@ function continueParticipantSignIn(int $eventId,string $destination,?string $inv
   if($destination==='participant-gamification-room'&&$room!==null)$params['sala']=$room;
   amvRedirect($destination,$params);
  }
- amvRedirect('participant-home');
+ amvRedirect($newAccount?'catalog':'participant-home');
 }
 
 function participantReturnEvent(?array $registration=null): ?array {
@@ -235,7 +235,7 @@ function createCollaudoParticipant(string $address,array $profile,string $hash):
  });
 }
 
-function completeParticipantSignIn(array $account,?array $registration=null,string $authMethod='email',?array $pendingLink=null): never {
+function completeParticipantSignIn(array $account,?array $registration=null,string $authMethod='email',?array $pendingLink=null,bool $newAccount=false): never {
  $eventId=(int)($_SESSION['participant_return_event']??0);
  $destination=$_SESSION['participant_return_route']??'participant-enrol';
  $invite=$_SESSION['participant_return_invite']??null;
@@ -255,11 +255,9 @@ function completeParticipantSignIn(array $account,?array $registration=null,stri
  if($registration!==null){
   $signupEvent=$registration['event_id'];
   $signupInvite=$registration['invite'];
-  if($signupEvent&&one('SELECT 1 FROM events WHERE id=? AND published AND NOT archived AND NOT test_only',[$signupEvent]))
-   continueParticipantSignIn($signupEvent,'participant-enrol',$signupInvite);
-  amvRedirect('participant-home');
+  continueParticipantSignIn($signupEvent,'participant-enrol',$signupInvite,null,true);
  }
- continueParticipantSignIn($eventId,$destination,$invite,$room);
+ continueParticipantSignIn($eventId,$destination,$invite,$room,$newAccount);
 }
 
 function participantEntry(string $route,bool $isPost): void {
@@ -547,7 +545,7 @@ function verifyParticipantCode(bool $isPost): void {
      ];
      $account=participantOidcCreateAccountInTransaction($provider,$issuer,$subject,$address,
       $profile['first_name'],$profile['last_name'],$profile);
-     return ['account'=>$account];
+     return ['account'=>$account,'new_account'=>true];
     }
     $profileExisted=portalAccount($address,false)!==null;
     $testProfileExisted=portalAccount($address,true)!==null;
@@ -566,7 +564,8 @@ function verifyParticipantCode(bool $isPost): void {
      unset($_SESSION['participant_oidc_merge_login']);
      flash('Account collegato. Hai verificato il profilo Eventizer con il codice email.');
     }
-    completeParticipantSignIn($verified['account'],$registration,'email',$verified['pending_link']??null);
+    completeParticipantSignIn($verified['account'],$registration,'email',$verified['pending_link']??null,
+     $verified['new_account']??false);
    }
   }
   http_response_code(403);

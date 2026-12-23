@@ -379,7 +379,7 @@ function participantOidcRegistration(string $reference,bool $isPost): void {
    amvRedirect('participant-login');
   }
   unset($_SESSION['participant_oidc_registrations'][$reference]);
-  completeParticipantSignIn($account,null,'oidc-'.$provider);
+  completeParticipantSignIn($account,null,'oidc-'.$provider,null,true);
  }
  $event=participantReturnEvent();
  $body=heading('Completa il profilo',participantEventContext($event)).

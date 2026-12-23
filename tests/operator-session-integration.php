@@ -79,11 +79,17 @@ try{
  expectOperator(file_put_contents(STATE,'<?php return '.var_export($cfg,true).';',LOCK_EX)!==false,'Cannot write test config.');
  expectOperator(file_put_contents(PARTICIPANT_MAIL,"<?php return ['mode'=>'graph'];",LOCK_EX)!==false,'Cannot write test mail mode.');
  chmod(STATE,0600);
+ $oidcConfig=$sessionDir.'/oidc.php';
+ $oidcFixture=['public_base_url'=>'https://eventizer.example.test',
+  'providers'=>['microsoft'=>['client_id'=>'fixture-client','client_secret'=>'fixture-secret']]];
+ expectOperator(file_put_contents($oidcConfig,'<?php return '.var_export($oidcFixture,true).';',LOCK_EX)!==false&&
+  chmod($oidcConfig,0600),'Cannot write protected OIDC test configuration.');
  $args=[PHP_BINARY];
  if($ini=php_ini_loaded_file())$args=[...$args,'-c',$ini];
  $server=proc_open([...$args,'-d','session.save_path='.$sessionDir,'-d','session.gc_maxlifetime=1440',
   '-d','session.gc_probability=1','-d','session.gc_divisor=1','-S',$address,'-t',dirname(__DIR__)],
-  [0=>['file','/dev/null','r'],1=>['file',$sessionDir.'/server.log','a'],2=>['file',$sessionDir.'/server.log','a']],$pipes);
+  [0=>['file','/dev/null','r'],1=>['file',$sessionDir.'/server.log','a'],2=>['file',$sessionDir.'/server.log','a']],
+  $pipes,null,array_merge(getenv(),['EVENTIZER_OIDC_CONFIG_FILE'=>$oidcConfig,'EVENTIZER_OIDC_DISABLE'=>'0']));
  expectOperator(is_resource($server),'Cannot start HTTP test server.');
  $ready=false;
  for($i=0;$i<100;$i++){
@@ -544,8 +550,12 @@ try{
   one('SELECT 1 FROM portal_accounts WHERE identity_email=? AND NOT email_unverified',[$entryEmail])!==null,
   'The unified entry must complete ordinary registration through OTP and return to the original event invitation.');
  $enrolment=$request($entryTarget);
- expectOperator(str_contains($enrolment[1],'<button class="participant-form-submit">Conferma iscrizione</button>'),
-  'Event enrolment must use the centered participant form action.');
+ expectOperator(str_contains($enrolment[1],'<button class="participant-form-submit">Conferma iscrizione</button>')&&
+  preg_match('/name=registration_fields_version value="([^"]+)"/',$enrolment[1],$enrolVersion)===1&&
+  $redirectsTo($request($entryTarget,[
+   'csrf'=>$csrf($enrolment),'registration_fields_version'=>$enrolVersion[1],
+  ]),'/i-miei-eventi/other-event'),
+  'Confirming event enrolment must open the registered event detail.');
 
  $cookies=[];
  $ordinarySignup=$request('/accedi/registrati');
@@ -553,7 +563,7 @@ try{
   !str_contains($ordinarySignup[1],'Hai già un account?'),
   'Portal registration must center its submit action without the redundant login link.');
 
- foreach([[0,'/i-miei-eventi'],[1,'/eventi/event/iscriviti']] as [$eventId,$destination]){
+ foreach([[0,'/eventi'],[1,'/eventi/event/iscriviti']] as [$eventId,$destination]){
   $cookies=[];
   $request('/accedi/registrati');
   $challenge=emailCodeChallenge('access','signup-'.$eventId.'@example.test',['code_minutes'=>9]);
@@ -566,13 +576,66 @@ try{
    'registration'=>['event_id'=>$eventId,'invite'=>null]];
   session_write_close();
   $form=$request($verify);
+  $response=$request($verify,['csrf'=>$csrf($form),'code'=>$code]);
   expectOperator(str_contains($form[1],'valido per 9 minuti')&&
-   $redirectsTo($request($verify,['csrf'=>$csrf($form),'code'=>$code]),$destination),
-   'Verified signups must show the issued duration and return to the event or I miei eventi.');
+   $redirectsTo($response,$destination),
+   'Verified signups must show the issued duration and return to '.$destination.': '.implode(' ', $response[2]));
  }
+ $cookies=[];
+ $ordinaryEmail='ordinary-signup@example.test';
+ expectOperator($redirectsTo($enterEmail('/accedi',$ordinaryEmail),'/accedi/registrati'),
+  'An unknown email must continue to portal registration.');
+ $form=$request('/accedi/registrati');
+ expectOperator($redirectsTo($request('/accedi/registrati',[
+  'csrf'=>$csrf($form),'email'=>$ordinaryEmail,'first_name'=>'New','last_name'=>'Participant',
+ ]),$verify)&&$redirectsTo($request($verify,[
+  'csrf'=>$csrf($request($verify)),'code'=>operatorQueuedCode($ordinaryEmail),
+ ]),'/eventi'),'A new portal account must land on the events catalog after verification.');
+ $cookies=[];
+ expectOperator($redirectsTo($codeLogin('/accedi',$ordinaryEmail),'/i-miei-eventi'),
+  'An existing account must retain its normal login destination.');
+ query('UPDATE portal_oidc_settings SET enabled=true,allow_registration=true WHERE singleton');
+ query("UPDATE portal_oidc_provider_settings SET enabled=true WHERE provider='microsoft'");
+ foreach([[0,false],[0,true],[2,false],[2,true]] as [$eventId,$changedEmail]){
+  $cookies=[];
+  $request('/accedi');
+  $reference=bin2hex(random_bytes(24));
+  $address='social-'.$eventId.'-'.(int)$changedEmail.'@example.test';
+  $providerEmail=$changedEmail?'suggested-'.$address:$address;
+  session_id($cookies['amv_portale']);
+  session_start();
+  $_SESSION['participant_oidc_registrations'][$reference]=[
+   'provider'=>'microsoft','issuer'=>'https://login.microsoftonline.com/tenant/v2.0',
+   'subject'=>'social-'.$reference,'provider_email'=>$providerEmail,'first_name'=>'','last_name'=>'',
+   'context'=>['event_id'=>$eventId,'route'=>'participant-enrol','invite'=>$eventId?'spk12':null,'room'=>null],
+   'expires_at'=>time()+600,
+  ];
+  session_write_close();
+  $path='/accedi/social/registrati?ref='.$reference;
+  $socialForm=$request($path);
+  $result=$request($path,[
+   'csrf'=>$csrf($socialForm),'pending_id'=>$reference,'email'=>$address,
+   'first_name'=>'Social','last_name'=>'Participant',
+  ]);
+  if($changedEmail){
+   expectOperator($redirectsTo($result,$verify),'A changed social email must be verified before account creation.');
+   $result=$request($verify,['csrf'=>$csrf($request($verify)),'code'=>operatorQueuedCode($address)]);
+  }
+  $destination=$eventId?'/eventi/other-event/iscriviti?invito=spk12':'/eventi';
+  expectOperator($redirectsTo($result,$destination),
+   'New social accounts must go to the catalog or preserve the event registration and invitation.');
+ }
+ query('UPDATE portal_oidc_settings SET enabled=false,allow_registration=false WHERE singleton');
+ query("UPDATE portal_oidc_provider_settings SET enabled=false WHERE provider='microsoft'");
  $cookies=[];
  expectOperator(file_put_contents(PARTICIPANT_MAIL,"<?php return ['mode'=>'off'];",LOCK_EX)!==false,'Cannot disable email in test.');
  $signup='/accedi/registrati';
+ $form=$request($signup);
+ expectOperator($redirectsTo($request($signup,[
+  'csrf'=>$csrf($form),'email'=>'collaudo-portal@example.test','first_name'=>'New',
+  'last_name'=>'Participant','password'=>$password,
+ ]),'/eventi'),'A new portal account in Collaudo must land on the events catalog.');
+ $cookies=[];
  $directEmail='direct-signup@example.test';
  $enrol='/eventi/event/iscriviti';
  expectOperator($redirectsTo($request($enrol),'/accedi'),'A new participant must start from event sign-in.');
