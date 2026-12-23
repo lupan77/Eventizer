@@ -73,7 +73,12 @@ if(!$oneClick){
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
-header("Content-Security-Policy: default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data:; object-src 'none'");
+$formAction="'self'";
+if(in_array($route,['participant-login','participant-register','participant-profile'],true)){
+ // Chrome also checks the external redirect after the local OIDC form POST.
+ $formAction.=" https://login.microsoftonline.com https://login.live.com";
+}
+header("Content-Security-Policy: default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action {$formAction}; img-src 'self' data:; object-src 'none'");
 $isPost=$_SERVER['REQUEST_METHOD']==='POST';
 try{
  if(!in_array($_SERVER['REQUEST_METHOD'],['GET','POST'],true))error(405,'Metodo non supportato.');

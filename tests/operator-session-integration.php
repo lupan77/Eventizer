@@ -111,6 +111,15 @@ try{
   }
   return [(int)explode(' ',$fields[0])[1],$body,$fields];
  };
+ foreach(['/accedi','/accedi/registrati','/accedi/profilo','/','/amministrazione/accedi','/desk/event/accedi'] as $path){
+  $response=$request($path);
+  $policies=array_values(array_filter($response[2],
+   static fn(string $header): bool=>str_starts_with($header,'Content-Security-Policy:')));
+  $formAction=in_array($path,['/accedi','/accedi/registrati','/accedi/profilo'],true)?
+   "'self' https://login.microsoftonline.com https://login.live.com":"'self'";
+  expectOperator($policies===["Content-Security-Policy: default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action ".$formAction."; img-src 'self' data:; object-src 'none'"],
+   'Only participant login, registration and profile may allow Microsoft form redirects; other CSP directives must remain unchanged.');
+ }
  $csrf=static function(array $response): string {
   expectOperator($response[0]===200&&preg_match('/name=csrf value="([a-f0-9]{48})"/',$response[1],$match)===1,'Expected HTML form with CSRF.');
   return $match[1];
