@@ -34,6 +34,12 @@ if(class_exists(\Jumbojett\OpenIDConnectClient::class)){
   private ?string $jwksUrl=null;
   private bool $refreshJwks=false;
   private bool $pkceS256Enabled;
+  private string $diagnosticPhase='initialization';
+  private string $diagnosticEndpoint='none';
+  private int $diagnosticStatus=0;
+  private int $diagnosticCurlError=0;
+  private string $diagnosticOauthError='none';
+  private array $diagnosticProviderCodes=[];
 
   public function __construct(string $provider,string $clientId,string $clientSecret,?callable $testTransport=null,
    bool $pkceS256Enabled=true) {
@@ -83,6 +89,7 @@ if(class_exists(\Jumbojett\OpenIDConnectClient::class)){
   }
 
   public function exchangeAuthorizationCode(array $attempt,string $code,string $state): object {
+   $this->diagnosticPhase='state';
    if(!is_string($attempt['state_hash']??null)||!hash_equals($attempt['state_hash'],hash('sha256',$state))||
     !is_string($attempt['nonce']??null)||!is_string($attempt['code_verifier']??null))
     throw new DomainException('Tentativo OIDC non valido.');
@@ -97,6 +104,7 @@ if(class_exists(\Jumbojett\OpenIDConnectClient::class)){
    $_REQUEST=['code'=>$code,'state'=>$state];
    try{
     if(!$this->authenticate())throw new DomainException('Risposta OIDC non valida.');
+    $this->diagnosticPhase='strict_claims';
     $claims=$this->strictVerifiedClaims($attempt['nonce']);
     return $claims;
    }finally{
@@ -112,6 +120,24 @@ if(class_exists(\Jumbojett\OpenIDConnectClient::class)){
    $this->authorizationUrl=$url;
   }
 
+  public function safeDiagnostic(): string {
+   return 'phase='.$this->diagnosticPhase.' endpoint='.$this->diagnosticEndpoint.
+    ' http='.$this->diagnosticStatus.' curl='.$this->diagnosticCurlError.
+    ' oauth='.$this->diagnosticOauthError.' provider_codes='.implode(':',$this->diagnosticProviderCodes);
+  }
+
+  protected function requestTokens(string $code,array $headers=[]) {
+   $this->diagnosticPhase='token_exchange';
+   $response=parent::requestTokens($code,$headers);
+   $this->diagnosticPhase='token_response';
+   return $response;
+  }
+
+  protected function verifyJWTClaims($claims,?string $accessToken=null): bool {
+   $this->diagnosticPhase='claims';
+   return parent::verifyJWTClaims($claims,$accessToken);
+  }
+
   protected function getProviderConfigValue(string $param,$default=null) {
    if($param==='code_challenge_methods_supported'){
     $advertised=parent::getProviderConfigValue($param,[]);
@@ -122,6 +148,7 @@ if(class_exists(\Jumbojett\OpenIDConnectClient::class)){
   }
 
   public function verifySignatures(string $jwt): void {
+   $this->diagnosticPhase='signature';
    $parts=explode('.',$jwt);
    $header=isset($parts[0])?json_decode(base64_decode(strtr($parts[0],'-_','+/'),true)?:''):null;
    $kid=is_object($header)&&is_string($header->kid??null)?$header->kid:null;
@@ -141,6 +168,10 @@ if(class_exists(\Jumbojett\OpenIDConnectClient::class)){
   }
 
   protected function fetchURL(string $url,?string $postBody=null,array $headers=[]): string {
+   $this->diagnosticEndpoint=$postBody!==null?'token':
+    (str_ends_with((string)parse_url($url,PHP_URL_PATH),'/.well-known/openid-configuration')?'discovery':'jwks');
+   $this->diagnosticStatus=0;
+   $this->diagnosticCurlError=0;
    if(!$this->approvedEndpoint($url))throw new \Jumbojett\OpenIDConnectClientException('OIDC endpoint rejected.');
    if($postBody===null&&$this->jwksUrl!==null&&hash_equals($this->jwksUrl,$url)&&!$this->refreshJwks){
     $cached=one('SELECT document FROM portal_oidc_jwks_cache
@@ -153,6 +184,7 @@ if(class_exists(\Jumbojett\OpenIDConnectClient::class)){
      throw new \Jumbojett\OpenIDConnectClientException('OIDC fixture transport failed.');
     $this->responseCode=(int)($response['status']??200);
     $this->responseContentType='application/json';
+    $this->recordDiagnosticResponse($response['body']);
     if($this->responseCode<200||$this->responseCode>=300)
      throw new \Jumbojett\OpenIDConnectClientException('OIDC provider request failed.');
     $body=$response['body'];
@@ -187,10 +219,26 @@ if(class_exists(\Jumbojett\OpenIDConnectClient::class)){
    $this->responseCode=(int)curl_getinfo($handle,CURLINFO_RESPONSE_CODE);
    $this->responseContentType=(string)curl_getinfo($handle,CURLINFO_CONTENT_TYPE);
    $curlError=curl_errno($handle);
+   $this->diagnosticCurlError=$curlError;
    curl_close($handle);
+   $this->recordDiagnosticResponse($body);
    if($result===false||$curlError!==0||$this->responseCode<200||$this->responseCode>=300)
     throw new \Jumbojett\OpenIDConnectClientException('OIDC provider request failed.');
    return $this->cacheOidcResponse($url,$postBody,$body);
+  }
+
+  private function recordDiagnosticResponse(string $body): void {
+   $this->diagnosticStatus=$this->responseCode;
+   if($this->diagnosticEndpoint!=='token')return;
+   $response=json_decode($body,true);
+   $error=is_array($response)?($response['error']??null):null;
+   $this->diagnosticOauthError=in_array($error,[
+    'invalid_request','invalid_client','invalid_grant','unauthorized_client','unsupported_grant_type',
+    'invalid_scope','access_denied','server_error','temporarily_unavailable',
+   ],true)?$error:($error===null?'none':'other');
+   $codes=is_array($response)?($response['error_codes']??[]):[];
+   $this->diagnosticProviderCodes=is_array($codes)?array_slice(array_values(array_filter($codes,
+    static fn(mixed $code): bool=>is_int($code)&&$code>0&&$code<=99999999)),0,5):[];
   }
 
   private function cacheOidcResponse(string $url,?string $postBody,string $body): string {
