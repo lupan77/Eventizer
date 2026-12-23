@@ -3,6 +3,10 @@ declare(strict_types=1);
 defined('AMV') || exit;
 
 function catalog(string $r): void {
+ if($r==='privacy'){
+  require __DIR__.'/privacy.php';
+  return;
+ }
  if(in_array($r,['robots','sitemap'],true))servePublicDiscovery($r);
  if($r==='site-logo')outputBrandImage(@file_get_contents(SITE_LOGO,false,null,0,2_000_001));
  if($r==='home-social-image')servePortalImage(HOME_SOCIAL_IMAGE);

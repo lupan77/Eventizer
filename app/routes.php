@@ -3,6 +3,7 @@ declare(strict_types=1);
 defined('AMV') || exit;
 
 const AMV_ROUTES = [
+ 'privacy'=>'/privacy',
  'robots'=>'/robots.txt', 'sitemap'=>'/sitemap.xml',
  'app-manifest'=>'/applicazione/manifest.webmanifest', 'app-icon'=>'/applicazione/icona',
  'home-banner-image'=>'/testata/immagine', 'home-social-image'=>'/immagine-social',

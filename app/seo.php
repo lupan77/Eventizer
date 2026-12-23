@@ -109,6 +109,7 @@ function portalFooter(array $meta): string {
  }
  return '<footer class="wrap portal-footer"><strong>'.h(siteTitle()).'</strong>'.
   ($items!==''?'<ul class=footer-tags aria-label="Hashtag su LinkedIn (nuova scheda)">'.$items.'</ul>':'').
+  '<a href="'.h(url('privacy')).'">Informativa privacy</a>'.
   '<small>© 2026 Eventizer. Made with ☁️ &amp; 🍺 by Azure Meetup Veneto</small>'.installAppLink().'</footer>';
 }
 
