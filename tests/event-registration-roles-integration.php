@@ -20,7 +20,7 @@ if(isset($argv[1])){
  $db->exec('SET search_path TO amv_web, pg_catalog');
  $actor=one('SELECT id,version FROM users WHERE email=?',[$argv[1]==='category'?'operator@example.test':'admin@example.test']);
  $_SESSION=['uid'=>$actor['id'],'version'=>$actor['version'],'admin_mfa_verified'=>true];
- if($argv[1]==='category'){
+ if(in_array($argv[1],['category','category-admin'],true)){
   $_POST=['registration_kind'=>'speaker'];
   updateEventPersonCategory((int)$argv[2],(int)$argv[3]);
  }elseif($argv[1]==='directory'){
@@ -99,6 +99,9 @@ $adminBooking=one("SELECT id,badge_kind,registered,eligible,checked_in,sharing,s
  FROM people WHERE event_id=? AND email='admin@example.test'",[$existing]);
 checkRoles($adminBooking['badge_kind']==='staff'&&flag($adminBooking['registered'])&&flag($adminBooking['eligible'])&&
  $adminBooking['checked_in']===null,'Migration must register existing admins with a Staff badge but not check them in.');
+checkRoles(one("SELECT 1 FROM people p JOIN portal_accounts a ON a.id=p.portal_account_id
+ WHERE p.id=? AND a.identity_email='admin@example.test' AND a.email_unverified",[$adminBooking['id']])!==null,
+ 'Automatic administrator registrations must create and link an unverified profile when none exists.');
 checkRoles(flag($adminBooking['sharing'])&&!flag($adminBooking['sharing_registrants']),
  'An automatic admin registration must default to sharing after check-in only.');
 query('UPDATE people SET sharing=false WHERE id=?',[$adminBooking['id']]);
@@ -142,7 +145,25 @@ checkRoles($created&&$created['first_name']==='Maria Luisa'&&$created['last_name
  one("SELECT name FROM users WHERE identity_email='new-operator@example.test'")['name']==='Maria Luisa De Rossi',
  'New operators must have distinct names without claiming that their email is verified.');
 $unrelated=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,assigned_staff)
- VALUES(?,'Unrelated','Legacy',?,?,true,true) RETURNING id",[$otherId,$created['email'],bin2hex(random_bytes(16))]);
+ VALUES(?,'Unrelated','Legacy',?,?,true,true) RETURNING id",[$existing,$created['email'],bin2hex(random_bytes(16))]);
+$existingEvent=one('SELECT * FROM events WHERE id=?',[$existing]);
+try{
+ atomic(fn()=>registerEventStaff($existingEvent,['name'=>'Maria Luisa De Rossi','identity_email'=>$created['identity_email']],false));
+ throw new RuntimeException('An unverified operator created a duplicate legacy registration.');
+}catch(DomainException $ex){
+ checkRoles(str_contains(mb_strtolower($ex->getMessage()),'verific')&&
+  (int)one('SELECT count(*) AS n FROM people WHERE event_id=? AND lower(btrim(email))=?',[$existing,$created['identity_email']])['n']===1&&
+  flag(one('SELECT assigned_staff FROM people WHERE id=?',[$unrelated['id']])['assigned_staff']),
+  'An unverified operator must not duplicate or change a legacy registration before verification.');
+}
+try{
+ bookEvent($existing,$created,['first_name'=>'Maria Luisa','last_name'=>'De Rossi','company'=>'','job'=>''],false);
+ throw new RuntimeException('An unverified profile created a duplicate legacy booking.');
+}catch(DomainException $ex){
+ checkRoles(str_contains(mb_strtolower($ex->getMessage()),'verific')&&
+  (int)one('SELECT count(*) AS n FROM people WHERE event_id=? AND lower(btrim(email))=?',[$existing,$created['identity_email']])['n']===1,
+  'An unverified profile must not create another booking when an unlinked registration exists.');
+}
 atomic(fn()=>registerEventStaff($other,['name'=>'Maria Luisa De Rossi','identity_email'=>$created['identity_email']],false));
 $newRegistration=one('SELECT id,portal_account_id FROM people WHERE event_id=? AND portal_account_id=?',[$otherId,$created['id']]);
 [$owner,$ownerArgs]=participantBookingOwner($created['identity_email']);
@@ -166,10 +187,34 @@ atomic(fn()=>verifiedParticipantAccount($created['identity_email'],[]));
 checkRoles(processOneMail(['mode'=>'graph'],(int)$pendingMail['id'],$deliver)['state']==='accepted'&&
  $deliveries===[$created['email']],
  'The pending operator ticket must be delivered once the address is verified.');
+atomic(fn()=>registerEventStaff($existingEvent,['name'=>'Maria Luisa De Rossi','identity_email'=>$created['identity_email']],false));
+checkRoles(bookEvent($existing,portalAccount($created['identity_email'],false),
+ ['first_name'=>'Maria Luisa','last_name'=>'De Rossi','company'=>'','job'=>''],false),
+ 'A verified profile must be able to claim its existing registration.');
+checkRoles((int)one('SELECT count(*) AS n FROM people WHERE event_id=? AND lower(btrim(email))=?',
+ [$existing,$created['identity_email']])['n']===1&&
+ (int)one('SELECT portal_account_id FROM people WHERE id=?',[$unrelated['id']])['portal_account_id']===(int)$created['id'],
+ 'After verification an existing registration must be reused without creating a duplicate.');
+rolesRequest('category-admin',(string)$existing,(string)$unrelated['id']);
+checkRoles(one('SELECT registration_kind FROM people WHERE id=?',[$unrelated['id']])['registration_kind']==='speaker'&&
+ one('SELECT registration_kind FROM people WHERE id=?',[$newRegistration['id']])['registration_kind']==='participant',
+ 'Changing the reused registration category must not change another event.');
+$selected=rows('SELECT p.id FROM people p WHERE p.eligible AND p.registered AND '.eventPersonPredicate(),
+ [$existing,$existing,$existing,$unrelated['id']]);
+checkRoles(count($selected)===1&&(int)$selected[0]['id']===(int)$unrelated['id'],
+ 'Administrative cancellation must select only the reused registration in the chosen event.');
+$db->beginTransaction();
+try{
+ cancelEventBookings($existing,array_column($selected,'id'));
+ checkRoles(flag(one('SELECT eligible FROM people WHERE id=?',[$newRegistration['id']])['eligible']),
+  'Cancelling the reused registration must leave the other event unchanged.');
+}finally{$db->rollBack();}
 $legacyOperator=['name'=>'Gian Marco Bianchi','identity_email'=>'old-operator@example.test'];
 atomic(fn()=>registerEventStaff($other,$legacyOperator,false));
-checkRoles(one("SELECT first_name,last_name FROM people WHERE event_id=? AND email=?",[$otherId,$legacyOperator['identity_email']])===
- ['first_name'=>'Gian Marco Bianchi','last_name'=>''],'Legacy operator names must not be split by guessing.');
+$legacyBooking=one("SELECT first_name,last_name,portal_account_id FROM people WHERE event_id=? AND email=?",[$otherId,$legacyOperator['identity_email']]);
+checkRoles($legacyBooking['first_name']==='Gian Marco Bianchi'&&$legacyBooking['last_name']===''&&
+ $legacyBooking['portal_account_id']!==null&&flag(portalAccount($legacyOperator['identity_email'],false)['email_unverified']),
+ 'Operators without a profile must receive an unverified profile and linked registration without guessing name parts.');
 $identity=one('SELECT id FROM portal_identities WHERE email=?',[$profile['email']])['id'];
 $directory=rolesRequest('directory','');
 checkRoles(str_contains($directory,'Cerca per nome, cognome o email')&&!str_contains($directory,'staff@example.test'),

@@ -30,9 +30,15 @@ function registerEventRole(array $event,array $user,string $role,bool $notify=tr
  $automatic=$role==='admin';
  $address=$user['identity_email'];
  $identity=eventRegistrationIdentity();
- $account=one('SELECT id,first_name,last_name,company,job,email_unverified FROM portal_accounts
+ $account=one('SELECT id,identity_email,first_name,last_name,company,job,email_unverified FROM portal_accounts
   WHERE identity_email=? AND NOT test_only',[$address]);
- $unverified=$account&&flag($account['email_unverified']);
+ if(!$account){
+  query('INSERT INTO portal_accounts(email,email_unverified) VALUES(?,true) ON CONFLICT(email,test_only) DO NOTHING',[$address]);
+  $account=one('SELECT id,identity_email,first_name,last_name,company,job,email_unverified FROM portal_accounts
+   WHERE identity_email=? AND NOT test_only',[$address])??throw new DomainException('Impossibile creare il profilo operativo.');
+ }
+ requireVerifiedLegacyBooking((int)$event['id'],$account);
+ $unverified=flag($account['email_unverified']);
  $owner=$unverified?'p.portal_account_id=?':"$identity=?";
  $registrations=rows("SELECT p.id,p.registered,p.eligible FROM people p LEFT JOIN portal_accounts a ON a.id=p.portal_account_id
   WHERE p.event_id=? AND $owner ORDER BY (p.registered AND p.eligible) DESC,
@@ -46,13 +52,13 @@ function registerEventRole(array $event,array $user,string $role,bool $notify=tr
     staff_questions_pending=?,admin_auto_enrolled=? WHERE id=? RETURNING *",
     [bin2hex(random_bytes(16)),(int)$questions,(int)$automatic,$person['id']]);
   }else{
-   $complete=$account&&$account['first_name']!==''&&$account['last_name']!=='';
+   $complete=$account['first_name']!==''&&$account['last_name']!=='';
    $first=$complete?$account['first_name']:($user['first_name']??$user['name']);
    $last=$complete?$account['last_name']:($user['last_name']??'');
    $person=one('INSERT INTO people(event_id,first_name,last_name,email,company,job,badge,portal_account_id,
     registered,sharing,staff_questions_pending,admin_auto_enrolled) VALUES(?,?,?,?,?,?,?,?,true,true,?,?) RETURNING *',
     [$event['id'],$first,$last,
-     $address,$account['company']??'',$account['job']??'',bin2hex(random_bytes(16)),$account['id']??null,
+     $address,$account['company'],$account['job'],bin2hex(random_bytes(16)),$account['id'],
      (int)$questions,(int)$automatic]);
   }
  }

@@ -606,6 +606,7 @@ function bookEvent(int $id,array $account,array $details,bool $selfService,?stri
    throw new DomainException('Scegli un evento compatibile con il tipo di account.');
   if($selfService&&(!publicEventVisible($event)||eventRegistrationStatus($event)!=='open'))
    throw new DomainException('Le iscrizioni a questo evento sono chiuse.');
+  requireVerifiedLegacyBooking($id,$account);
   $kind=eventRegistrationKind($id,$invite);
   $person=one('SELECT id,portal_account_id,registered,eligible,cancelled_at FROM people WHERE event_id=? AND (eligible OR cancelled_at IS NOT NULL) AND
    (portal_account_id=? OR (NOT CAST(? AS boolean) AND portal_account_id IS NULL AND lower(btrim(email))=?))
