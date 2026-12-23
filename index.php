@@ -45,6 +45,11 @@ require __DIR__.'/app/password-reset.php';
 require __DIR__.'/app/participant-activation.php';
 require __DIR__.'/app/participant-profile.php';
 require __DIR__.'/app/participant-booking.php';
+require __DIR__.'/app/participant-oidc-config.php';
+require __DIR__.'/app/participant-oidc-email.php';
+require __DIR__.'/app/participant-oidc-client.php';
+require __DIR__.'/app/participant-oidc-identity.php';
+require __DIR__.'/app/participant-oidc.php';
 
 $https=!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS']!=='off';
 if(!$https && !(PHP_SAPI==='cli-server' && in_array($_SERVER['REMOTE_ADDR']??'', ['127.0.0.1','::1'],true))){
@@ -102,6 +107,7 @@ try{
   $where=$_GET['area']??'';
   $returnToAdmin=$where==='admin'&&standard()&&flag(me()['admin']??false);
   revokeOperatorToken();
+  participantOidcClearAttempts();
   clearStaffSession();
   clearParticipantSession();
   session_regenerate_id(true);
