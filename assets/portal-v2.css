@@ -374,7 +374,8 @@ html { scrollbar-gutter:stable both-edges; }
 main.account-entry { max-width:675px; }
 .account-entry .page-head { text-align:center; }
 .account-entry .split { align-items:end; }
-.account-entry .account-actions { margin-top:.9rem; }
+.participant-form-submit { display:flex; justify-content:center; max-width:100%; margin-inline:auto; }
+.participant-form-alternative { text-align:center; font-style:italic; margin-top:.9rem; }
 .participant-login-card{width:min(100%,480px);padding:clamp(20px,4vw,32px)}
 .participant-login-card .page-head{margin:0 0 12px}
 .participant-login-card h1{font-size:clamp(1.7rem,4vw,2.1rem)}

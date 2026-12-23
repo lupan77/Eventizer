@@ -75,5 +75,5 @@ function participantActivate(bool $isPost): void {
  page('Attiva account',heading('Attiva account').'<section class="surface setup"><p>Inserisci il codice ricevuto in privato dall’amministratore per attivare il profilo. Per accedere serve un codice inviato via email.</p>'.
   post('participant-activate').in('Email','email','','email',true,'autocomplete=username').
   in('Codice di attivazione','code','','text',true,'maxlength=32 autocomplete=one-time-code').
-  button('Attiva account').'</form></section>');
+  button('Attiva account','participant-form-submit').'</form></section>');
 }

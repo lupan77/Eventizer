@@ -459,6 +459,9 @@ try{
    $questions='/i-miei-eventi/'.$staffEvent['slug'].'/domande-iscrizione';
    expectOperator($redirectsTo($answer,$questions),'Pending Staff forms must be served in event order.');
    $form=$request($questions);
+   expectOperator(str_contains($form[1],'wrap account-entry')&&
+    str_contains($form[1],'<button class="participant-form-submit">Continua</button>'),
+    'Event registration questions must use the participant form layout and centered action.');
    expectOperator(preg_match('/name=registration_fields_version value="([^"]+)"/',$form[1],$match)===1,'Expected Staff form version.');
    $answer=$request($questions,['csrf'=>$csrf($form),'registration_fields_version'=>$match[1]]);
   }
@@ -525,6 +528,8 @@ try{
   'Submitting an unknown email at the unified entry must continue to registration.');
  $entrySignup=$request('/accedi/registrati');
  expectOperator(str_contains($entrySignup[1],'value="'.$entryEmail.'"')&&
+  str_contains($entrySignup[1],'<button class="participant-form-submit">Crea account e continua</button>')&&
+  !str_contains($entrySignup[1],'Hai già un account?')&&
   preg_match('/name=signup_context value="([^"]+)"/',$entrySignup[1],$entryContext)===1&&
   $entryContext[1]===hash('sha256',json_encode([2,'spk12'],JSON_THROW_ON_ERROR))&&
   one('SELECT 1 FROM portal_accounts WHERE identity_email=?',[$entryEmail])===null,
@@ -538,6 +543,15 @@ try{
   ]),$entryTarget)&&
   one('SELECT 1 FROM portal_accounts WHERE identity_email=? AND NOT email_unverified',[$entryEmail])!==null,
   'The unified entry must complete ordinary registration through OTP and return to the original event invitation.');
+ $enrolment=$request($entryTarget);
+ expectOperator(str_contains($enrolment[1],'<button class="participant-form-submit">Conferma iscrizione</button>'),
+  'Event enrolment must use the centered participant form action.');
+
+ $cookies=[];
+ $ordinarySignup=$request('/accedi/registrati');
+ expectOperator(str_contains($ordinarySignup[1],'<button class="participant-form-submit">Registrati</button>')&&
+  !str_contains($ordinarySignup[1],'Hai già un account?'),
+  'Portal registration must center its submit action without the redundant login link.');
 
  foreach([[0,'/i-miei-eventi'],[1,'/eventi/event/iscriviti']] as [$eventId,$destination]){
   $cookies=[];

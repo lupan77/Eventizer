@@ -147,17 +147,17 @@ function waitlistPageSection(array $event,array $account,bool $canBook): string 
  $entry=waitlistEntry((int)$event['id'],(int)$account['id']);
  if($entry&&flag($entry['offered'])){
   return '<p class=notice>Hai un posto riservato fino al '.h(formatEventTime($entry['offer_until'])).'. Conferma l’iscrizione entro quella scadenza.</p>'.
-   post('participant-enrol',$params).'<button class=secondary name=action value=leave-waitlist>Rinuncia al posto</button></form>';
+   post('participant-enrol',$params).'<button class="secondary participant-form-submit" name=action value=leave-waitlist>Rinuncia al posto</button></form>';
  }
  if($canBook)return '';
  $notice=waitlistCanNotify($account)?'Se ti viene riservato un posto, il portale accoderà un avviso email. Controlla lo stato anche in I miei eventi.':
   'Non riceverai un avviso email. Controlla la lista d’attesa in I miei eventi.';
  if($entry&&!flag($entry['expired'])&&$entry['offer_until']===null){
   return '<p class=notice>Sei in lista d’attesa. '.h($notice).'</p>'.
-   post('participant-enrol',$params).'<button class=secondary name=action value=leave-waitlist>Esci dalla lista d’attesa</button></form>';
+   post('participant-enrol',$params).'<button class="secondary participant-form-submit" name=action value=leave-waitlist>Esci dalla lista d’attesa</button></form>';
  }
  return '<p class=notice>'.($entry?'La tua offerta è scaduta. Puoi rimetterti in lista.':'I posti sono esauriti. Puoi entrare in lista d’attesa.').' '.h($notice).'</p>'.
-  post('participant-enrol',$params).'<button name=action value=join-waitlist>Entra in lista d’attesa</button></form>';
+  post('participant-enrol',$params).'<button class=participant-form-submit name=action value=join-waitlist>Entra in lista d’attesa</button></form>';
 }
 
 function eventWaitlistSummary(string $address): string {

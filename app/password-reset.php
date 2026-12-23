@@ -70,7 +70,7 @@ function requestPasswordReset(bool $isPost,bool $setup=false): void {
   ($setup?'Verifica il tuo indirizzo email per scegliere la prima password operativa.':
    'Inserisci l’indirizzo che usi per accedere.').'</p>'.
   post($route).in('Email','email',$setup?($_SESSION['participant_prefill'][$route]??''):'','email',true,'autocomplete=username').
-  button('Invia codice').'</form><p>'.a($login,'Torna all’accesso').'</p></section>');
+  button('Invia codice','participant-form-submit').'</form><p>'.a($login,'Torna all’accesso').'</p></section>');
 }
 
 function updatePasswordFromCode(array $challenge,string $hash): bool {
@@ -131,5 +131,5 @@ function finishPasswordReset(bool $isPost,bool $setup=false): void {
   ($message!==''?'<p class=alert role=alert>'.h($message).'</p>':'').
   '<p>Se l’account può usare la verifica via email, riceverai un codice valido per '.(int)($challenge['minutes']??5).' minuti.</p>'.
   post($codeRoute).emailCodeInput().newPasswordInput().
-  button($setup?'Imposta password':'Reimposta password').'</form><p>'.a($route,'Richiedi un nuovo codice').'</p></section>');
+  button($setup?'Imposta password':'Reimposta password','participant-form-submit').'</form><p>'.a($route,'Richiedi un nuovo codice').'</p></section>');
 }
