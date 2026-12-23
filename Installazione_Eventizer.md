@@ -52,13 +52,69 @@ Il pacchetto contiene PHP, stili e script. La configurazione e le tabelle sono g
 
 ## Server applicativo e indirizzi del portale
 
-- PHP 8.3 o 8.4 con `PDO PostgreSQL` (`pdo_pgsql`), sessioni PHP, `DOM` e `mbstring` per l’editor, `cURL` per le integrazioni HTTPS e `OpenSSL` per la 2FA amministrativa e il servizio email. Su Ubuntu 24.04 con PHP di sistema i pacchetti comprendono `php-fpm`, `php-pgsql` e `php-curl`.
+- PHP 8.3 o 8.4 con `PDO PostgreSQL` (`pdo_pgsql`), sessioni PHP, `DOM` e `mbstring` per l’editor, `cURL` per le integrazioni HTTPS e `OpenSSL` per la 2FA amministrativa, il servizio email e OIDC. Su Ubuntu 24.04 con PHP di sistema i pacchetti comprendono `php-fpm`, `php-pgsql` e `php-curl`.
 - Su Red Hat Enterprise Linux con PHP dai repository standard, installa il driver con `sudo dnf install -y php-pgsql php-xml php-mbstring`, poi ricarica PHP-FPM con `sudo systemctl reload php-fpm`. Verifica il modulo con `sudo /usr/sbin/php-fpm -m | grep -x pdo_pgsql`. Se sono installate più versioni, usa il pacchetto e il servizio della versione che serve il portale.
 - Il server web deve servire PHP e indicare a PHP che la richiesta è HTTPS. Su Nginx, verifica che il blocco FastCGI passi `HTTPS` (per esempio con `fastcgi_param HTTPS $https;` se il parametro non è già incluso).
 - Le sessioni dei partecipanti durano 12 ore di inattività. Eventizer imposta almeno `43200` secondi per `session.gc_maxlifetime` durante le proprie richieste. Configura lo stesso minimo nel PHP che serve il portale e nell'eventuale pulizia esterna delle sessioni o TTL del gestore (ad esempio Redis). Se la directory delle sessioni è condivisa con applicazioni che usano una durata inferiore, assegna a Eventizer un `session.save_path` dedicato nel pool PHP-FPM, fuori dalla radice web. Cambiare directory disconnette le sessioni già aperte.
 - La cartella `storage/` deve essere scrivibile dall’utente di PHP-FPM. Limita la scrittura a quella cartella. Per copertine fino a 4 MB, adegua i limiti di caricamento di PHP e del server web se sono inferiori.
 - La VM applicativa deve raggiungere PostgreSQL su TCP 5432 e può effettuare richieste HTTPS in uscita alle due integrazioni. Per lo scanner da smartphone serve un certificato web riconosciuto dal dispositivo e il permesso per la fotocamera. La funzione **Scansiona QR** accetta anche un lettore 2D configurato come tastiera e il codice inserito manualmente.
 - Per ottimizzare copertine, immagini social e testate abilita PHP GD con JPEG, PNG e WebP sia in PHP-FPM sia nella CLI (`php-gd` nei repository standard). Per rispettare l’orientamento dei JPEG da fotocamera abilita anche EXIF. Senza GD il caricamento resta disponibile, ma il file non viene ottimizzato.
+
+### Accesso partecipanti con OpenID Connect
+
+L’accesso email resta disponibile. OIDC usa Authorization Code con PKCE S256, il client PHP bloccato in `app/third-party/oidc/composer.lock` e chiavi pubbliche JWKS memorizzate per dieci minuti nel database. L’installazione distribuisce già `app/third-party/oidc/vendor/`; Composer non va eseguito sul server. PHP-FPM deve avere `curl`, `openssl` e `pdo_pgsql`. L’aggiornamento dello schema dalla versione 25 alla 26 crea identità e interruttori disattivati; eseguilo solo sulla copia di staging durante la verifica.
+
+1. Registra applicazioni distinte per produzione e staging e usa solo i redirect HTTPS esatti. Per il dominio radice:
+
+   | Provider | Callback |
+   | --- | --- |
+   | Microsoft Entra | `https://eventizer.it/accedi/social/microsoft/callback` |
+   | Google | `https://eventizer.it/accedi/social/google/callback` |
+   | LinkedIn | `https://eventizer.it/accedi/social/linkedin/callback` |
+
+   Per Microsoft configura account aziendali/scolastici di qualsiasi organizzazione più account personali Microsoft (endpoint v2 `common`). In Google completa branding, audience e domini autorizzati richiesti dal progetto. In LinkedIn richiedi **Sign In with LinkedIn using OpenID Connect**. L’applicazione usa solo `openid profile email`: non richiede Graph, contatti, directory, posta o refresh token.
+
+2. Copia `app/participant-oidc-config.example.php` fuori dal repository, dalla document root e da `storage/`, per esempio in `/etc/eventizer/oidc.php`. Inserisci l’origine pubblica HTTPS senza slash finale, gli ID client e i segreti. Imposta proprietario `root:www-data`, permessi `0640` e directory leggibile/attraversabile dal pool (`0750`); adatta il gruppo al server. Non includere il file in backup applicativi, repository o strumenti di supporto. Per un portale in sottocartella includi il prefisso nell’origine, ad esempio `https://eventizer.it/eventi`.
+
+   ```php
+   <?php
+   return [
+    'public_base_url'=>'https://eventizer.it',
+    'providers'=>[
+     'microsoft'=>['client_id'=>'ID_CLIENT_MICROSOFT','client_secret'=>'SEGRETO_MICROSOFT'],
+     'google'=>['client_id'=>'ID_CLIENT_GOOGLE','client_secret'=>'SEGRETO_GOOGLE'],
+     'linkedin'=>[
+      'client_id'=>'ID_CLIENT_LINKEDIN','client_secret'=>'SEGRETO_LINKEDIN',
+      'pkce_s256_enabled'=>false,
+     ],
+    ],
+   ];
+   ```
+
+   Nel pool PHP-FPM imposta le variabili in modo esplicito, senza allargare l’accesso all’intero ambiente:
+
+   ```ini
+   env[EVENTIZER_OIDC_CONFIG_FILE] = /etc/eventizer/oidc.php
+   env[EVENTIZER_OIDC_DISABLE] = 1
+   ```
+
+   Ricarica PHP-FPM e verifica che la pagina non mostri provider attivi. Per abilitare l’accesso, rimuovi `EVENTIZER_OIDC_DISABLE` (oppure impostalo a `0`) e ricarica PHP-FPM; la variabile `1` è il blocco di emergenza che prevale sulle impostazioni amministrative.
+
+3. Esegui lo schema 26 soltanto su un database isolato o staging, poi accedi come amministratore globale con MFA. In **Amministrazione → Autenticazione** abilita prima il servizio globale e i soli provider provati. Per un pilot lascia **Nuove registrazioni** disattivate: le persone che hanno già un account Eventizer possono autenticarsi con email, aprire **Profilo → Metodi di accesso** e collegare il provider; i nuovi profili restano chiusi. Quando un’identità OIDC non ancora collegata presenta l’email principale di un profilo esistente, Eventizer propone il collegamento e richiede il normale codice email prima di associare l’identità; il claim email da solo non dà accesso al profilo. Dopo i controlli del pilot abilita separatamente le nuove registrazioni. L’attivazione del collegamento è globale per provider, non c’è in questa versione una allowlist per singolo partecipante.
+
+4. Completa prima in staging i test di callback, cookie `SameSite=Lax`, annullamento, rientro a un evento, login ripetuto e rotazione chiavi. Le callback non usano host inoltrati dal browser e non accettano redirect liberi. Il profilo principale conserva email, preferenze, iscrizioni e QR; un indirizzo provider modificato o assente passa dal normale OTP. Se il provider non è collegato, non viene associato automaticamente in base all’email. Le registrazioni social accettano l’email provider invariata anche senza `email_verified`: è una decisione applicativa, non una prova del controllo della casella.
+
+   Google pubblica PKCE S256 nel discovery OIDC e Microsoft usa S256 in Authorization Code; per questi due il client lo richiede anche quando il discovery Microsoft non elenca il campo. Il discovery LinkedIn esaminato non pubblica `code_challenge_methods_supported`: il provider resta disattivato finché non hai verificato S256 con un’app di staging. Solo dopo tale prova imposta `pkce_s256_enabled` a `true` nel file protetto; non usare un downgrade a `plain`.
+
+5. Per ruotare un segreto crea prima una nuova credenziale nell’app provider, sostituiscila atomicamente nel file protetto, ripristina i permessi, ricarica PHP-FPM e prova il flusso in staging. Revoca la credenziale precedente solo dopo la verifica. Se la configurazione manca o non è leggibile, il provider resta disabilitato. Per fermare subito tutti i provider imposta `EVENTIZER_OIDC_DISABLE=1` in PHP-FPM e ricarica il servizio; per una sola integrazione disattiva il provider dalla pagina amministrativa.
+
+   I callback hanno `Cache-Control: no-store` e `Referrer-Policy: no-referrer`. Configura proxy, APM e CDN affinché non registrino query string, `code` o `state` e non memorizzino le tre callback o le rotte `/accedi/social/`; usa `$uri`, non `$request`/`$request_uri`, nel formato di access log Nginx dedicato, e disabilita caching/PWA per queste rotte. Eventizer non installa un service worker. Non aggiungere analytics alle callback. I log applicativi riportano solo provider e classe di errore, mai token o risposta grezza.
+
+   Se un amministratore cambia l’email principale, i codici pendenti e i messaggi ordinari in coda (incluso il benvenuto) sono invalidati per il vecchio recapito. Gli avvisi di sicurezza già accodati per un collegamento o scollegamento restano invece destinati al precedente indirizzo, per informare il titolare del cambio di sicurezza; non vengono reindirizzati al nuovo recapito.
+
+**Checklist di staging senza credenziali reali nei test automatici:** usa account di prova separati per Microsoft personale e aziendale, Gmail e Workspace, e un’app LinkedIn abilitata. Verifica consenso negato, annullamento, email mancante/modificata, OTP fallback, collegamento/rimozione, account operativo/promosso, query string assente dai log, cache no-store, invio disattivato e disponibilità del QR senza posta. I test automatizzati usano firme RSA sintetiche e trasporto simulato; non dimostrano l’effettivo comportamento dei tenant, il PKCE LinkedIn, il proxy/CDN o Graph. Non abilitare LinkedIn in produzione prima della verifica manuale in staging.
+
+**Scostamenti e impedimenti verificati:** il collaudo di account esistenti è gestito con il collegamento dal profilo e il blocco separato delle nuove registrazioni; non è disponibile una allowlist per singoli account pilota. LinkedIn rimane disattivato finché staging non conferma PKCE S256. Non sono state usate credenziali o account reali, quindi il callback effettivo dei provider, i log del reverse proxy/CDN e il comportamento tenant restano da verificare manualmente. Le suite PostgreSQL e PHP locali sono state eseguite su database temporanei; il test browser mobile non è stato eseguito perché Node.js/Playwright non sono disponibili, `backup-integration` non è stato eseguito perché mancano `age` e `age-keygen`, e la verifica Composer non è stata ripetuta perché `composer` non è installato nell’ambiente. La parte finale dei criteri originali ricevuti era troncata dopo il punto 11, quindi non è stato possibile verificare l’eventuale testo omesso.
 
 ### Apache su Red Hat
 

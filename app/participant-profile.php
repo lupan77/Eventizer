@@ -95,7 +95,7 @@ function participantProfile(array $account,bool $isPost): void {
  $label=$name!==''?$name:$account['email'];
  $body='<div class=participant-area><div class=participant-area-header><div><h1>Il mio profilo</h1><p class=muted>'.h($label).
   '</p></div>'.a('participant-home','I miei eventi',[],'button secondary').'</div>'.
-  '<section class=surface><h2>Dati personali</h2><p class=muted>'.h($account['email']).'</p>'.
+  '<section class=surface><h2>Dati personali</h2><h3>Email per le comunicazioni</h3><p class=muted>'.h($account['email']).'</p>'.
   (flag($account['email_unverified'])?'<p class=alert>L’indirizzo email non è ancora verificato. I biglietti delle nuove assegnazioni restano in attesa. '.
    'Per verificarlo, usa il codice email per accedere oppure '.
    a('participant-password-reset','reimposta la password operativa').'.</p>':'').
@@ -108,7 +108,7 @@ function participantProfile(array $account,bool $isPost): void {
  $body.='<label>Foto profilo (facoltativa)<input type=file name=photo accept="image/jpeg,image/png,image/webp"></label>'.
   '<p class=muted>JPG, PNG o WebP fino a 2 MB.</p>'.
   ($photo?check('Rimuovi la foto attuale','remove_photo'):'').
-  button('Salva profilo').'</form></section><div class=profile-preference>'.
+  button('Salva profilo').'</form></section>'.participantOidcProfileMethods($account).'<div class=profile-preference>'.
   a('participant-email-preference','Aggiornamento Eventi');
  page('Il mio profilo',$body.' <span aria-hidden=true>|</span> '.
   a('participant-sponsor-preferences','Dati Sponsor').'</div></div>');

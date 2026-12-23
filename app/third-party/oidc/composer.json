@@ -1,0 +1,16 @@
+{
+  "name": "eventizer/oidc-runtime",
+  "description": "Pinned OpenID Connect client runtime for Eventizer",
+  "license": "proprietary",
+  "require": {
+    "jumbojett/openid-connect-php": "dev-master"
+  },
+  "minimum-stability": "dev",
+  "prefer-stable": true,
+  "config": {
+    "platform": {
+      "php": "8.3.0"
+    },
+    "allow-plugins": false
+  }
+}

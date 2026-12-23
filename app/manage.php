@@ -382,10 +382,7 @@ function replaceManagedPortalEmail(array $identity,string $email): void {
  query('DELETE FROM portal_identities WHERE id=?',[$identity['id']]);
  query('UPDATE portal_identities SET id=? WHERE email=?',[$identity['id'],$email]);
  query('DELETE FROM participant_applications WHERE email=?',[$previous]);
- query("DELETE FROM mail_outbox WHERE kind='code' AND recipient IN (?,?) AND expires_at>clock_timestamp()",[$previous,$email]);
- query("UPDATE mail_outbox SET state='expired',payload=NULL,lease=NULL,lease_until=NULL
-  WHERE lower(btrim(recipient))=? AND state IN ('queued','processing')
-   AND kind IN ('registration','cancellation','reminder','waitlist')",[$previous]);
+ invalidatePortalMailForAddressChange($previous,$email);
  audit('indirizzo email utente aggiornato');
 }
 
@@ -668,6 +665,7 @@ function management(string $r,bool $p): void {
  case 'admin-users':if($p)manageParticipantApplications(true);else manageUsersList();return;
  case 'admin-users-all':manageAllUsers($p);return;
  case 'admin-user':manageUser(id('u'),$p,id('a'),id('i'));return;
+ case 'admin-authentication':participantOidcAdminPage($p);return;
  case 'admin-mail':mailAdminForm($p);return;
  case 'admin-mail-inbox':if($p)break;amvRedirect('admin-mail');
  case 'admin-mail-certificate':if($p)break;downloadMailCertificate();

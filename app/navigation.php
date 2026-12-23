@@ -11,8 +11,8 @@ function primaryNavSection(): string {
  if(in_array($area,['desk','sponsor','admin'],true))return $area;
  return match(true){
   in_array($route,['home','catalog','event','participant-enrol'],true)=>'events',
-  in_array($route,['participant-profile','participant-email-preference','participant-sponsor-preferences','participant-sharing'],true)=>'profile',
-  in_array($route,['participant-login','participant-register','participant-code','participant-activate','participant-staff','participant-password-reset','participant-password-code','participant-operating-password','participant-operating-password-code'],true)=>'login',
+  in_array($route,['participant-profile','participant-email-preference','participant-sponsor-preferences','participant-sharing','participant-oidc-link-start','participant-oidc-link-confirm','participant-oidc-unlink'],true)=>'profile',
+  in_array($route,['participant-login','participant-register','participant-code','participant-oidc-register','participant-activate','participant-staff','participant-password-reset','participant-password-code','participant-operating-password','participant-operating-password-code'],true)=>'login',
   str_starts_with($route,'participant-')=>'my-events',
   default=>'',
  };
@@ -42,7 +42,7 @@ function portalAreaNavigation(?array $staff): string {
  $event=$eventId?['e'=>$eventId]:[];
  $items=match($area){
   'admin'=>standard()&&flag($staff['admin'])&&$route!=='admin-login'?[
-   ['admin','Gestione eventi'],['admin-users','Utenti e ruoli'],['admin-appearance','Aspetto del portale'],
+   ['admin','Gestione eventi'],['admin-users','Utenti e ruoli'],['admin-authentication','Autenticazione'],['admin-appearance','Aspetto del portale'],
    ['admin-campaigns','Comunicazioni'],['admin-reports','Report'],['admin-backup','Backup'],
   ]:[],
   'desk'=>!empty($GLOBALS['desk_archive_view'])?[['desk-index','Postazioni'],['desk','Consulta archivio',$event]]:

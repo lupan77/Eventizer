@@ -15,6 +15,18 @@ function activeParticipant(bool $renew=false): ?string {
   return null;
  }
  $operator=$identity['operator'];
+ $authMethod=(string)($identity['auth_method']??'');
+ if($operator===null&&str_starts_with($authMethod,'oidc-')){
+  $provider=substr($authMethod,5);
+  $externalIdentityId=(int)($identity['oidc_identity_id']??0);
+  if(!in_array($provider,['microsoft','google','linkedin'],true)||$externalIdentityId<1||
+   !one('SELECT 1 FROM portal_external_identities WHERE id=? AND portal_account_id=? AND provider=?',
+    [$externalIdentityId,$identity['account_id'],$provider])||
+   one('SELECT 1 FROM users WHERE identity_email=? LIMIT 1',[$identity['email']])){
+   unset($_SESSION['participant']);
+   return null;
+  }
+ }
  if($operator!==null&&(!standard()||$operator!==['id'=>$_SESSION['uid']??null,'version'=>$_SESSION['version']??null]||!me())){
   unset($_SESSION['participant']);
   return null;
@@ -56,15 +68,19 @@ function clearParticipantSession(): void {
  unset($_SESSION['participant'],$_SESSION['participant_challenge'],$_SESSION['participant_prefill'],
   $_SESSION['participant_return_event'],$_SESSION['participant_return_route'],$_SESSION['participant_return_invite'],$_SESSION['participant_return_room'],
   $_SESSION['participant_after_staff'],$_SESSION['participant_csrf'],$_SESSION['participant_password'],$_SESSION['password_reset'],
-  $_SESSION['operating_password_return']);
+  $_SESSION['operating_password_return'],$_SESSION['participant_oidc_registrations'],$_SESSION['participant_oidc_pending_links'],
+  $_SESSION['participant_oidc_merge_login'],$_SESSION['participant_oidc_merge_proposals']);
 }
 
-function setParticipantSession(array $account,?array $operator=null): void {
+function setParticipantSession(array $account,?array $operator=null,string $authMethod='email'): void {
  clearParticipantSession();
  $_SESSION['participant']=['email'=>$account['identity_email'],'account_id'=>(int)$account['id'],
   'expires'=>time()+($operator===null?PARTICIPANT_SESSION_IDLE_SECONDS:8*3600),
   'unverified'=>$operator===null&&flag($account['email_unverified']),'operator'=>$operator,
-  'password_version'=>(int)$account['password_version']];
+  'password_version'=>(int)$account['password_version'],'authenticated_at'=>time(),
+  'auth_method'=>$operator===null?$authMethod:'operator'];
+ if($operator===null&&str_starts_with($authMethod,'oidc-'))
+  $_SESSION['participant']['oidc_identity_id']=(int)($account['external_identity_id']??0);
 }
 
 function signInPortalOperator(array $staff,bool $adminMfaVerified=false): void {
@@ -78,7 +94,7 @@ function signInPortalOperator(array $staff,bool $adminMfaVerified=false): void {
   return portalAccount($email,false)??error(404,'Profilo non disponibile.');
  });
  signIn($staff,['admin_mfa_verified'=>$adminMfaVerified]);
- setParticipantSession($account,['id'=>(int)$staff['id'],'version'=>(int)$staff['version']]);
+ setParticipantSession($account,['id'=>(int)$staff['id'],'version'=>(int)$staff['version']],'operator');
 }
 
 function continueParticipantSignIn(int $eventId,string $destination,?string $invite,?string $room=null): never {
@@ -219,7 +235,7 @@ function createCollaudoParticipant(string $address,array $profile,string $hash):
  });
 }
 
-function completeParticipantSignIn(array $account,?array $registration=null): never {
+function completeParticipantSignIn(array $account,?array $registration=null,string $authMethod='email',?array $pendingLink=null): never {
  $eventId=(int)($_SESSION['participant_return_event']??0);
  $destination=$_SESSION['participant_return_route']??'participant-enrol';
  $invite=$_SESSION['participant_return_invite']??null;
@@ -227,7 +243,15 @@ function completeParticipantSignIn(array $account,?array $registration=null): ne
  revokeOperatorToken();
  clearStaffSession();
  session_regenerate_id(true);
- setParticipantSession($account);
+ setParticipantSession($account,null,$authMethod);
+ if($pendingLink!==null){
+  $_SESSION['participant_oidc_pending_links'][$pendingLink['reference']]=$pendingLink;
+  $_SESSION['participant_return_event']=$eventId;
+  $_SESSION['participant_return_route']=$destination;
+  $_SESSION['participant_return_invite']=$invite;
+  $_SESSION['participant_return_room']=$room;
+  amvRedirect('participant-profile');
+ }
  if($registration!==null){
   $signupEvent=$registration['event_id'];
   $signupInvite=$registration['invite'];
@@ -248,6 +272,23 @@ function participantEntry(string $route,bool $isPost): void {
  $registerLabel=$event?'Crea account e continua':'Registrati';
  $title=$register?$registerLabel:'Accedi ai tuoi eventi';
  $otherRoute=$register?'participant-login':'participant-register';
+ $oidcMerge=function_exists('participantOidcPendingMergeLogin')?participantOidcPendingMergeLogin():null;
+ if($oidcMerge&&!participantOidcProviderAvailable($oidcMerge['provider'])){
+  unset($_SESSION['participant_oidc_merge_login']);
+  participantOidcRestoreReturnContext($oidcMerge['context']);
+  flash('Questo provider non è più disponibile. Continua con email.');
+  amvRedirect('participant-login');
+ }
+ if($oidcMerge&&!participantOidcMergeTargetAvailable($oidcMerge)){
+  unset($_SESSION['participant_oidc_merge_login']);
+  participantOidcRestoreReturnContext($oidcMerge['context']);
+  flash('Il profilo non è più disponibile per il collegamento. Continua con email.');
+  amvRedirect('participant-login');
+ }
+ if($oidcMerge&&$route!=='participant-login'){
+  participantOidcRestoreReturnContext($oidcMerge['context']);
+  amvRedirect('participant-login');
+ }
  $accountActions='<div class="toolbar account-actions"><span>'.($register?'Hai già un account?':'Non hai un account?').'</span>'.
   a($otherRoute,$register?'Accedi':$registerLabel,[],'button secondary').'</div>';
  $prefill=$_SESSION['participant_prefill'][$route]??'';
@@ -255,8 +296,15 @@ function participantEntry(string $route,bool $isPost): void {
   if($register&&!hash_equals($signupContext,field('signup_context',64)))
    throw new DomainException('L’evento selezionato è cambiato. Riapri il modulo di iscrizione.');
   $address=email();
+  if($oidcMerge&&$address!==$oidcMerge['email'])
+   throw new DomainException('Inserisci l’email del profilo Eventizer che vuoi collegare.');
   limitLoginCodeRequests($address);
   $operators=staffAccounts($address);
+  if($oidcMerge&&$operators){
+   unset($_SESSION['participant_oidc_merge_login']);
+   flash('Per questo account, continua con il normale accesso operativo.');
+   amvRedirect('participant-login');
+  }
   if(count($operators)>1)error(403,'Accesso non disponibile. Contatta chi gestisce il portale.');
   if($operators){
    if($register)flash('L’account esiste già. Accedi per continuare.');
@@ -266,7 +314,7 @@ function participantEntry(string $route,bool $isPost): void {
     'room'=>$_SESSION['participant_return_room']??null]);
   }
   $hasProfile=mailLoginEligible($address);
-  if($collaudo&&!$register&&$hasProfile){
+  if($collaudo&&!$register&&$hasProfile&&!$oidcMerge){
    $account=portalAccount($address,false);
    if(!$account||!flag($account['email_unverified'])||$account['password_hash']===null)requireLoginMail($settings);
    unset($_SESSION['participant_challenge']);
@@ -295,7 +343,8 @@ function participantEntry(string $route,bool $isPost): void {
   $profile=['first_name'=>$first,'last_name'=>$last,'company'=>$company,'job'=>$job,'linkedin'=>$linkedin];
   $registration=$register?['event_id'=>(int)($event['id']??0),'invite'=>$invite]:null;
   if($collaudo)completeParticipantSignIn(createCollaudoParticipant($address,$profile,makePassword('password')),$registration);
-  sendParticipantCode($settings,$address,$profile+['registration'=>$registration]);
+  sendParticipantCode($settings,$address,$profile+['registration'=>$registration]+
+   ($oidcMerge?['oidc_merge'=>$oidcMerge]:[]));
  }
  $intro=$register?'Inserisci nome, cognome e email per creare un account '.PRODUCT_NAME.'.':
   'Inserisci la tua email per continuare.';
@@ -307,11 +356,13 @@ function participantEntry(string $route,bool $isPost): void {
  $optional=$register?'<div class=split>'.
   in('Azienda, associazione o community (facoltativo)','company','','text',false,'autocomplete=organization maxlength=160').
   in('Ruolo (facoltativo)','job','','text',false,'autocomplete=organization-title maxlength=160').'</div>'.linkedinProfileField(''):'';
- page($title,heading($title,participantEventContext($event)).'<section class="surface setup"><p>'.h($intro).'</p>'.
+ $body=heading($title,participantEventContext($event)).'<section class="surface setup"><p>'.h($intro).'</p>'.
   post($route).($register&&$event?'<input type=hidden name=signup_context value="'.h($signupContext).'">':'').
   $fields.in('Email','email',$prefill,'email',true,'autocomplete=email').$optional.
   ($register&&$collaudo?newPasswordInput('Password'):'').
-  button($register?$registerLabel:'Continua').'</form>'.$accountActions.'</section>');
+  button($register?$registerLabel:'Continua').'</form>'.$accountActions.'</section>'.
+  participantOidcButtons($register?'register':'login',$route);
+ page($title,$body);
 }
 
 function requireLoginMail(array $settings): void {
@@ -444,15 +495,76 @@ function verifyParticipantCode(bool $isPost): void {
      }
     }
    }
-  }elseif($valid&&!$context&&($registration!==null||mailLoginEligible($address))){
+  }elseif($valid&&!$context&&($registration!==null||mailLoginEligible($address)||
+   is_array($challenge['oidc_registration']??null)||is_array($challenge['oidc_merge']??null))){
    $verified=atomic(function()use($address,$challenge){
     query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$address]);
     if(operatingAccountExists($address)||!emailCodeCurrent($challenge))return null;
+    $oidcMerge=$challenge['oidc_merge']??null;
+    if(is_array($oidcMerge)){
+     $pending=participantOidcPendingMergeLogin();
+     if(!$pending||$pending['reference']!==($oidcMerge['reference']??null)||
+      $pending['provider']!==($oidcMerge['provider']??null)||
+      $pending['issuer']!==($oidcMerge['issuer']??null)||
+      $pending['subject']!==($oidcMerge['subject']??null)||
+      $pending['email']!==$address||$pending['email']!==($oidcMerge['email']??null)||
+      !emailCodeCurrent($challenge))return ['blocked'=>true];
+     try{$account=participantOidcCompleteEmailMerge($address,$pending);}
+     catch(DomainException){return ['blocked'=>true];}
+     return $account?['account'=>$account,'merge_linked'=>true]:['blocked'=>true];
+    }
+    $oidcRegistration=$challenge['oidc_registration']??null;
+    if(is_array($oidcRegistration)){
+     $provider=$oidcRegistration['provider']??null;
+     $issuer=$oidcRegistration['issuer']??null;
+     $subject=$oidcRegistration['subject']??null;
+     if(!is_string($provider)||!is_string($issuer)||!is_string($subject)||
+      !in_array($provider,PARTICIPANT_OIDC_PROVIDER_NAMES,true)||$subject===''||
+      !participantOidcFeatureEnabled($provider,true))return ['blocked'=>true];
+     $account=portalAccount($address,false);
+     if($account){
+      if(!participantOidcAccountEligible($account))return ['blocked'=>true];
+      if(flag($account['email_unverified'])){
+       $confirmed=confirmParticipantEmail($address);
+       if(!$confirmed)return ['blocked'=>true];
+       $account=$confirmed;
+      }
+      $context=is_array($challenge['oidc_context']??null)?$challenge['oidc_context']:participantOidcReturnContext();
+      return ['account'=>$account,'pending_link'=>participantOidcPendingLinkRecord(
+       $provider,$issuer,$subject,$account,$context,true)];
+     }
+     if(participantOidcEmailConflict($address))return ['blocked'=>true];
+     if(!participantOidcRegistrationEnabled(true))return ['blocked'=>true];
+     $profile=[
+      'first_name'=>$challenge['first_name']??'',
+      'last_name'=>$challenge['last_name']??'',
+      'company'=>$challenge['company']??'',
+      'job'=>$challenge['job']??'',
+      'linkedin'=>$challenge['linkedin']??'',
+     ];
+     $account=participantOidcCreateAccountInTransaction($provider,$issuer,$subject,$address,
+      $profile['first_name'],$profile['last_name'],$profile);
+     return ['account'=>$account];
+    }
+    $profileExisted=portalAccount($address,false)!==null;
+    $testProfileExisted=portalAccount($address,true)!==null;
     $account=verifiedParticipantAccount($address,$challenge);
+    if(!$profileExisted&&!$testProfileExisted)queuePortalWelcome($account);
     query('DELETE FROM participant_applications WHERE email=?',[$address]);
-    return $account;
+    return ['account'=>$account];
    });
-   if($verified)completeParticipantSignIn($verified,$registration);
+   if($verified&&($verified['blocked']??false)){
+    unset($_SESSION['participant_challenge'],$_SESSION['participant_oidc_merge_login']);
+    flash('Non è stato creato un profilo. Accedi con il tuo account Eventizer o contatta il Desk.');
+    amvRedirect('participant-login');
+   }
+   if(is_array($verified['account']??null)){
+    if($verified['merge_linked']??false){
+     unset($_SESSION['participant_oidc_merge_login']);
+     flash('Account collegato. Hai verificato il profilo Eventizer con il codice email.');
+    }
+    completeParticipantSignIn($verified['account'],$registration,'email',$verified['pending_link']??null);
+   }
   }
   http_response_code(403);
   $message='<p role=alert class=alert>Codice non valido o scaduto.</p>';
@@ -468,6 +580,7 @@ function verifyParticipantCode(bool $isPost): void {
 }
 
 function participantPortal(string $route,bool $isPost): void {
+ if(str_starts_with($route,'participant-oidc-')){participantOidcRoute($route,$isPost);return;}
  if($route==='participant-unsubscribe'){campaignUnsubscribe($isPost);return;}
  if($route==='participant-staff-legacy')amvRedirect('participant-login');
  if($route==='participant-real-access')amvRedirect('participant-login');
@@ -485,6 +598,7 @@ function participantPortal(string $route,bool $isPost): void {
  if($route==='participant-logout'){
   if($isPost){
    revokeOperatorToken();
+   participantOidcClearAttempts();
    clearParticipantSession();
    clearStaffSession();
    session_regenerate_id(true);
@@ -499,7 +613,7 @@ function participantPortal(string $route,bool $isPost): void {
  if(in_array($route,['participant-login','participant-register','participant-code'],true)){
   if($identity&&($route!=='participant-code'||!isset($_SESSION['participant_challenge']['staff_context'])))amvRedirect('participant-home');
   if(!$isPost&&$route==='participant-login'){
-   if(($_GET['origine']??null)==='menu')clearParticipantSession();
+   if(($_GET['origine']??null)==='menu'){participantOidcClearAttempts();clearParticipantSession();}
    else unset($_SESSION['participant_password']);
   }
   if($route==='participant-code')verifyParticipantCode($isPost);
