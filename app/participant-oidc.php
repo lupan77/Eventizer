@@ -558,7 +558,7 @@ function participantOidcAdminPage(bool $isPost): void {
   flash('Impostazioni OIDC aggiornate.');
   amvRedirect('admin-authentication');
  }
- $global=one('SELECT enabled FROM portal_oidc_settings WHERE singleton');
+ $global=one('SELECT enabled,allow_registration FROM portal_oidc_settings WHERE singleton');
  $globalEnabled=$global&&flag($global['enabled']);
  $registrationEnabled=$global&&flag($global['allow_registration']);
  $body=heading('Autenticazione').

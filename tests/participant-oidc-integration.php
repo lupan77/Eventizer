@@ -326,6 +326,22 @@ try{
  oidcAdminPost('provider',true,(int)$oidcAdmin['id'],'google');
  checkOidc(participantOidcFeatureEnabled('google'),
   'An individual provider toggle must persist a true value through the real admin POST handler.');
+ $GLOBALS['area']='admin';
+ $GLOBALS['route']='admin-authentication';
+ $GLOBALS['portalSchemaReady']=true;
+ $GLOBALS['cfg']['site']='Eventizer test';
+ $adminSession=one('SELECT id,version FROM users WHERE id=?',[$oidcAdmin['id']]);
+ $_SESSION=['uid'=>(int)$adminSession['id'],'version'=>(int)$adminSession['version'],
+  'admin_mfa_verified'=>true];
+ ob_start();
+ participantOidcAdminPage(false);
+ $adminSettingsHtml=ob_get_clean();
+ checkOidc(str_contains($adminSettingsHtml,'Nuove registrazioni: attive'),
+  'The authentication page must display the saved registration setting.');
+ $GLOBALS['area']='setup';
+ $GLOBALS['route']='participant-oidc-merge';
+ $GLOBALS['portalSchemaReady']=false;
+ $_SESSION=[];
  query('UPDATE portal_oidc_settings SET allow_registration=false WHERE singleton');
  try{
   participantOidcCreateAccount('google','https://accounts.google.com','blocked-registration',
