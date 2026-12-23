@@ -271,7 +271,6 @@ function participantEntry(string $route,bool $isPost): void {
  $signupContext=$event?hash('sha256',json_encode([(int)$event['id'],$invite],JSON_THROW_ON_ERROR)):'';
  $registerLabel=$event?'Crea account e continua':'Registrati';
  $title=$register?$registerLabel:'Accedi ai tuoi eventi';
- $otherRoute=$register?'participant-login':'participant-register';
  $oidcMerge=function_exists('participantOidcPendingMergeLogin')?participantOidcPendingMergeLogin():null;
  if($oidcMerge&&!participantOidcProviderAvailable($oidcMerge['provider'])){
   unset($_SESSION['participant_oidc_merge_login']);
@@ -289,8 +288,8 @@ function participantEntry(string $route,bool $isPost): void {
   participantOidcRestoreReturnContext($oidcMerge['context']);
   amvRedirect('participant-login');
  }
- $accountActions='<div class="toolbar account-actions"><span>'.($register?'Hai già un account?':'Non hai un account?').'</span>'.
-  a($otherRoute,$register?'Accedi':$registerLabel,[],'button secondary').'</div>';
+ $accountActions='<div class="toolbar account-actions"><span>Hai già un account?</span>'.
+  a('participant-login','Accedi',[],'button secondary').'</div>';
  $prefill=$_SESSION['participant_prefill'][$route]??'';
  if($isPost){
   if($register&&!hash_equals($signupContext,field('signup_context',64)))
@@ -347,7 +346,7 @@ function participantEntry(string $route,bool $isPost): void {
    ($oidcMerge?['oidc_merge'=>$oidcMerge]:[]));
  }
  $intro=$register?'Inserisci nome, cognome e email per creare un account '.PRODUCT_NAME.'.':
-  'Inserisci la tua email per continuare.';
+  'Inserisci la tua email per accedere o iscriverti.';
  if($register&&$event)$intro.=' Creare l’account non prenota un posto. Nel passaggio successivo potrai confermare l’iscrizione o, se attiva, entrare in lista d’attesa.';
  if($register&&$collaudo)$intro.=' Scegli una password per accedere mentre l’invio email è disattivato.';
  if($register)$intro.=' Gli aggiornamenti sugli eventi sono attivi per impostazione predefinita. Puoi disattivarli dal profilo.';
@@ -356,12 +355,18 @@ function participantEntry(string $route,bool $isPost): void {
  $optional=$register?'<div class=split>'.
   in('Azienda, associazione o community (facoltativo)','company','','text',false,'autocomplete=organization maxlength=160').
   in('Ruolo (facoltativo)','job','','text',false,'autocomplete=organization-title maxlength=160').'</div>'.linkedinProfileField(''):'';
- $body=heading($title,participantEventContext($event)).'<section class="surface setup"><p>'.h($intro).'</p>'.
-  post($route).($register&&$event?'<input type=hidden name=signup_context value="'.h($signupContext).'">':'').
+ $entryForm=post($route).($register&&$event?'<input type=hidden name=signup_context value="'.h($signupContext).'">':'').
   $fields.in('Email','email',$prefill,'email',true,'autocomplete=email').$optional.
   ($register&&$collaudo?newPasswordInput('Password'):'').
-  button($register?$registerLabel:'Continua').'</form>'.$accountActions.'</section>'.
-  participantOidcButtons($register?'register':'login',$route);
+  button($register?$registerLabel:'Continua',$register?'':'participant-login-submit').'</form>';
+ $socialOptions=participantOidcButtons($register?'register':'login',$route);
+ if($register){
+  $body=heading($title,participantEventContext($event)).'<section class="surface setup"><p>'.h($intro).'</p>'.
+   $entryForm.$accountActions.'</section>'.$socialOptions;
+ }else{
+  $body='<section class="surface setup participant-login-card">'.heading($title,participantEventContext($event)).
+   '<p class=participant-login-intro>'.h($intro).'</p>'.$entryForm.$socialOptions.'</section>';
+ }
  page($title,$body);
 }
 

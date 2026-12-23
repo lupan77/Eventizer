@@ -4,7 +4,7 @@ if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 define('AMV',true);
 foreach(['base','routes','account-schema','migrations','mail-transport','mail-queue','access','participants',
  'participant-oidc-config','participant-oidc-email','participant-oidc-client','participant-oidc-identity',
- 'participant-oidc','appearance','navigation','public','pwa','seo'] as $file)
+ 'participant-oidc','participant-profile','appearance','navigation','public','pwa','seo'] as $file)
  require_once __DIR__.'/../app/'.$file.'.php';
 
 function checkOidc(bool $condition,string $message): void {
@@ -387,6 +387,37 @@ try{
  $GLOBALS['route']='participant-oidc-merge';
  $GLOBALS['portalSchemaReady']=false;
  $_SESSION=[];
+ $GLOBALS['area']='public';
+ $GLOBALS['route']='participant-login';
+ ob_start();
+ participantEntry('participant-login',false);
+ $loginHtml=ob_get_clean();
+ $loginDocument=new DOMDocument();
+ $loginDocument->loadHTML('<?xml encoding="UTF-8">'.$loginHtml,LIBXML_NOERROR|LIBXML_NOWARNING);
+ $loginXpath=new DOMXPath($loginDocument);
+ $loginCard='//section[contains(concat(" ",normalize-space(@class)," ")," participant-login-card ")]';
+ checkOidc(str_contains($loginHtml,'Inserisci la tua email per accedere o iscriverti.')&&
+  !str_contains($loginHtml,'Non hai un account?')&&
+  $loginXpath->query($loginCard.'//a[contains(@href,"/accedi/registrati")]')->length===0,
+  'The unified entry page must explain email-based login or signup without a separate registration link.');
+ checkOidc($loginXpath->query($loginCard.'//input[@name="email" and @type="email"]')->length===1&&
+  $loginXpath->query($loginCard.'//button[contains(@class,"participant-login-submit")]')->length===1&&
+  $loginXpath->query($loginCard.'//button[contains(@class,"oidc-provider-button")]/img[@alt="" and @aria-hidden="true"]')->length===3,
+  'Login must keep email first and render available branded providers within one card.');
+ foreach(PARTICIPANT_OIDC_PROVIDER_NAMES as $provider){
+  checkOidc($loginXpath->query($loginCard.'//form[input[@name="provider" and @value="'.$provider.'"]]'.
+   '/input[@name="action" and @value="login"]')->length===1,
+   'Each branded button must retain its provider and login action.');
+ }
+ query("UPDATE portal_oidc_provider_settings SET enabled=false WHERE provider='google'");
+ $filteredButtons=participantOidcButtons('login','participant-login');
+ checkOidc(!str_contains($filteredButtons,'oidc-google.svg')&&str_contains($filteredButtons,'oidc-microsoft.svg'),
+  'Disabled providers must not appear in the branded login options.');
+ query("UPDATE portal_oidc_settings SET enabled=false WHERE singleton");
+ checkOidc(participantOidcButtons('login','participant-login')==='',
+  'No social controls or separator should appear when social login is disabled.');
+ query("UPDATE portal_oidc_settings SET enabled=true WHERE singleton");
+ query("UPDATE portal_oidc_provider_settings SET enabled=true WHERE provider='google'");
  query('UPDATE portal_oidc_settings SET allow_registration=false WHERE singleton');
  try{
   participantOidcCreateAccount('google','https://accounts.google.com','blocked-registration',
@@ -396,6 +427,23 @@ try{
  checkOidc(one("SELECT 1 FROM portal_accounts WHERE identity_email='blocked@example.test'")===null,
   'The registration switch must be rechecked inside the account-creation transaction.');
  query('UPDATE portal_oidc_settings SET allow_registration=true WHERE singleton');
+
+ $registrationReference=bin2hex(random_bytes(24));
+ $_SESSION['participant_oidc_registrations'][$registrationReference]=[
+  'provider'=>'microsoft','issuer'=>'https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0',
+  'subject'=>'layout-fixture','provider_email'=>'layout@example.test','first_name'=>'','last_name'=>'',
+  'context'=>['event_id'=>0,'route'=>'participant-enrol','invite'=>null,'room'=>null],
+  'expires_at'=>time()+600,
+ ];
+ $GLOBALS['area']='public';
+ $GLOBALS['route']='participant-oidc-register';
+ ob_start();
+ participantOidcRegistration($registrationReference,false);
+ $registrationHtml=ob_get_clean();
+ checkOidc(str_contains($registrationHtml,'<main id=content class="wrap account-entry">')&&
+  str_contains($registrationHtml,'name="company"')&&str_contains($registrationHtml,'name="job"'),
+  'Social profile completion must use the existing account-entry layout that aligns multiline field labels and stacks fields on mobile.');
+ $_SESSION=[];
 
   $mergeTarget=one("INSERT INTO portal_accounts(email,first_name,last_name,announcements,email_unverified)
    VALUES('existing@example.test','Existing','Participant',false,true) RETURNING *");

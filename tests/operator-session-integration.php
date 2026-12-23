@@ -517,6 +517,28 @@ try{
  expectOperator($request('/accedi/profilo',['csrf'=>$expired])[0]===400,
   'Stale tokens on other POST requests must still be rejected.');
 
+ $cookies=[];
+ $entryEmail='unified-entry@example.test';
+ $entryTarget='/eventi/other-event/iscriviti?invito=spk12';
+ expectOperator($redirectsTo($request($entryTarget),'/accedi')&&
+  $redirectsTo($enterEmail('/accedi',$entryEmail),'/accedi/registrati'),
+  'Submitting an unknown email at the unified entry must continue to registration.');
+ $entrySignup=$request('/accedi/registrati');
+ expectOperator(str_contains($entrySignup[1],'value="'.$entryEmail.'"')&&
+  preg_match('/name=signup_context value="([^"]+)"/',$entrySignup[1],$entryContext)===1&&
+  $entryContext[1]===hash('sha256',json_encode([2,'spk12'],JSON_THROW_ON_ERROR))&&
+  one('SELECT 1 FROM portal_accounts WHERE identity_email=?',[$entryEmail])===null,
+  'New email routing must prefill the address, preserve event/invite and not create an unverified profile.');
+ expectOperator($redirectsTo($request('/accedi/registrati',[
+  'csrf'=>$csrf($entrySignup),'signup_context'=>$entryContext[1],
+  'email'=>$entryEmail,'first_name'=>'Unified','last_name'=>'Entry',
+ ]),$verify)&&
+  $redirectsTo($request($verify,[
+   'csrf'=>$csrf($request($verify)),'code'=>operatorQueuedCode($entryEmail),
+  ]),$entryTarget)&&
+  one('SELECT 1 FROM portal_accounts WHERE identity_email=? AND NOT email_unverified',[$entryEmail])!==null,
+  'The unified entry must complete ordinary registration through OTP and return to the original event invitation.');
+
  foreach([[0,'/i-miei-eventi'],[1,'/eventi/event/iscriviti']] as [$eventId,$destination]){
   $cookies=[];
   $request('/accedi/registrati');
