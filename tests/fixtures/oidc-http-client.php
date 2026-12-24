@@ -51,6 +51,7 @@ function participantOidcClient(string $provider,array $config): object {
     'auto-linkedin'=>'auto-linkedin@example.test',
     'auto-no-auth'=>'auto-no-auth@example.test',
     'auto-no-auth-fresh'=>'auto-no-auth@example.test',
+    'already-active'=>'already-active@example.test',
     'session-desk'=>'session-desk@example.test',
     'staff-new'=>'staff-new@example.test',
     'staff-history'=>'staff-history@example.test',

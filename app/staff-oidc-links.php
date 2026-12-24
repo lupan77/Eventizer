@@ -4,6 +4,7 @@ defined('AMV') || exit;
 require_once __DIR__.'/event-registration-roles.php';
 
 function staffOidcReconciliationDryRun(): array {
+ require_once __DIR__.'/staff-reconciliation.php';
  $report=['linked'=>[],'automatic'=>[],'manual'=>[],'conflicts'=>[],'local_only'=>[]];
  $users=rows('SELECT u.id,u.identity_email,u.active,l.id AS link_id,l.portal_account_id,
   a.email_unverified,a.test_only AS account_test,
@@ -18,12 +19,13 @@ function staffOidcReconciliationDryRun(): array {
    $report[$group][]=['user_id'=>$id,'account_id'=>(int)$user['portal_account_id']];
    continue;
   }
-  $candidates=rows('SELECT a.id,a.email_unverified,l.user_id AS linked_user
+  $candidates=rows("SELECT a.id,a.email_unverified,l.user_id AS linked_user
    FROM portal_accounts a
    LEFT JOIN staff_portal_links l ON l.portal_account_id=a.id
-   WHERE a.identity_email=? AND NOT a.test_only
-    AND EXISTS(SELECT 1 FROM portal_external_identities i WHERE i.portal_account_id=a.id) ORDER BY a.id',
-   [$user['identity_email']]);
+   WHERE (a.identity_email=? OR a.id IN (SELECT account_id FROM staff_reconciliation_proposals
+    WHERE user_id=? AND status IN ('pending','expired'))) AND NOT a.test_only
+    AND EXISTS(SELECT 1 FROM portal_external_identities i WHERE i.portal_account_id=a.id) ORDER BY a.id",
+   [$user['identity_email'],$id]);
   if(!$candidates){$report['local_only'][]=['user_id'=>$id];continue;}
   $duplicates=(int)one('SELECT count(*) AS n FROM users WHERE identity_email=? AND NOT test_only',
    [$user['identity_email']])['n']>1||
@@ -32,7 +34,12 @@ function staffOidcReconciliationDryRun(): array {
   $conflict=$duplicates||count($candidates)!==1||!flag($user['active']);
   foreach($candidates as $candidate)
    $conflict=$conflict||$candidate['linked_user']!==null||flag($candidate['email_unverified']);
-  $report[$conflict?'conflicts':'manual'][]=['user_id'=>$id,
+  $automatic=false;
+  if(!$conflict){
+   foreach(rows('SELECT id FROM portal_external_identities WHERE portal_account_id=?',[$candidates[0]['id']]) as $identity)
+    if(staffTrustedLegacyCandidate((int)$candidates[0]['id'],(int)$identity['id'])===$id)$automatic=true;
+  }
+  $report[$conflict?'conflicts':($automatic?'automatic':'manual')][]=['user_id'=>$id,
    'candidate_account_ids'=>array_map('intval',array_column($candidates,'id'))];
  }
  return $report;

@@ -73,10 +73,26 @@ $autoIdentity=(int)one("INSERT INTO portal_external_identities(portal_account_id
 query("INSERT INTO admin_mfa(user_id,secret,last_counter,recovery_hashes) VALUES(?,?,0,'[]')",
  [$autoUser,sealAdminMfaSecret($autoUser,str_repeat('c',20))]);
 $report=staffOidcReconciliationDryRun();
-checkReconciliation(in_array(['user_id'=>$autoUser,'candidate_account_ids'=>[$autoAccount]],$report['manual'],true)&&
- $report['automatic']===[]&&
+checkReconciliation(in_array(['user_id'=>$autoUser,'candidate_account_ids'=>[$autoAccount]],$report['automatic'],true)&&
+ staffTrustedLegacyCandidate($autoAccount,$autoIdentity)===$autoUser&&
  !one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$autoUser]),
- 'The dry run must report an email match for independent review, not as an automatic link.');
+ 'The dry run must identify the trusted unique match without modifying the link.');
+$otherDb=new PDO($dsn,null,null,$options);
+$otherDb->beginTransaction();
+$otherDb->exec('SELECT pg_advisory_xact_lock(68170425)');
+checkReconciliation(!staffTrustLegacyIdentity('google','https://accounts.google.com','fixture-auto')&&
+ !one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$autoUser]),
+ 'A busy link lock must defer reconciliation without blocking participant login.');
+$otherDb->rollBack();
+$duplicate=(int)one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+ VALUES('Candidate@example.test','Different','Person',false) RETURNING id")['id'];
+checkReconciliation(staffTrustedLegacyCandidate($autoAccount,$autoIdentity)===null,
+ 'Ambiguous profiles must not receive an automatic link.');
+query('DELETE FROM portal_accounts WHERE id=?',[$duplicate]);
+query('UPDATE users SET active=false WHERE id=?',[$autoUser]);
+checkReconciliation(staffTrustedLegacyCandidate($autoAccount,$autoIdentity)===null,
+ 'A disabled operator must not receive an automatic link.');
+query('UPDATE users SET active=true WHERE id=?',[$autoUser]);
 $_SESSION=['uid'=>$approver,'version'=>0];
 
 $newCode=static function()use($approver): string {
@@ -93,6 +109,7 @@ $revoke=static fn(int $proposal)=>staffReconciliationRevoke($proposal,$approver,
 $revokedAuto=staffReconciliationCreate($approver,0,$autoIdentity,$autoUser,'fixture verification',$newCode());
 $revoke($revokedAuto);
 checkReconciliation(automaticStaffCandidate($autoAccount,$autoIdentity)===null&&
+ staffTrustedLegacyCandidate($autoAccount,$autoIdentity)===null&&
  !one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$autoUser]),
  'An explicitly revoked proposal must block automatic reconciliation even with a matching email and factor.');
 
