@@ -49,6 +49,7 @@ require __DIR__.'/app/participant-oidc-config.php';
 require __DIR__.'/app/participant-oidc-email.php';
 require __DIR__.'/app/participant-oidc-client.php';
 require __DIR__.'/app/participant-oidc-identity.php';
+require_once __DIR__.'/app/staff-oidc-links.php';
 require __DIR__.'/app/participant-oidc.php';
 
 $https=!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS']!=='off';
@@ -74,9 +75,9 @@ header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
 $formAction="'self'";
-if(in_array($route,['participant-login','participant-register','participant-profile'],true)){
+if(in_array($route,['participant-login','participant-register','participant-profile','participant-oidc-staff-link'],true)){
  // Chrome also checks the external redirect after the local OIDC form POST.
- $formAction.=" https://login.microsoftonline.com https://login.live.com https://accounts.google.com";
+ $formAction.=" https://login.microsoftonline.com https://login.live.com https://accounts.google.com https://www.linkedin.com";
 }
 header("Content-Security-Policy: default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action {$formAction}; img-src 'self' data:; object-src 'none'");
 $isPost=$_SERVER['REQUEST_METHOD']==='POST';
@@ -127,7 +128,7 @@ try{
   exit;
  }
  if($route==='admin-mfa'){adminMfaPage($isPost);exit;}
- if($route==='areas'&&!$isPost){staffAreas();exit;}
+ if($route==='areas'){staffAreas($isPost);exit;}
  if($area==='admin'){management($route,$isPost);exit;}
  if($area==='desk'){
   if($route==='desk'&&!$isPost&&!me()){

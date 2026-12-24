@@ -15,8 +15,12 @@ function one($q,$args){
 function participantOidcFeatureEnabled(){return true;}
 function participantOidcProviderReady(){return true;}
 function participantOidcProviderConfiguration(){return ['test'];}
-function participantOidcClient(){return new class{function exchangeAuthorizationCode(){return (object)['iss'=>'test','sub'=>'id','email'=>'a@example.org'];}};}
+function participantOidcClient(){return new class{
+ function exchangeAuthorizationCode(){return (object)['iss'=>'test','sub'=>'id','email'=>'a@example.org'];}
+ function registrationNameClaims(){return ['first_name'=>'','last_name'=>''];}
+};}
 function participantOidcSignIn(){return $GLOBALS['case']==='linked'?['id'=>1]:null;}
+function participantOidcStaffAccount(){return null;}
 function completeParticipantSignIn(){throw new RuntimeException('signed');}
 function participantOidcIdentityAccount(){return null;}
 function portalAccount(){return $GLOBALS['case']==='new'?null:['id'=>1,'test_only'=>false];}

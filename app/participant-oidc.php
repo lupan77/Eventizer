@@ -105,18 +105,79 @@ function participantOidcRecentlyAuthenticated(array $account): bool {
   $session['authenticated_at']>=time()-PARTICIPANT_OIDC_RECENT_AUTH_SECONDS;
 }
 
+function participantOidcStaffLinkPending(): ?array {
+ $pending=$_SESSION['staff_oidc_link']??null;
+ $user=me();
+ if(!is_array($pending)||!$user||!standard()||!staffRequiresMfa($user)||
+  (int)($pending['user_id']??0)!==(int)$user['id']||
+  (int)($pending['version']??-1)!==(int)($_SESSION['version']??-2)||
+  (int)($pending['expires']??0)<=time()||
+  !is_string($pending['reference']??null)||!preg_match('/\A[a-f0-9]{48}\z/',$pending['reference'])){
+  unset($_SESSION['staff_oidc_link']);
+  return null;
+ }
+ return $pending;
+}
+
+function participantOidcStaffLinkPage(bool $isPost): void {
+ $user=me();
+ if(!$user||!standard()||!staffRequiresMfa($user))error(403,'Accesso operativo non disponibile.');
+ $pending=participantOidcStaffLinkPending();
+ if($isPost){
+  if($pending!==null)error(400,'Scegli un provider per continuare.');
+  $matches=array_filter(staffPasswordMatches(strtolower(trim($user['email'])),inputPassword('password')),
+   static fn(array $candidate): bool=>(int)$candidate['id']===(int)$user['id']);
+  if(!$matches){
+   http_response_code(403);
+   page('Collega profilo',heading('Collega profilo').
+    '<section class="surface setup"><p class=alert role=alert>Password non valida.</p>'.
+    post('participant-oidc-staff-link').in('Password operativa','password','','password',true,'autocomplete=current-password').
+    button('Continua').'</form></section>',['noindex'=>true]);
+   return;
+  }
+  resetStaffAttempts(strtolower(trim($user['email'])));
+  beginAdminMfa($user+['version'=>(int)$_SESSION['version']],['route'=>'oidc-link-reauth']);
+ }
+ if($pending===null){
+  page('Collega profilo',heading('Collega profilo').
+   '<section class="surface setup"><p>Conferma la password e la verifica in due passaggi, quindi accedi di nuovo al provider già collegato al tuo profilo partecipante.</p>'.
+   post('participant-oidc-staff-link').in('Password operativa','password','','password',true,'autocomplete=current-password').
+   button('Continua').'</form></section>',['noindex'=>true]);
+  return;
+ }
+ $buttons='';
+ foreach(PARTICIPANT_OIDC_PROVIDER_NAMES as $provider){
+  if(!participantOidcProviderAvailable($provider))continue;
+  $buttons.=post('participant-oidc-start').'<input type=hidden name=action value=staff-link>'.
+   '<input type=hidden name=source value=participant-oidc-staff-link>'.
+   '<input type=hidden name=reference value="'.h($pending['reference']).'">'.
+   '<input type=hidden name=provider value="'.h($provider).'">'.
+   button('Continua con '.PARTICIPANT_OIDC_PROVIDER_DETAILS[$provider]['label'],'secondary').'</form>';
+ }
+ page('Collega profilo',heading('Collega profilo').'<section class="surface setup">'.
+  '<p>Accedi al provider già associato al profilo partecipante da collegare.</p>'.
+  ($buttons!==''?$buttons:'<p>Nessun provider disponibile.</p>').'</section>',['noindex'=>true]);
+}
+
 function participantOidcStart(bool $isPost): never {
  if(!$isPost)error(405,'Operazione non disponibile.');
  $provider=field('provider',16);
  if(!in_array($provider,PARTICIPANT_OIDC_PROVIDER_NAMES,true)||!participantOidcProviderAvailable($provider))
   error(503,'Questo accesso non è disponibile.');
  $action=field('action',16);
- if(!in_array($action,['login','register'],true))error(400,'Operazione non disponibile.');
+ if(!in_array($action,['login','register','staff-link'],true))error(400,'Operazione non disponibile.');
  if($action==='register'&&!participantOidcRegistrationEnabled())
   error(503,'La registrazione con questo provider non è disponibile.');
  $source=field('source',32);
- if(($action==='login'&&$source!=='participant-login')||($action==='register'&&$source!=='participant-register'))
+ if(($action==='login'&&$source!=='participant-login')||($action==='register'&&$source!=='participant-register')||
+  ($action==='staff-link'&&$source!=='participant-oidc-staff-link'))
   error(400,'Operazione non disponibile.');
+ $linkPending=null;
+ if($action==='staff-link'){
+  $linkPending=participantOidcStaffLinkPending();
+  if(!$linkPending||!hash_equals($linkPending['reference'],field('reference',48)))
+   error(403,'Richiesta di collegamento scaduta. Riprova.');
+ }
  $binding=participantOidcBrowserBinding();
  $ip=$_SERVER['REMOTE_ADDR']??'';
  if(!rateAttempt('participant-oidc-session',$binding,10)||
@@ -125,8 +186,14 @@ function participantOidcStart(bool $isPost): never {
  $config=participantOidcProviderConfiguration($provider);
  if(!$config)error(503,'Questo accesso non è configurato.');
  $client=participantOidcClient($provider,$config);
+ if($linkPending!==null){
+  $params=['prompt'=>'login','max_age'=>'0'];
+  if($provider==='google')$params['claims']='{"id_token":{"auth_time":{"essential":true}}}';
+  $client->addAuthParam($params);
+ }
  $authorization=$client->captureAuthorizationRequest();
- $context=participantOidcReturnContext();
+ $context=$linkPending!==null?['staff_link'=>$linkPending['reference'],'started_at'=>time()]:participantOidcReturnContext();
+ if($linkPending!==null){$action='login';$source='participant-login';}
  $attemptExpires=time()+PARTICIPANT_OIDC_ATTEMPT_SECONDS;
  atomic(function()use($binding,$provider,$action,$source,$authorization,$context,$attemptExpires){
   query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$binding]);
@@ -145,6 +212,58 @@ function participantOidcStart(bool $isPost): never {
  });
  header('Location: '.$authorization['url'],true,302);
  exit;
+}
+
+function participantOidcCompleteStaffLink(array $attempt,object $claims): never {
+ $context=participantOidcAttemptContext($attempt);
+ $pending=participantOidcStaffLinkPending();
+ $user=me();
+ $reference=$context['staff_link']??null;
+ $reason=null;
+ if(!$pending||!$user||!is_string($reference)||!hash_equals($pending['reference'],$reference)||
+  !is_int($context['started_at']??null)||$context['started_at']<=0)
+  $reason='invalid_link_context';
+ elseif(!property_exists($claims,'auth_time'))$reason='auth_time_missing';
+ elseif(!is_int($claims->auth_time))$reason='auth_time_invalid_type';
+ elseif($claims->auth_time<$context['started_at']-60)$reason='auth_time_stale';
+ elseif($claims->auth_time>time()+60)$reason='auth_time_future';
+ if($reason!==null){
+  unset($_SESSION['staff_oidc_link']);
+  participantOidcStaffLinkDiagnostic($attempt['provider'],'rejected',$reason);
+  error(403,'Non è stato possibile verificare un accesso recente al provider. Ripeti il collegamento o richiedi una verifica assistita. Puoi continuare ad accedere con password e verifica in due passaggi.');
+ }
+ unset($_SESSION['staff_oidc_link']);
+ try{atomic(function()use($attempt,$claims,$user){
+  if(!participantOidcFeatureEnabled($attempt['provider'],true))
+   throw new DomainException('Provider non disponibile. Riprova.');
+  participantOidcLockIdentity($attempt['provider'],$claims->iss,$claims->sub);
+  $identity=one('SELECT id,portal_account_id FROM portal_external_identities
+   WHERE provider=? AND issuer=? AND subject=?',[$attempt['provider'],$claims->iss,$claims->sub]);
+  if(!$identity)throw new DomainException('Il provider non è collegato a un profilo partecipante. Richiedi una verifica assistita.');
+  staffOidcBind((int)$identity['portal_account_id'],(int)$user['id']);
+  if(!one('SELECT 1 FROM portal_external_identities WHERE id=? AND portal_account_id=?
+   AND provider=? AND issuer=? AND subject=? FOR UPDATE',
+   [$identity['id'],$identity['portal_account_id'],$attempt['provider'],$claims->iss,$claims->sub]))
+   throw new DomainException('Identità non più disponibile. Richiedi una verifica assistita.');
+  $current=one('SELECT id,admin FROM users WHERE id=? AND version=? AND active AND NOT test_only FOR UPDATE',
+   [$user['id'],$_SESSION['version']]);
+  if(!$current||!staffRequiresMfa($current))throw new DomainException('Abilitazione non più disponibile.');
+  audit('collegamento accesso social operativo');
+ });}catch(DomainException $exception){
+  participantOidcStaffLinkDiagnostic($attempt['provider'],'rejected','link_conflict_or_unavailable');
+  throw $exception;
+ }
+ participantOidcStaffLinkDiagnostic($attempt['provider'],'linked','none');
+ $status=flag($user['admin'])?adminEnrollmentStatus((int)$user['id']):null;
+ flash($status&&$status['conflicts']?
+  'Profilo collegato. Alcune iscrizioni automatiche richiedono una verifica assistita: controlla gli eventi indicati.':
+  'Profilo partecipante collegato. Le credenziali operative rimangono disponibili.');
+ amvRedirect('areas');
+}
+
+function participantOidcStaffLinkDiagnostic(string $provider,string $outcome,string $reason): void {
+ $provider=in_array($provider,PARTICIPANT_OIDC_PROVIDER_NAMES,true)?$provider:'unknown';
+ error_log('AMV OIDC staff link: provider='.$provider.' outcome='.$outcome.' reason='.$reason);
 }
 
 function participantOidcConsumeAttempt(string $state,string $provider): ?array {
@@ -175,16 +294,37 @@ function participantOidcCallback(string $provider,bool $isPost): never {
   amvRedirect('participant-login');
  }
  $source=$attempt['source_route'];
+ $staffLink=array_key_exists('staff_link',participantOidcAttemptContext($attempt));
  if(isset($_GET['error'])){
+  if($staffLink){
+   unset($_SESSION['staff_oidc_link']);
+   $reason=($_GET['error']??null)==='invalid_request'?'authorization_invalid_request':
+    (($_GET['error']??null)==='access_denied'?'authorization_denied':'authorization_error');
+   participantOidcStaffLinkDiagnostic($provider,'rejected',$reason);
+   flash('Accesso al provider non completato. Riprova o richiedi una verifica assistita; l’accesso con password e verifica in due passaggi resta disponibile.');
+   amvRedirect('areas');
+  }
   flash('Accesso annullato. Il tuo account non è stato modificato.');
   amvRedirect($source==='participant-profile'?'participant-profile':'participant-login');
  }
  $code=$_GET['code']??null;
  if(!is_string($code)||$code===''||strlen($code)>4096){
+  if($staffLink){
+   unset($_SESSION['staff_oidc_link']);
+   participantOidcStaffLinkDiagnostic($provider,'rejected','authorization_code_invalid');
+   flash('Accesso al provider non completato. Riprova o richiedi una verifica assistita; l’accesso con password e verifica in due passaggi resta disponibile.');
+   amvRedirect('areas');
+  }
   flash('Accesso non completato. Continua con email.');
   amvRedirect($source==='participant-profile'?'participant-profile':'participant-login');
  }
  if(!participantOidcFeatureEnabled($provider)||!participantOidcProviderReady($provider)){
+  if($staffLink){
+   unset($_SESSION['staff_oidc_link']);
+   participantOidcStaffLinkDiagnostic($provider,'rejected','provider_unavailable');
+   flash('Accesso al provider non disponibile. Riprova o richiedi una verifica assistita; l’accesso con password e verifica in due passaggi resta disponibile.');
+   amvRedirect('areas');
+  }
   flash('Questo accesso non è più disponibile. Continua con email.');
   amvRedirect($source==='participant-profile'?'participant-profile':'participant-login');
  }
@@ -197,11 +337,19 @@ function participantOidcCallback(string $provider,bool $isPost): never {
  }catch(Throwable $exception){
   error_log('AMV OIDC callback rejected: '.$provider.' '.$exception::class.' '.
    ($client?->safeDiagnostic()??'phase=configuration'));
+  if($staffLink){
+   unset($_SESSION['staff_oidc_link']);
+   participantOidcStaffLinkDiagnostic($provider,'rejected','token_validation_or_exchange');
+   flash('Accesso al provider non completato. Riprova o richiedi una verifica assistita; l’accesso con password e verifica in due passaggi resta disponibile.');
+   amvRedirect('areas');
+  }
   flash('Accesso con il provider non riuscito. Continua con email.');
   amvRedirect($source==='participant-profile'?'participant-profile':'participant-login');
  }
  $issuer=$claims->iss;
  $subject=$claims->sub;
+ if($staffLink)
+  participantOidcCompleteStaffLink($attempt,$claims);
  $sessionParticipant=$_SESSION['participant']??null;
  if(is_array($sessionParticipant)){
   if(($sessionParticipant['operator']??null)!==null){
@@ -219,6 +367,16 @@ function participantOidcCallback(string $provider,bool $isPost): never {
     amvRedirect('participant-login');
    }
   }
+ }
+ if($staff=participantOidcStaffAccount($provider,$issuer,$subject)){
+  $context=participantOidcAttemptContext($attempt);
+  beginAdminMfa($staff,['route'=>'oidc-staff','binding'=>[
+   'link_id'=>(int)$staff['link_id'],'account_id'=>(int)$staff['account_id'],
+   'account_version'=>(int)$staff['account_version'],'identity_id'=>(int)$staff['identity_id'],
+  ],'return'=>[
+   'event_id'=>(int)($context['event_id']??0),'route'=>$context['route']??'participant-enrol',
+   'invite'=>$context['invite']??null,'room'=>$context['room']??null,
+  ]]);
  }
  if($identity=participantOidcSignIn($provider,$issuer,$subject)){
   participantOidcRestoreReturnContext(participantOidcAttemptContext($attempt));
@@ -269,11 +427,18 @@ function participantOidcCallback(string $provider,bool $isPost): never {
   flash('Hai troppe registrazioni in sospeso. Continua con email.');
   amvRedirect('participant-login');
  }
+ $names=['first_name'=>participantOidcNameClaim($claims->given_name??null),
+  'last_name'=>participantOidcNameClaim($claims->family_name??null)];
+ if($names['first_name']===''||$names['last_name']===''){
+  try{$names=$client->registrationNameClaims($claims);}
+  catch(DomainException|\Jumbojett\OpenIDConnectClientException $exception){
+   error_log('AMV OIDC optional UserInfo rejected: '.$provider.' '.$exception::class);
+  }
+ }
  $registrations[$reference]=[
   'provider'=>$provider,'issuer'=>$issuer,'subject'=>$subject,
   'provider_email'=>participantOidcNormalizeEmail($claims->email??null),
-  'first_name'=>participantOidcNameClaim($claims->given_name??null),
-  'last_name'=>participantOidcNameClaim($claims->family_name??null),
+  'first_name'=>$names['first_name'],'last_name'=>$names['last_name'],
   'context'=>participantOidcAttemptContext($attempt),'source_route'=>$source,
   'expires_at'=>time()+PARTICIPANT_OIDC_ATTEMPT_SECONDS,
  ];
@@ -411,6 +576,7 @@ function participantOidcClearAttempts(): void {
 
 function participantOidcRoute(string $route,bool $isPost): void {
  if($route==='participant-oidc-start'){participantOidcStart($isPost);return;}
+ if($route==='participant-oidc-staff-link'){participantOidcStaffLinkPage($isPost);return;}
  if(in_array($route,['participant-oidc-link-start','participant-oidc-link-confirm','participant-oidc-unlink'],true))
   error(404,'Pagina non disponibile.');
  if($route==='participant-oidc-merge'){

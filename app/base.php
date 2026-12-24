@@ -84,11 +84,27 @@ function me(): ?array {
  $resolved=true;
  if(!isset($_SESSION['uid'])||(isset($_SESSION['operator_scope'])&&empty($GLOBALS['operatorScopeValid'])))return null;
  $user=activeStaff((int)$_SESSION['uid'],(int)$_SESSION['version']);
+ if(!$user&&isset($_SESSION['staff_oidc']))clearStaffSession();
  if($user){
   if(isset($_SESSION['pin_event']))$user['admin']=false;
   elseif(staffRequiresMfa($user)&&($_SESSION['admin_mfa_verified']??false)!==true)$user=null;
+  if($user&&isset($_SESSION['staff_oidc'])&&
+   (!staffRequiresMfa($user)||!staffOidcBindingValid((int)$user['id'],$_SESSION['staff_oidc']))){
+   $user=null;
+   clearStaffSession();
+  }
  }
  return $user;
+}
+function staffOidcBindingValid(int $userId,mixed $binding): bool {
+ if(!is_array($binding)||!isset($binding['link_id'],$binding['account_id'],$binding['identity_id'],$binding['account_version']))
+  return false;
+ return one('SELECT 1 FROM staff_portal_links l JOIN portal_accounts a ON a.id=l.portal_account_id
+  JOIN portal_external_identities i ON i.portal_account_id=a.id
+  WHERE l.id=? AND l.user_id=? AND a.id=? AND a.password_version=? AND NOT a.test_only
+   AND NOT a.email_unverified AND i.id=?',
+  [(int)$binding['link_id'],$userId,(int)$binding['account_id'],
+   (int)$binding['account_version'],(int)$binding['identity_id']])!==null;
 }
 function activeStaff(int $uid,int $version): ?array {
  return one('SELECT id,name,email,admin,test_only FROM users WHERE id=? AND active AND version=? AND NOT test_only',[$uid,$version]);
@@ -149,7 +165,7 @@ function audit(string $action,?int $e=null,?int $s=null): void {
 function clearStaffSession(): void {
  unset($_SESSION['uid'],$_SESSION['version'],$_SESSION['staff_test'],$_SESSION['staff_test_revision'],
   $_SESSION['pin_event'],$_SESSION['pin_epoch'],$_SESSION['pin_version'],$_SESSION['csrf'],$_SESSION['operator_scope'],
-  $_SESSION['admin_mfa_pending'],$_SESSION['admin_mfa_verified']);
+  $_SESSION['admin_mfa_pending'],$_SESSION['admin_mfa_verified'],$_SESSION['staff_oidc'],$_SESSION['staff_oidc_link']);
 }
 function signIn(array $u,array $extra=[]): void {
  if(!isset($extra['pin_event'])&&staffRequiresMfa($u)&&($extra['admin_mfa_verified']??false)!==true)

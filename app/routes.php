@@ -12,6 +12,7 @@ const AMV_ROUTES = [
  'event-sponsors'=>'/eventi/{event}/sponsor', 'event-sponsor-logo'=>'/eventi/{event}/sponsor/{s}/logo',
  'participant-login'=>'/accedi', 'participant-code'=>'/accedi/codice', 'participant-register'=>'/accedi/registrati',
  'participant-oidc-start'=>'/accedi/social/inizia',
+ 'participant-oidc-staff-link'=>'/accedi/social/collega-operatore',
  'participant-oidc-register'=>'/accedi/social/registrati',
  'participant-oidc-merge'=>'/accedi/social/collega-account',
  'participant-oidc-link-start'=>'/accedi/profilo/metodi/collega',
