@@ -37,6 +37,34 @@ function participantOidcAttemptContext(array $attempt): array {
  return is_array($context)?$context:[];
 }
 
+function participantOidcResumeStaffSession(): void {
+ $session=$_SESSION['participant']??null;
+ if(isset($_SESSION['uid'])||!is_array($session)||($session['operator']??null)!==null||
+  !str_starts_with((string)($session['auth_method']??''),'oidc-')||activeParticipant()===null)return;
+ $identity=one("SELECT i.provider,i.issuer,i.subject FROM portal_external_identities i
+  JOIN portal_accounts a ON a.id=i.portal_account_id
+  WHERE i.id=? AND i.portal_account_id=? AND i.provider=? AND (
+   EXISTS(SELECT 1 FROM staff_portal_links l WHERE l.portal_account_id=a.id) OR
+   EXISTS(SELECT 1 FROM users u WHERE u.identity_email=a.identity_email AND u.active AND NOT u.test_only) OR
+   EXISTS(SELECT 1 FROM staff_reconciliation_proposals p WHERE p.account_id=a.id AND p.identity_id=i.id
+    AND p.status IN ('pending','expired')))",
+  [(int)($session['oidc_identity_id']??0),(int)$session['account_id'],substr($session['auth_method'],5)]);
+ if(!$identity)return;
+ ['provider'=>$provider,'issuer'=>$issuer,'subject'=>$subject]=$identity;
+ $staff=participantOidcStaffAccount($provider,$issuer,$subject);
+ if(!$staff&&staffTrustLegacyIdentity($provider,$issuer,$subject))
+  $staff=participantOidcStaffAccount($provider,$issuer,$subject);
+ if(!$staff)return;
+ $binding=['link_id'=>(int)$staff['link_id'],'account_id'=>(int)$staff['account_id'],
+  'account_version'=>(int)$staff['account_version'],'identity_id'=>(int)$staff['identity_id']];
+ revokeOperatorToken();
+ signIn($staff,['staff_oidc'=>$binding]);
+ $_SESSION['participant']['operator']=['id'=>(int)$staff['id'],'version'=>(int)$staff['version']];
+ $_SESSION['participant']['auth_method']='operator';
+ $_SESSION['participant']['expires']=time()+8*3600;
+ unset($_SESSION['participant']['oidc_identity_id']);
+}
+
 function participantOidcPendingMergeLogin(): ?array {
  $pending=$_SESSION['participant_oidc_merge_login']??null;
  if(!is_array($pending)||(int)($pending['expires_at']??0)<=time()||
@@ -291,7 +319,7 @@ function participantOidcStart(bool $isPost): never {
   error(503,'Questo accesso non è disponibile.');
  $action=field('action',16);
  if(!in_array($action,['login','register','staff-link','reconcile'],true))error(400,'Operazione non disponibile.');
- if($action==='reconcile')error(403,'La riconciliazione richiede una verifica indipendente. Contatta un amministratore.');
+ if($action==='reconcile')error(403,'Accedi normalmente con il provider per completare un collegamento compatibile.');
  if($action==='register'&&!participantOidcRegistrationEnabled())
   error(503,'La registrazione con questo provider non è disponibile.');
  $source=field('source',32);
@@ -532,7 +560,12 @@ function participantOidcCallback(string $provider,bool $isPost): never {
    }
   }
  }
- if($staff=participantOidcStaffAccount($provider,$issuer,$subject)){
+ $staff=participantOidcStaffAccount($provider,$issuer,$subject);
+ if(!$staff&&participantOidcIdentityAccount($provider,$issuer,$subject)&&
+  staffTrustLegacyIdentity($provider,$issuer,$subject)){
+  $staff=participantOidcStaffAccount($provider,$issuer,$subject);
+ }
+ if($staff){
   $context=participantOidcAttemptContext($attempt);
   $binding=[
    'link_id'=>(int)$staff['link_id'],'account_id'=>(int)$staff['account_id'],
@@ -749,7 +782,7 @@ function participantOidcClearAttempts(): void {
 
 function participantOidcRoute(string $route,bool $isPost): void {
  if($route==='participant-oidc-reconcile'){
-  flash('La riconciliazione richiede una verifica indipendente. Contatta un amministratore.');
+  flash('Accedi normalmente con il provider per completare un collegamento compatibile.');
   participantReconciliationContinue();
  }
  if($route==='participant-oidc-start'){participantOidcStart($isPost);return;}

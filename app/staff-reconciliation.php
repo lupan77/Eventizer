@@ -17,6 +17,68 @@ function staffAutomaticRevocationBlocks(int $accountId,int $userId): bool {
   ['blocco associazione automatica operatore #'.$userId,'blocco associazione automatica profilo #'.$accountId])!==null;
 }
 
+function staffTrustedLegacyCandidate(int $accountId,int $identityId): ?int {
+ $identity=one('SELECT a.id,a.identity_email,i.provider,i.issuer,i.subject
+  FROM portal_accounts a JOIN portal_external_identities i ON i.portal_account_id=a.id
+  WHERE a.id=? AND i.id=? AND NOT a.test_only AND NOT a.email_unverified',[$accountId,$identityId]);
+ if(!$identity||staffAutomaticLegacyRevocationsUnresolved()||
+  (int)one('SELECT count(*) AS n FROM portal_accounts WHERE identity_email=? AND NOT test_only',
+   [$identity['identity_email']])['n']!==1)return null;
+ $users=rows("SELECT id FROM users WHERE identity_email=? AND NOT test_only
+  UNION SELECT user_id AS id FROM staff_reconciliation_proposals
+   WHERE account_id=? AND identity_id=? AND provider=? AND issuer=? AND subject=?
+    AND status IN ('pending','expired')",
+  [$identity['identity_email'],$accountId,$identityId,$identity['provider'],$identity['issuer'],$identity['subject']]);
+ if(count($users)!==1)return null;
+ $userId=(int)$users[0]['id'];
+ $user=one('SELECT id,admin FROM users WHERE id=? AND active AND NOT test_only',[$userId]);
+ if(!$user||!staffHasOperationalRole($user)||staffAutomaticRevocationBlocks($accountId,$userId)||
+  one('SELECT 1 FROM staff_portal_links WHERE user_id=? OR portal_account_id=?',[$userId,$accountId])||
+  one("SELECT 1 FROM staff_reconciliation_proposals WHERE (user_id=? OR account_id=?) AND
+   (status IN ('revoked','cancelled','completed') OR
+    (status='pending' AND (user_id<>? OR account_id<>? OR identity_id<>?)))",
+   [$userId,$accountId,$userId,$accountId,$identityId]))return null;
+ return $userId;
+}
+
+function staffTrustLegacyIdentity(string $provider,string $issuer,string $subject): bool {
+ return atomic(function()use($provider,$issuer,$subject){
+  if(!flag(one('SELECT pg_try_advisory_xact_lock(68170425) AS acquired')['acquired'])){
+   error_log('AMV automatic staff link deferred: lock busy.');
+   return false;
+  }
+  $identity=one('SELECT i.id,a.id AS account_id,a.identity_email FROM portal_external_identities i
+   JOIN portal_accounts a ON a.id=i.portal_account_id WHERE i.provider=? AND i.issuer=? AND i.subject=?',
+   [$provider,$issuer,$subject]);
+  if(!$identity)return false;
+  if(!flag(one('SELECT pg_try_advisory_xact_lock(hashtextextended(?,68170432)) AS acquired',
+   [$identity['identity_email']])['acquired'])||
+   !flag(one('SELECT pg_try_advisory_xact_lock(hashtextextended(?,68170432)) AS acquired',
+   ['oidc|'.$provider.'|'.$issuer.'|'.$subject])['acquired'])){
+   error_log('AMV automatic staff link deferred: identity lock busy.');
+   return false;
+  }
+  if(!participantOidcFeatureEnabled($provider,true))return false;
+  $email=$identity['identity_email'];
+  $identity=one('SELECT i.id,a.id AS account_id,a.identity_email FROM portal_external_identities i
+   JOIN portal_accounts a ON a.id=i.portal_account_id
+   WHERE i.provider=? AND i.issuer=? AND i.subject=? FOR UPDATE OF i,a',[$provider,$issuer,$subject]);
+  if(!$identity||$identity['identity_email']!==$email)return false;
+  $accountId=(int)$identity['account_id'];
+  $identityId=(int)$identity['id'];
+  $userId=staffTrustedLegacyCandidate($accountId,$identityId);
+  if($userId===null)return false;
+  query('SELECT id FROM users WHERE id=? FOR UPDATE',[$userId]);
+  if(staffTrustedLegacyCandidate($accountId,$identityId)!==$userId)return false;
+  query("UPDATE staff_reconciliation_proposals SET status='completed',status_reason='automatic_trusted',
+   completed_at=clock_timestamp() WHERE account_id=? AND identity_id=? AND user_id=? AND status='pending'",
+   [$accountId,$identityId,$userId]);
+  $link=staffOidcBind($accountId,$userId);
+  query('INSERT INTO audit(user_id,action) VALUES(?,?)',[$userId,'collegamento automatico social #'.$link]);
+  return true;
+ });
+}
+
 function staffReconciliationRoles(int $userId): array {
  $user=one('SELECT admin FROM users WHERE id=?',[$userId]);
  if(!$user)throw new DomainException('Operatore non disponibile.');

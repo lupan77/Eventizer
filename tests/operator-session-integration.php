@@ -972,6 +972,9 @@ try{
  expectOperator($redirectsTo($callbackFlow('microsoft','staff-new'),'/i-miei-eventi'),
   'The verified identity must be able to sign in again after invalidation.');
  query('DELETE FROM staff_portal_links WHERE user_id=?',[$newStaff['id']]);
+ query('INSERT INTO audit(user_id,action) VALUES(?,?),(?,?)',
+  [$newStaff['id'],'blocco associazione automatica operatore #'.$newStaff['id'],
+   $newStaff['id'],'blocco associazione automatica profilo #'.$socialAdmin['id']]);
  expectOperator($request('/amministrazione')[0]===303&&$request('/amministrazione/backup/stato')[0]===303,
   'Revoking the verified link must invalidate the federated operator session.');
  expectOperator($redirectsTo($callbackFlow('microsoft','staff-new'),'/i-miei-eventi')&&
@@ -1068,13 +1071,78 @@ try{
   VALUES(?,'google','https://accounts.google.com','fixture-auto-no-auth')",[$unlinkedAccount]);
  query("INSERT INTO admin_mfa(user_id,secret,last_counter,recovery_hashes) VALUES(?,?,0,'[]')",
   [$unlinkedUser,sealAdminMfaSecret($unlinkedUser,str_repeat('n',20))]);
+ $originalMfa=one('SELECT secret FROM admin_mfa WHERE user_id=?',[$unlinkedUser])['secret'];
  expectOperator($redirectsTo($callbackFlow('google','auto-no-auth','/eventi/event/iscriviti'),'/eventi/event/iscriviti')&&
-  $request('/i-miei-eventi')[0]===200&&$request('/amministrazione')[0]===303&&
-  !one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$unlinkedUser]),
-  'An email match, even with an existing factor, must not grant privileges or interrupt registration.');
- expectOperator($redirectsTo($request('/accedi/social/riconcilia-operatore'),'/i-miei-eventi')&&
-  !one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$unlinkedUser]),
-  'The former MFA-based reconciliation route must not create a link.');
+  $request('/i-miei-eventi')[0]===200&&$request('/amministrazione')[0]===200&&
+  one('SELECT 1 FROM staff_portal_links WHERE user_id=? AND portal_account_id=?',[$unlinkedUser,$unlinkedAccount])&&
+  one('SELECT secret FROM admin_mfa WHERE user_id=?',[$unlinkedUser])['secret']===$originalMfa,
+  'An administrator-trusted historical account must be linked without MFA or auth_time and preserve registration.');
+ $onlineAccount=(int)one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+  VALUES('already-active@example.test','Already','Online',false) RETURNING id")['id'];
+ query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+  VALUES(?,'google','https://accounts.google.com','fixture-already-active')",[$onlineAccount]);
+ expectOperator($redirectsTo($callbackFlow('google','already-active'),'/i-miei-eventi')&&
+  $request('/area-operativa')[0]===303,'A standard participant must not acquire operational privileges.');
+ session_id($cookies['amv_portale']);session_start();
+ $onlineCsrf=$_SESSION['participant_csrf']??=bin2hex(random_bytes(32));
+ session_write_close();
+ $onlineUser=(int)one("INSERT INTO users(name,email,active) VALUES('Already Online','already-active@example.test',true) RETURNING id")['id'];
+ query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,1)',[$onlineUser]);
+ expectOperator($request('/area-operativa')[0]===200&&
+  one('SELECT 1 FROM staff_portal_links WHERE user_id=? AND portal_account_id=?',[$onlineUser,$onlineAccount]),
+  'An existing validated social session must gain its assigned role without another login.');
+ session_id($cookies['amv_portale']);session_start();
+ $preservedCsrf=$_SESSION['participant_csrf']??null;
+ session_write_close();
+ expectOperator($preservedCsrf===$onlineCsrf,'Upgrading the session must preserve existing participant forms.');
+ foreach([
+  ['auto-history','microsoft','https://login.microsoftonline.com/tenant/v2.0',false],
+  ['auto-google','google','https://accounts.google.com',true],
+  ['auto-linkedin','linkedin','https://www.linkedin.com/oauth',false],
+  ['auto-pending','microsoft','https://login.microsoftonline.com/tenant/v2.0',false],
+  ['auto-expired','google','https://accounts.google.com',false],
+ ] as [$code,$provider,$issuer,$adminRole]){
+  $email=$code.'@example.test';
+  $operatorEmail=in_array($code,['auto-pending','auto-expired'],true)?$code.'-operator@example.test':$email;
+  $uid=(int)one('INSERT INTO users(name,email,active,admin) VALUES(?,?,true,?) RETURNING id',
+   ['Historical',$operatorEmail,(int)$adminRole])['id'];
+  if($adminRole)query('UPDATE users SET password_hash=? WHERE id=?',[$hash,$uid]);
+  if(!$adminRole)query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,1)',[$uid]);
+  $accountId=(int)one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+   VALUES(?,'Historical','Participant',false) RETURNING id",[$email])['id'];
+  $identityId=(int)one('INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+   VALUES(?,?,?,?) RETURNING id',[$accountId,$provider,$issuer,'fixture-'.$code])['id'];
+  $bookingId=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,portal_account_id)
+   VALUES(1,'Historical','Participant',?,?,true,?) RETURNING id",[$email,bin2hex(random_bytes(16)),$accountId])['id'];
+  $proposalId=null;
+  if(in_array($code,['auto-pending','auto-expired'],true)){
+   $proposalId=(int)one("INSERT INTO staff_reconciliation_proposals
+    (account_id,identity_id,user_id,approver_id,approver_version,user_version,account_version,
+     provider,issuer,subject,user_factor_hash,approver_factor_hash,roles,verification_reference,expires_at)
+    VALUES(?,?,?,?,0,0,0,?,?,?,'former','former','{}','historical approval',clock_timestamp()+interval '1 day') RETURNING id",
+    [$accountId,$identityId,$uid,$newStaff['id'],$provider,$issuer,'fixture-'.$code])['id'];
+   if($code==='auto-expired')
+    query("UPDATE staff_reconciliation_proposals SET status='expired',status_reason='expired',
+     expires_at=clock_timestamp()-interval '1 minute' WHERE id=?",[$proposalId]);
+  }
+  expectOperator($redirectsTo($callbackFlow($provider,$code),'/i-miei-eventi')&&
+   $request('/area-operativa')[0]===200&&$request('/amministrazione')[0]===($adminRole?200:403)&&
+   one('SELECT 1 FROM staff_portal_links WHERE user_id=? AND portal_account_id=?',[$uid,$accountId])&&
+   one('SELECT 1 FROM people WHERE id=? AND portal_account_id=?',[$bookingId,$accountId])&&
+   !one('SELECT 1 FROM admin_mfa WHERE user_id=?',[$uid]),
+   'A historical '.$provider.' operator must be linked and authorized without local MFA.');
+  if($proposalId!==null)expectOperator(one('SELECT status FROM staff_reconciliation_proposals WHERE id=?',[$proposalId])['status']===
+   ($code==='auto-expired'?'expired':'completed'),
+   'An existing matching proposal must be completed when its identity is linked.');
+  expectOperator($redirectsTo($callbackFlow($provider,$code),'/i-miei-eventi')&&
+   (int)one('SELECT count(*) AS n FROM staff_portal_links WHERE user_id=?',[$uid])['n']===1,
+   'A repeated provider login must reuse the same link.');
+  $linkId=(int)one('SELECT id FROM staff_portal_links WHERE user_id=?',[$uid])['id'];
+  expectOperator((int)one('SELECT count(*) AS n FROM audit WHERE user_id=? AND action=?',
+   [$uid,'collegamento automatico social #'.$linkId])['n']===1&&
+   (!$adminRole||one('SELECT password_hash FROM users WHERE id=?',[$uid])['password_hash']===$hash),
+   'Repeated logins must not duplicate the audit or change an existing local password.');
+ }
  query('DELETE FROM login_limits WHERE key=?',[hash('sha256','participant-oidc-ip|127.0.0.1')]);
  query('DELETE FROM login_limits WHERE key=?',[hash('sha256','admin-mfa-ip|127.0.0.1')]);
  $localDesk=(int)one("INSERT INTO users(name,email,active,password_hash)

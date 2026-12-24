@@ -115,7 +115,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
       throw new DomainException('Operatore non disponibile.');
      amvRedirect('admin-user',['i'=>$identityId,'candidato'=>$candidateId]+($listPage?['pagina'=>$listPage]:[]));
     }elseif($action==='propose-reconciliation'){
-     throw new DomainException('Riconciliazione sospesa: serve una verifica indipendente dell’identità.');
+     throw new DomainException('Le proposte manuali non sono più disponibili: i casi compatibili vengono collegati al login social.');
     }elseif($action==='revoke-reconciliation'){
      if(isset($_SESSION['staff_oidc']))
       throw new DomainException('Per revocare una proposta precedente usa una sessione amministrativa locale.');
@@ -130,7 +130,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
     }else error(403,'Seleziona esplicitamente un profilo o un utente operativo.');
     amvRedirect('admin-user',['i'=>$identityId]+$listParams);
    }
-   $choices='<p>La sola email non concede privilegi. I collegamenti storici non verificati richiedono una verifica indipendente; le proposte precedenti sono sospese.</p>';
+   $choices='<p>Gli account storici con corrispondenza univoca o proposta compatibile vengono collegati automaticamente durante l’accesso social o nella sessione social attiva. Revoche e conflitti impediscono il collegamento.</p>';
    if(staffAutomaticLegacyRevocationsUnresolved())
     $choices.='<p class=alert>Le revoche storiche non identificano entrambi gli account: non creare nuovi collegamenti senza una procedura verificata.</p>';
    $choices.='<ul class=list>';

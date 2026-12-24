@@ -102,6 +102,9 @@ try{
  if(portalSchemaVersion()!==PORTAL_SCHEMA_VERSION)error(503,'Aggiornamento del portale in corso. Riprova più tardi.');
  $portalSchemaReady=true;
  if($oneClick)campaignOneClickResponse($isPost);
+ if(!$isPost&&!str_starts_with($route,'participant-oidc')&&
+  !in_array($route,['logout','participant-logout','participant-login','participant-register'],true))
+  participantOidcResumeStaffSession();
  bindRoute($routeParams);
  if(str_starts_with($route,'stand')&&!id('e')&&id('s'))
   $_GET['e']=(string)(one('SELECT event_id FROM sponsors WHERE id=?',[id('s')])['event_id']??0);
