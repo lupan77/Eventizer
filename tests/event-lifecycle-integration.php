@@ -133,25 +133,54 @@ checkLifecycle(one('SELECT 1 FROM users WHERE id=?',[$uid])!==null&&
  one('SELECT 1 FROM events WHERE id=?',[$past['id']])!==null,
  'Deleting an event must preserve users, global accounts, unrelated mail, and other events.');
 
-query("INSERT INTO users(name,email,admin) VALUES('Slug admin','slug-admin@example.test',true)");
+$slugAdmin=(int)one("INSERT INTO users(name,email,admin) VALUES('Slug admin','slug-admin@example.test',true) RETURNING id")['id'];
+$localAdmin=(int)one("INSERT INTO users(name,email,password_hash,admin)
+ VALUES('Local admin','local-admin-lifecycle@example.test','local-hash',true) RETURNING id")['id'];
+$localOtherProfile=(int)one("INSERT INTO portal_accounts(email)
+ VALUES('local-admin-lifecycle@example.test') RETURNING id")['id'];
+$slugProfile=(int)one("INSERT INTO portal_accounts(email,first_name,last_name)
+ VALUES('slug-profile@example.test','Slug','Admin') RETURNING id")['id'];
+$otherSlugProfile=(int)one("INSERT INTO portal_accounts(email,first_name,last_name)
+ VALUES('slug-admin@example.test','Different','Person') RETURNING id")['id'];
+$otherSlugBooking=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,portal_account_id)
+ VALUES(?,'Different','Person','slug-admin@example.test',?,true,?) RETURNING id,first_name,last_name,registered,eligible",
+ [$past['id'],bin2hex(random_bytes(16)),$otherSlugProfile]);
+query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+ VALUES(?,'google','https://lifecycle.example.test','slug-admin')",[$slugProfile]);
+atomic(fn()=>staffOidcBind($slugProfile,$slugAdmin));
 $pastId=(int)$past['id'];
 $staffCount=static fn(int $event): int=>(int)one("SELECT count(*) AS n FROM people WHERE event_id=?
- AND email='slug-admin@example.test' AND registered AND eligible AND badge_kind='staff'",[$event])['n'];
+ AND portal_account_id=? AND registered AND eligible AND badge_kind='staff'",[$event,$slugProfile])['n'];
 checkLifecycle(saveLifecycleEvent($pastId,'--duplicate')==='','Duplicating the past event must succeed.');
 $copy=(int)one("SELECT id FROM events WHERE title='Past (copia)' AND NOT published")['id'];
 checkLifecycle($copy>0&&$staffCount($copy)===0,'Duplicating a past event must not create historical Staff registrations.');
 checkLifecycle(saveLifecycleEvent($copy,'past-copy')===''&&$staffCount($copy)===1&&$staffCount($pastId)===0,
  'Saving future dates on the copy must enroll the active admin only on the copy.');
+checkLifecycle(!one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=?',[$copy,$localOtherProfile])&&
+ !one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$localAdmin]),
+ 'The real event editor must skip an unlinked local administrator without claiming a profile by email.');
 checkLifecycle(saveLifecycleEvent($copy,'past-copy')===''&&$staffCount($copy)===1,
  'Saving again must not duplicate the Staff registration.');
+$conflictRestore=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at,archived)
+ VALUES('Restore conflict','restore-conflict','Venue','',now()+interval '1 day',now()+interval '2 days',true) RETURNING id")['id'];
+$orphan=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered)
+ VALUES(?,'Unknown','Owner','slug-profile@example.test',?,true) RETURNING id",
+ [$conflictRestore,bin2hex(random_bytes(16))])['id'];
+checkLifecycle(changeEventArchive($conflictRestore,false)&&
+ one('SELECT 1 FROM people WHERE id=? AND portal_account_id IS NULL',[$orphan])&&
+ !one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=?',[$conflictRestore,$slugProfile])&&
+ in_array($conflictRestore,array_map('intval',array_column(adminEnrollmentStatus($slugAdmin)['conflicts'],'id')),true),
+ 'Restoring an event with an unverified registration must succeed and expose the conflict without claiming it.');
 checkLifecycle(saveLifecycleEvent(0,'past')==='slug','An assigned slug must be rejected by the editor.');
 checkLifecycle(saveLifecycleEvent($pastId,'past-updated')===''&&
  (int)one("SELECT event_id FROM event_slugs_history WHERE slug='past'")['event_id']===$pastId,
  'Renaming an event must leave its previous slug available as a redirect.');
 checkLifecycle(saveLifecycleEvent(0,'past')==='','A new event must be able to claim another event’s historical slug.');
 $reused=(int)one("SELECT id FROM events WHERE slug='past'")['id'];
-checkLifecycle(one("SELECT 1 FROM people WHERE event_id=? AND email='slug-admin@example.test' AND registered AND eligible AND badge_kind='staff'",
- [$reused])!==null,'Saving a new event must register active admins with a Staff badge.');
+checkLifecycle(one("SELECT 1 FROM people WHERE event_id=? AND portal_account_id=? AND registered AND eligible AND badge_kind='staff'",
+ [$reused,$slugProfile])!==null&&!one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=?',[$reused,$otherSlugProfile])&&
+ one('SELECT id,first_name,last_name,registered,eligible FROM people WHERE id=?',[$otherSlugBooking['id']])===$otherSlugBooking,
+ 'Saving a new event must enroll the linked profile by ID without changing another profile with the operator email.');
 $route='event';
 $_SERVER['REQUEST_METHOD']='GET';
 bindRoute(['event'=>'past']);

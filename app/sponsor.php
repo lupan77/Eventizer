@@ -263,7 +263,7 @@ function manageSponsorUsers(array $event,array $sponsor,bool $saving): void {
     AND u.id=m.user_id AND (NOT CAST(? AS boolean) OR u.test_only)',[$sid,$id,$testAdmin])->rowCount();
    else{
     if(!flag($current['assignable']))throw new DomainException('Non è possibile assegnare utenti a uno stand di un evento non attivo.');
-    $operator=one('SELECT name,identity_email FROM users WHERE id=? AND active AND (NOT test_only OR CAST(? AS boolean))
+    $operator=one('SELECT id,name,identity_email FROM users WHERE id=? AND active AND (NOT test_only OR CAST(? AS boolean))
      AND (NOT CAST(? AS boolean) OR test_only)',[$id,(int)flag($current['test_only']),$testAdmin]);
     if(!$operator)throw new DomainException('L’utente non ha un accesso operativo attivo per questo evento.');
     $changed=query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?) ON CONFLICT DO NOTHING',[$id,$sid])->rowCount();

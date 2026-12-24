@@ -13,14 +13,27 @@ function participantOidcClientAvailable(): bool {return true;}
 function participantOidcClient(string $provider,array $config): object {
  return new class($provider) {
   public function __construct(private string $provider) {}
+  private array $authParams=[];
+  public function addAuthParam(array $params): void {$this->authParams=$params;}
   public function captureAuthorizationRequest(): array {
    $state=bin2hex(random_bytes(32));
-   return ['url'=>'https://example.test/authorize?state='.$state,'state'=>$state,
+   return ['url'=>'https://example.test/authorize?'.http_build_query(['state'=>$state]+$this->authParams),'state'=>$state,
     'nonce'=>'fixture-nonce','code_verifier'=>'fixture-verifier'];
   }
   public function exchangeAuthorizationCode(array $attempt,string $code,string $state): object {
    if(!hash_equals($attempt['state_hash'],hash('sha256',$state)))
     throw new DomainException('Invalid fixture state.');
+   if(in_array($code,['names-full','names-partial','names-absent','names-failed'],true)){
+    $claims=['iss'=>match($this->provider){
+     'google'=>'https://accounts.google.com',
+     'linkedin'=>'https://www.linkedin.com/oauth',
+     default=>'https://login.microsoftonline.com/tenant/v2.0',
+    },'sub'=>'fixture-'.$code,'email'=>$this->provider.'-'.$code.'@example.test',
+     'name'=>'Display Name'];
+    if($code!=='names-absent')$claims['given_name']='Maria Luisa';
+    if($code==='names-full')$claims['family_name']='De Rossi';
+    return (object)$claims;
+   }
    $emails=[
     'first'=>'callback-first@example.test',
     'decline'=>'callback-decline@example.test',
@@ -31,6 +44,15 @@ function participantOidcClient(string $provider,array $config): object {
     'changed'=>'callback-original@example.test',
     'missing'=>null,
     'linkedin'=>'callback-linkedin@example.test',
+    'staff-new'=>'staff-new@example.test',
+    'staff-history'=>'staff-history@example.test',
+    'staff-linkedin'=>'staff-linkedin@example.test',
+    'staff-conflict'=>'staff-conflict@example.test',
+    'staff-stale'=>'staff-history@example.test',
+    'staff-missing'=>'staff-history@example.test',
+    'staff-malformed'=>'staff-history@example.test',
+    'staff-future'=>'staff-history@example.test',
+    'staff-history-no-auth'=>'staff-history@example.test',
    ];
    if(!array_key_exists($code,$emails))throw new DomainException('Invalid fixture code.');
    $issuer=match($this->provider){
@@ -38,8 +60,22 @@ function participantOidcClient(string $provider,array $config): object {
     'linkedin'=>'https://www.linkedin.com/oauth',
     default=>'https://login.microsoftonline.com/tenant/v2.0',
    };
-   return (object)['iss'=>$issuer,
-    'sub'=>'fixture-'.$code,'email'=>$emails[$code],'given_name'=>'Fixture','family_name'=>'Participant'];
+   $claims=['iss'=>$issuer,
+    'sub'=>'fixture-'.(in_array($code,['staff-stale','staff-missing','staff-malformed','staff-future','staff-history-no-auth'],true)?'staff-history':$code),
+    'email'=>$emails[$code],'given_name'=>'Fixture','family_name'=>'Participant',
+    'auth_time'=>match($code){
+     'staff-stale'=>time()-3600,
+     'staff-malformed'=>(string)time(),
+     'staff-future'=>time()+3600,
+     default=>time(),
+    }];
+   if(in_array($code,['staff-missing','staff-history-no-auth'],true))unset($claims['auth_time']);
+   return (object)$claims;
+  }
+  public function registrationNameClaims(object $claims): array {
+   if($claims->sub==='fixture-names-failed')throw new DomainException('UserInfo unavailable.');
+   return ['first_name'=>participantOidcNameClaim($claims->given_name??null),
+    'last_name'=>participantOidcNameClaim($claims->family_name??null)];
   }
   public function safeDiagnostic(): string {return 'fixture';}
  };

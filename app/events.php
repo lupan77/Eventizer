@@ -424,7 +424,8 @@ function saveEventEditor(int $id): never {
   if($removeSocial)throw new EventEditorFieldError('social_image','Scegli se sostituire o rimuovere l’immagine social.');
  }
  if($remove&&$contents!==null)throw new EventEditorFieldError('cover','Scegli se sostituire o rimuovere l’immagine.');
- $id=atomic(function()use($id,$params,$contents,$remove,$socialImage,$removeSocial,$socialAlt,$days,$window,$reminderBody,$offerHours,$feedbackDelay){
+ $enrollmentConflicts=[];
+ $id=atomic(function()use($id,$params,$contents,$remove,$socialImage,$removeSocial,$socialAlt,$days,$window,$reminderBody,$offerHours,$feedbackDelay,&$enrollmentConflicts){
   query('SELECT pg_advisory_xact_lock(68170425)');
   query('SELECT pg_advisory_xact_lock(68170434)');
   if(one('SELECT 1 FROM events WHERE slug=? AND id<>?',[$params['slug'],$id]))
@@ -466,7 +467,7 @@ function saveEventEditor(int $id): never {
      :sessionize_id,:published,:desk_open,:sponsors_open,:featured,:test_only,:seo_title,:seo_description,:public_tags,:online_url,:contact_email,
      :kofi_code,:kofi_enabled,:registrations_open,:registrations_close) RETURNING id',$params)['id'];
   }
-  if(!$before||!flag($before['role_assignable']))syncAdminEventRegistrations($id);
+  if(!$before||!flag($before['role_assignable']))$enrollmentConflicts=syncAdminEventRegistrations($id);
   query('DELETE FROM event_slugs_history WHERE slug=?',[$params['slug']]);
   if(field('registration_fields_editor',1)==='1')saveRegistrationFields($id,$before??[]);
   if(field('event_operations',1)==='1'){
@@ -496,7 +497,7 @@ function saveEventEditor(int $id): never {
   audit('evento salvato',$id);
   return $id;
  });
- flash('Evento salvato.');
+ flash($enrollmentConflicts?'Evento salvato. Alcune iscrizioni automatiche richiedono una verifica assistita; gli amministratori interessati trovano i dettagli nelle aree operative.':'Evento salvato.');
  amvRedirect('admin-event',['e'=>$id,'scheda'=>adminEventTab($_POST['editor_tab']??null)]);
 }
 

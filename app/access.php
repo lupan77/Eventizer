@@ -136,10 +136,50 @@ function staffLogin(string $route,bool $isPost,int $eventId=0): void {
   $alternate.'</section>');
 }
 
-function staffAreas(): void {
+function retryAdminEnrollments(int $userId,int $version): array {
+ return atomic(function()use($userId,$version){
+  query('SELECT pg_advisory_xact_lock(68170425)');
+  if(!one('SELECT id FROM users WHERE id=? AND version=? AND admin AND active AND NOT test_only FOR UPDATE',[$userId,$version]))
+   throw new DomainException('Sessione amministratore non più autorizzata.');
+  if(!one('SELECT l.id FROM staff_portal_links l JOIN portal_accounts a ON a.id=l.portal_account_id
+   WHERE l.user_id=? AND NOT a.test_only AND NOT a.email_unverified FOR SHARE OF l,a',[$userId]))
+   throw new DomainException('Collega prima un profilo partecipante verificato.');
+  return syncAdminEventRegistrations(userId:$userId);
+ });
+}
+
+function staffAreas(bool $isPost=false): void {
  $u=me();
  if(!$u||!standard())amvRedirect('login');
+ if($isPost){
+  if(field('action')!=='retry-admin-enrollments'||!flag($u['admin'])||flag($u['test_only']))error(403,'Operazione non disponibile.');
+  $conflicts=retryAdminEnrollments((int)$u['id'],(int)($_SESSION['version']??-1));
+  flash($conflicts?'Alcune iscrizioni richiedono una verifica assistita. Controlla gli eventi indicati.':
+   'Iscrizioni automatiche aggiornate.');
+  amvRedirect('areas');
+ }
  $html=heading('Aree operative',$u['name']).'<div class=cards>'.(flag($u['admin'])?'<article class=surface><h2>Amministrazione</h2>'.a('admin','Gestisci eventi e utenti',[],'button').'</article>':'');
+ if(flag($u['admin'])&&!flag($u['test_only'])){
+  $status=adminEnrollmentStatus((int)$u['id']);
+  $html.='<article class=surface><h2>Iscrizioni automatiche Staff</h2>';
+  if(!$status['linked'])$html.='<p>Le iscrizioni automatiche sono in attesa di un profilo partecipante verificato e collegato. Gli eventi restano gestibili.</p>';
+  else{
+   if($status['conflicts']){
+    $html.='<p role=alert>Questi eventi richiedono una verifica assistita prima dell’iscrizione automatica:</p><ul>';
+    foreach($status['conflicts'] as $event)$html.='<li>'.h($event['title']).'</li>';
+    $html.='</ul>';
+   }
+   if($status['pending']){
+    $html.='<p>Iscrizioni da recuperare:</p><ul>';
+    foreach($status['pending'] as $event)$html.='<li>'.h($event['title']).'</li>';
+    $html.='</ul>';
+   }
+   if(!$status['pending']&&!$status['conflicts'])$html.='<p>Le iscrizioni automatiche sono aggiornate.</p>';
+   else $html.=post('areas').'<input type=hidden name=action value=retry-admin-enrollments>'.
+    button('Riprova iscrizioni automatiche').'</form>';
+  }
+  $html.='</article>';
+ }
  if(!flag($u['admin'])&&hasOrganizerEvents((int)$u['id']))
   $html.='<article class=surface><h2>Organizer</h2>'.a('admin-assigned-events','Eventi assegnati',[],'button').'</article>';
  foreach(desksFor((int)$u['id']) as $event){
@@ -151,13 +191,22 @@ function staffAreas(): void {
   routeEvent(['id'=>$stand['event_id'],'slug'=>$stand['slug']]);
   $html.='<article class=surface>'.sponsorMark($stand,'stand-logo',(int)$stand['event_id']).'<p>'.h($stand['title']).'</p>'.a('stand','Apri area sponsor',['s'=>$stand['id'],'e'=>$stand['event_id']],'button').'</article>';
  }
+ if(staffRequiresMfa($u))
+  $html.='<article class=surface><h2>Accesso social operativo</h2>'.
+   '<p>Collega un profilo partecipante già associato a un provider.</p>'.
+   a('participant-oidc-staff-link','Collega profilo',[],'button secondary').'</article>';
  page('Aree operative',$html.'</div>');
 }
 
 function staffNavigation(string $identity): string {
  if(!isset($GLOBALS['db']))return '';
  $staff=standard()?me():null;
- if(!$staff||strtolower(trim($staff['email']))!==$identity)return '';
+ if(!$staff)return '';
+ if(strtolower(trim($staff['email']))!==$identity){
+  $participant=$_SESSION['participant']??null;
+  if(!isset($_SESSION['staff_oidc'])||!is_array($participant)||($participant['email']??null)!==$identity||
+   ($participant['operator']??null)!==['id'=>(int)$staff['id'],'version'=>(int)$_SESSION['version']])return '';
+ }
  $uid=(int)$staff['id'];
  $deskLink=desksFor($uid)?primaryNavLink('desk-index','Desk','desk'):'';
  if($deskLink===''&&$GLOBALS['area']==='desk'&&id('e')&&flag($staff['admin']))

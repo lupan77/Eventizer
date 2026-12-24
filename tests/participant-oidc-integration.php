@@ -65,6 +65,7 @@ function oidcProviderFixture(string $provider,string $clientId,array $key): arra
   ($provider==='google'?'https://www.googleapis.com/oauth2/v3/certs':'https://www.linkedin.com/oauth/openid/jwks');
  $tenant='9188040d-6c67-4c5b-b112-36a304b66dad';
  $metadata=['issuer'=>$issuer,'authorization_endpoint'=>$authorize,'token_endpoint'=>$token,'jwks_uri'=>$jwks,
+  'userinfo_endpoint'=>$details['userinfo'],
   'token_endpoint_auth_methods_supported'=>['client_secret_post']];
  if($provider==='microsoft')
   $metadata['token_endpoint_auth_methods_supported']=['client_secret_post','private_key_jwt','client_secret_basic'];
@@ -129,7 +130,7 @@ checkOidc(!one("SELECT to_regnamespace('amv_web') AS name")['name'],'Use an empt
 atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
 $db->exec('SET search_path TO amv_web, pg_catalog');
 migratePortalSchema();
-checkOidc(PORTAL_SCHEMA_VERSION===26&&
+checkOidc(PORTAL_SCHEMA_VERSION===27&&
  one("SELECT allow_registration FROM portal_oidc_settings WHERE singleton")!==null,
  'A clean install must create the OIDC schema with registration disabled.');
 checkOidc(!participantOidcFeatureEnabled('google')&&!participantOidcRegistrationEnabled(),
@@ -147,7 +148,7 @@ checkOidc(is_resource($process),'Cannot start isolated schema-upgrade check.');
 $upgradeOutput=stream_get_contents($pipes[1]);fclose($pipes[1]);
 $upgradeError=stream_get_contents($pipes[2]);fclose($pipes[2]);
 checkOidc(proc_close($process)===0&&$upgradeOutput===''&&$upgradeError===''&&
- portalSchemaVersion()===26&&!participantOidcFeatureEnabled('google')&&!participantOidcRegistrationEnabled(),
+ portalSchemaVersion()===27&&!participantOidcFeatureEnabled('google')&&!participantOidcRegistrationEnabled(),
  'The isolated schema-25 upgrade must restore the OIDC schema with all flags disabled.');
 
 $temporary=sys_get_temp_dir().'/eventizer-oidc-'.bin2hex(random_bytes(8));
@@ -200,8 +201,9 @@ try{
   [$private,$jwk]=oidcKeyPair('key-'.$provider);
   $fixture=oidcProviderFixture($provider,$providerConfig['client_id'],$jwk);
   $context=(object)['token'=>null,'metadata'=>$fixture['metadata'],'jwks'=>$fixture['jwks'],
-   'jwks_calls'=>0,'token_calls'=>0,'verifier_valid'=>false,'signing_key'=>$private];
-  $transport=static function(string $url,?string $body,array $headers)use($context,$providerConfig): array {
+   'jwks_calls'=>0,'token_calls'=>0,'userinfo_calls'=>0,'verifier_valid'=>false,'signing_key'=>$private,
+   'userinfo'=>['sub'=>'synthetic-'.$provider,'given_name'=>'Maria Luisa','family_name'=>'De Rossi']];
+  $transport=static function(string $url,?string $body,array $headers)use($context,$providerConfig,$provider): array {
    if(str_ends_with($url,'/.well-known/openid-configuration'))
     return ['status'=>200,'body'=>json_encode($context->metadata,JSON_THROW_ON_ERROR)];
    if(str_ends_with($url,'/token')||str_ends_with($url,'/accessToken')){
@@ -225,6 +227,12 @@ try{
     $context->jwks_calls++;
     return ['status'=>200,'body'=>json_encode($context->jwks,JSON_THROW_ON_ERROR)];
    }
+   if($url===PARTICIPANT_OIDC_PROVIDER_DETAILS[$provider]['userinfo']){
+    checkOidc(in_array('Authorization: Bearer synthetic-access-token',$headers,true),
+     'UserInfo must receive the access token only at the approved endpoint.');
+    $context->userinfo_calls++;
+    return ['status'=>200,'body'=>json_encode($context->userinfo,JSON_THROW_ON_ERROR)];
+   }
    throw new RuntimeException('Unexpected local OIDC fixture endpoint: '.$url);
   };
   $client=participantOidcClient($provider,$providerConfig,$transport);
@@ -236,13 +244,24 @@ try{
    ($authorizationParams['scope']??null)==='profile email openid'&&
    !str_contains((string)$authorization['url'],'offline_access'),
    $provider.' must use Authorization Code, PKCE S256 and minimal scopes.');
+  if($provider==='google'){
+   $staffClient=participantOidcClient($provider,$providerConfig,$transport);
+   $staffClient->addAuthParam(['prompt'=>'login','max_age'=>'0',
+    'claims'=>'{"id_token":{"auth_time":{"essential":true}}}']);
+   $staffAuthorization=$staffClient->captureAuthorizationRequest();
+   parse_str((string)parse_url($staffAuthorization['url'],PHP_URL_QUERY),$staffParams);
+   checkOidc(($staffParams['prompt']??null)==='login'&&($staffParams['max_age']??null)==='0'&&
+    json_decode($staffParams['claims']??'',true)===['id_token'=>['auth_time'=>['essential'=>true]]]&&
+    ($staffParams['scope']??null)==='profile email openid',
+    'The real OIDC client must serialize the Google auth_time request without additional scopes.');
+  }
   $context->kid=$jwk['kid'];
   $context->verifier=$authorization['code_verifier'];
   $context->claims=$fixture['claims']+['nonce'=>$authorization['nonce']];
   $attempt=['state_hash'=>hash('sha256',$authorization['state']),'nonce'=>$authorization['nonce'],
    'code_verifier'=>$authorization['code_verifier']];
-  $claims=participantOidcClient($provider,$providerConfig,$transport)
-   ->exchangeAuthorizationCode($attempt,'synthetic-code',$authorization['state']);
+  $verifiedClient=participantOidcClient($provider,$providerConfig,$transport);
+  $claims=$verifiedClient->exchangeAuthorizationCode($attempt,'synthetic-code',$authorization['state']);
   checkOidc($claims->sub==='synthetic-'.$provider&&$claims->email_verified===false&&
    $context->verifier_valid&&$context->token_calls===1&&$context->jwks_calls===1,
    $provider.' must accept a correctly signed synthetic token without requiring email_verified.');
@@ -254,6 +273,31 @@ try{
   checkOidc(participantOidcNameClaim('Elena')==='Elena'&&
    participantOidcNameClaim('Maria Luisa De Rossi')==='Maria Luisa De Rossi',
    'Name claims must remain whole and must not be split into guessed first and last names.');
+  checkOidc($verifiedClient->registrationNameClaims($claims)===['first_name'=>'Elena','last_name'=>'De Rossi']&&
+   $context->userinfo_calls===0,'Complete ID token names must not require UserInfo.');
+  $partial=clone $claims;
+  unset($partial->family_name);
+  checkOidc($verifiedClient->registrationNameClaims($partial)===['first_name'=>'Elena','last_name'=>'De Rossi'],
+   $provider.' must preserve the ID token name and fill the missing surname from UserInfo.');
+  unset($partial->given_name);
+  checkOidc($verifiedClient->registrationNameClaims($partial)===['first_name'=>'Maria Luisa','last_name'=>'De Rossi'],
+   $provider.' must use separate UserInfo names without splitting them.');
+  $context->userinfo=['sub'=>'synthetic-'.$provider,'name'=>'Only Display Name'];
+  checkOidc($verifiedClient->registrationNameClaims($partial)===['first_name'=>'','last_name'=>''],
+   $provider.' must not split a display name.');
+  $context->userinfo=['sub'=>'different-subject','given_name'=>'Wrong'];
+  expectOidcRejection(fn()=>$verifiedClient->registrationNameClaims($partial),
+   $provider.' must reject UserInfo belonging to another subject.');
+  $context->userinfo=['sub'=>'synthetic-'.$provider,'given_name'=>'Maria Luisa','family_name'=>'De Rossi'];
+  $context->metadata['userinfo_endpoint']='https://untrusted.example.test/userinfo';
+  $untrustedClient=participantOidcClient($provider,$providerConfig,$transport);
+  $untrustedClaims=$untrustedClient->exchangeAuthorizationCode($attempt,'synthetic-code',$authorization['state']);
+  unset($untrustedClaims->given_name);
+  $calls=$context->userinfo_calls;
+  expectOidcRejection(fn()=>$untrustedClient->registrationNameClaims($untrustedClaims),
+   $provider.' must reject an untrusted UserInfo endpoint.');
+  checkOidc($context->userinfo_calls===$calls,'An untrusted endpoint must not receive the access token.');
+  $context->metadata['userinfo_endpoint']=PARTICIPANT_OIDC_PROVIDER_DETAILS[$provider]['userinfo'];
 
   if($provider==='microsoft'){
    foreach(['9188040d-6c67-4c5b-b112-36a304b66dad','11111111-2222-3333-4444-555555555555'] as $tenant){

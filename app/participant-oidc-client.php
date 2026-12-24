@@ -8,18 +8,21 @@ const PARTICIPANT_OIDC_PROVIDER_DETAILS = [
   'provider_url'=>'https://login.microsoftonline.com/common/v2.0',
   'issuer'=>'https://login.microsoftonline.com/{tenantid}/v2.0',
   'hosts'=>['login.microsoftonline.com'],
+  'userinfo'=>'https://graph.microsoft.com/oidc/userinfo',
  ],
  'google'=>[
   'label'=>'Google',
   'provider_url'=>'https://accounts.google.com',
   'issuer'=>'https://accounts.google.com',
   'hosts'=>['accounts.google.com','oauth2.googleapis.com','www.googleapis.com'],
+  'userinfo'=>'https://openidconnect.googleapis.com/v1/userinfo',
  ],
  'linkedin'=>[
   'label'=>'LinkedIn',
   'provider_url'=>'https://www.linkedin.com/oauth',
   'issuer'=>'https://www.linkedin.com/oauth',
   'hosts'=>['www.linkedin.com','api.linkedin.com'],
+  'userinfo'=>'https://api.linkedin.com/v2/userinfo',
  ],
 ];
 
@@ -34,6 +37,7 @@ if(class_exists(\Jumbojett\OpenIDConnectClient::class)){
   private ?string $jwksUrl=null;
   private bool $refreshJwks=false;
   private bool $pkceS256Enabled;
+  private bool $userinfoRequest=false;
   private string $diagnosticPhase='initialization';
   private string $diagnosticEndpoint='none';
   private int $diagnosticStatus=0;
@@ -114,6 +118,22 @@ if(class_exists(\Jumbojett\OpenIDConnectClient::class)){
      else unset($_SESSION[$key]);
     }
    }
+  }
+
+  public function registrationNameClaims(object $claims): array {
+   $first=participantOidcNameClaim($claims->given_name??null);
+   $last=participantOidcNameClaim($claims->family_name??null);
+   if($first!==''&&$last!=='')return ['first_name'=>$first,'last_name'=>$last];
+   if(!is_string($claims->sub??null)||$claims->sub===''||
+    $this->getProviderConfigValue('userinfo_endpoint')!==PARTICIPANT_OIDC_PROVIDER_DETAILS[$this->provider]['userinfo'])
+    throw new DomainException('Endpoint UserInfo non attendibile.');
+   $this->userinfoRequest=true;
+   try{$info=$this->requestUserInfo();}
+   finally{$this->userinfoRequest=false;}
+   if(!is_object($info)||!is_string($info->sub??null)||!hash_equals($claims->sub,$info->sub))
+    throw new DomainException('Risposta UserInfo non valida.');
+   return ['first_name'=>$first!==''?$first:participantOidcNameClaim($info->given_name??null),
+    'last_name'=>$last!==''?$last:participantOidcNameClaim($info->family_name??null)];
   }
 
   public function redirect(string $url) {
@@ -263,6 +283,7 @@ if(class_exists(\Jumbojett\OpenIDConnectClient::class)){
   }
 
   private function approvedEndpoint(string $url): bool {
+   if($this->userinfoRequest)return $url===PARTICIPANT_OIDC_PROVIDER_DETAILS[$this->provider]['userinfo'];
    $parts=parse_url($url);
    $hosts=PARTICIPANT_OIDC_PROVIDER_DETAILS[$this->provider]['hosts'];
    return is_array($parts)&&($parts['scheme']??null)==='https'&&

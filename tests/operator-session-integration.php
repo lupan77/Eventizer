@@ -90,7 +90,7 @@ try{
   chmod($oidcConfig,0600),'Cannot write protected OIDC test configuration.');
  $args=[PHP_BINARY];
  if($ini=php_ini_loaded_file())$args=[...$args,'-c',$ini];
- $server=proc_open([...$args,'-d','session.save_path='.$sessionDir,'-d','session.gc_maxlifetime=1440',
+ $server=proc_open([...$args,'-d','opcache.enable=0','-d','session.save_path='.$sessionDir,'-d','session.gc_maxlifetime=1440',
   '-d','session.gc_probability=1','-d','session.gc_divisor=1','-S',$address,'-t',dirname(__DIR__)],
   [0=>['file','/dev/null','r'],1=>['file',$sessionDir.'/server.log','a'],2=>['file',$sessionDir.'/server.log','a']],
   $pipes,null,array_merge(getenv(),['EVENTIZER_OIDC_CONFIG_FILE'=>$oidcConfig,'EVENTIZER_OIDC_DISABLE'=>'0']));
@@ -126,7 +126,7 @@ try{
   $policies=array_values(array_filter($response[2],
    static fn(string $header): bool=>str_starts_with($header,'Content-Security-Policy:')));
   $formAction=in_array($path,['/accedi','/accedi/registrati','/accedi/profilo'],true)?
-   "'self' https://login.microsoftonline.com https://login.live.com https://accounts.google.com":"'self'";
+   "'self' https://login.microsoftonline.com https://login.live.com https://accounts.google.com https://www.linkedin.com":"'self'";
   expectOperator($policies===["Content-Security-Policy: default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action ".$formAction."; img-src 'self' data:; object-src 'none'"],
    'Only participant login, registration and profile may allow Microsoft form redirects; other CSP directives must remain unchanged.');
  }
@@ -616,7 +616,7 @@ try{
  expectOperator(is_resource($socket),'Cannot reserve a callback test port.');
  $oidcAddress=stream_socket_get_name($socket,false);
  fclose($socket);
- $oidcServer=proc_open([...$args,'-d','session.save_path='.$sessionDir,
+ $oidcServer=proc_open([...$args,'-d','opcache.enable=0','-d','session.save_path='.$sessionDir,
   '-S',$oidcAddress,'-t',$oidcWebRoot],
   [0=>['file','/dev/null','r'],1=>['file',$sessionDir.'/oidc-server.log','a'],
    2=>['file',$sessionDir.'/oidc-server.log','a']],$pipes,null,
@@ -694,6 +694,42 @@ try{
   (int)one("SELECT count(*) AS n FROM portal_external_identities i JOIN portal_accounts a ON a.id=i.portal_account_id
    WHERE a.identity_email='callback-second@example.test'")['n']===1,
   'A second provider with the same email must not create another account or association.');
+ foreach(['microsoft','google','linkedin'] as $provider){
+  foreach(['names-full','names-partial','names-absent','names-failed'] as $case){
+   $callback=$callbackFlow($provider,$case);
+   $locations=array_values(array_filter($callback[2],static fn($header)=>str_starts_with($header,'Location: ')));
+   expectOperator($callback[0]===303&&count($locations)===1&&
+    preg_match('~^Location: (/accedi/social/registrati\?ref=([a-f0-9]{48}))$~',$locations[0],$nameLocation)===1,
+    'A new provider login must display profile completion.');
+   $form=$request($nameLocation[1],null,$oidcAddress);
+   $first=$case==='names-absent'?'':'Maria Luisa';
+   $last=$case==='names-full'?'De Rossi':'';
+   expectOperator(str_contains($form[1],'name="first_name" value="'.$first.'"')&&
+    str_contains($form[1],'name="last_name" value="'.$last.'"')&&
+    !str_contains($form[1],'value="Display Name"'),
+    $provider.' must prefill only available separate names for '.$case.'.');
+   $address=$provider.'-'.$case.'@example.test';
+   if($case!=='names-full'){
+    $invalid=$request($nameLocation[1],['csrf'=>$csrf($form),'pending_id'=>$nameLocation[2],
+     'email'=>$address,'first_name'=>$first,'last_name'=>$last],$oidcAddress);
+    expectOperator($invalid[0]===400,'Missing names must still fail registration validation.');
+   }
+   $saved=$request($nameLocation[1],['csrf'=>$csrf($form),'pending_id'=>$nameLocation[2],
+    'email'=>$address,'first_name'=>'Nome corretto','last_name'=>'Cognome corretto'],$oidcAddress);
+   $account=one('SELECT id,first_name,last_name FROM portal_accounts WHERE identity_email=?',[$address]);
+   expectOperator($redirectsTo($saved,'/eventi')&&$account&&$account['first_name']==='Nome corretto'&&
+    $account['last_name']==='Cognome corretto','User-corrected names must be saved.');
+   $profile=$request('/accedi/profilo',null,$oidcAddress);
+   expectOperator($redirectsTo($request('/accedi/profilo',[
+    'csrf'=>$csrf($profile),'action'=>'profile','first_name'=>'Nome modificato','last_name'=>'Cognome modificato',
+    'company'=>'','job'=>'','linkedin'=>'',
+   ],$oidcAddress),'/accedi/profilo'),'The participant must be able to edit their profile.');
+   expectOperator($redirectsTo($callbackFlow($provider,$case),'/i-miei-eventi')&&
+    one('SELECT id,first_name,last_name FROM portal_accounts WHERE identity_email=?',[$address])===
+    ['id'=>$account['id'],'first_name'=>'Nome modificato','last_name'=>'Cognome modificato'],
+    'A later federated login must preserve the account ID and manually edited names.');
+  }
+ }
  $callback=$callbackFlow('google','new');
  $locations=array_values(array_filter($callback[2],static fn($header)=>str_starts_with($header,'Location: ')));
  expectOperator($callback[0]===303&&count($locations)===1&&
@@ -878,6 +914,223 @@ try{
   one('SELECT 1 FROM portal_external_identities WHERE portal_account_id=? AND subject=?',
    [$mergeAccount['id'],'merge-flow-subject'])!==null,
   'A correct code must link the first provider and preserve the event invitation.');
+
+ $socialAdmin=one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+  VALUES('staff-new@example.test','Social','Admin',false) RETURNING id");
+ query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+  VALUES(?,'microsoft','https://login.microsoftonline.com/tenant/v2.0','fixture-staff-new')",[$socialAdmin['id']]);
+ $socialBooking=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,portal_account_id)
+  VALUES(1,'Social','Admin','staff-new@example.test',?,true,?) RETURNING id",
+  [str_repeat('e',32),$socialAdmin['id']]);
+ $cookies=[];
+ expectOperator($redirectsTo($adminLogin($adminPath),$mfaPath)&&
+  $submitMfa(['code'=>$recoveryCodes[1]])[0]===303,'An authorized admin must promote the social participant.');
+ $rolePath='/amministrazione/utente?a='.$socialAdmin['id'];
+ $roleForm=$request($rolePath);
+ $promotion=$request($rolePath,[
+  'csrf'=>$csrf($roleForm),'active'=>'1','admin'=>'1','password'=>'',
+  'role_account_id'=>(string)$socialAdmin['id'],
+ ]);
+ $newStaff=one("SELECT id,password_hash FROM users WHERE identity_email='staff-new@example.test'");
+ expectOperator($promotion[0]===303&&$newStaff&&$newStaff['password_hash']===null&&
+  one('SELECT 1 FROM staff_portal_links WHERE portal_account_id=? AND user_id=?',
+   [$socialAdmin['id'],$newStaff['id']])!==null,'Promotion must bind the explicit profile without creating a password.');
+ expectOperator($redirectsTo($callbackFlow('microsoft','staff-new'),$mfaPath)&&
+  $request('/amministrazione')[0]===303&&$request('/amministrazione/backup/stato')[0]===303,
+  'A new federated admin must not reach pages or APIs before local MFA.');
+ query('DELETE FROM staff_portal_links WHERE user_id=?',[$newStaff['id']]);
+ expectOperator($request($mfaPath)[0]===303&&$request('/amministrazione')[0]===303,
+  'Revoking the link during MFA must cancel the pending privileged login.');
+ query('INSERT INTO staff_portal_links(portal_account_id,user_id) VALUES(?,?)',[$socialAdmin['id'],$newStaff['id']]);
+ expectOperator($redirectsTo($callbackFlow('microsoft','staff-new'),$mfaPath),
+  'A new provider login must be required after the link changes.');
+ $setup=$submitMfa(['code'=>$provisionedCode()]);
+ expectOperator($setup[0]===200&&$request('/amministrazione')[0]===303&&
+  $submitMfa([])[0]===303&&$request('/amministrazione')[0]===200&&
+  one('SELECT 1 FROM people WHERE id=? AND portal_account_id=?',[$socialBooking['id'],$socialAdmin['id']])!==null,
+  'Federated MFA enrollment must enable the existing account without changing its booking.');
+
+ $historical=one("INSERT INTO users(name,email,password_hash,admin,active)
+  VALUES('Historical Admin','staff-history@example.test',?,true,true) RETURNING id",[$hash]);
+ $historicalAccount=one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+  VALUES('historical-profile@example.test','Historical','Admin',false) RETURNING id");
+ query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+  VALUES(?,'google','https://accounts.google.com','fixture-staff-history')",[$historicalAccount['id']]);
+ $historicalBooking=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,portal_account_id)
+  VALUES(1,'Historical','Admin','historical-profile@example.test',?,true,?) RETURNING id",
+  [str_repeat('d',32),$historicalAccount['id']]);
+ $legacyBooking=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered)
+  VALUES(2,'Legacy','Person','historical-profile@example.test',?,true) RETURNING id",
+  [bin2hex(random_bytes(16))]);
+ $recovery=[];
+ for($i=0;$i<15;$i++)$recovery[]=sprintf('ABCD-EF01-2345-6789-ABCD-EF%02X',$i);
+ query('INSERT INTO admin_mfa(user_id,secret,last_counter,recovery_hashes)
+  VALUES(?,?,0,CAST(? AS jsonb))',[$historical['id'],sealAdminMfaSecret((int)$historical['id'],str_repeat('s',20)),
+   json_encode(array_map('adminMfaTokenHash',$recovery),JSON_THROW_ON_ERROR)]);
+ $cookies=[];
+ $historyLogin=$request($adminPath,['csrf'=>$csrf($request($adminPath)),
+  'email'=>'staff-history@example.test','password'=>$password]);
+ expectOperator($redirectsTo($historyLogin,$mfaPath)&&$submitMfa(['code'=>$recovery[0]])[0]===303,
+  'An existing local admin must still log in with password and MFA.');
+ expectOperator(str_contains($request('/area-operativa')[1],'in attesa di un profilo partecipante verificato'),
+  'An unlinked administrator must see that automatic registrations are pending.');
+ $linkPath='/accedi/social/collega-operatore';
+ $wrongPassword=$request($linkPath);
+ expectOperator($request($linkPath,['csrf'=>$csrf($wrongPassword),'password'=>'wrong password'])[0]===403&&
+  one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$historical['id']])===null,
+  'An incorrect operator password must not start linking.');
+ $reauth=static function(string $recoveryCode)use($request,$csrf,$redirectsTo,$linkPath,$mfaPath,$password): void {
+  $page=$request($linkPath);
+  expectOperator($redirectsTo($request($linkPath,['csrf'=>$csrf($page),'password'=>$password]),$mfaPath)&&
+   $request('/amministrazione')[0]===303,'Linking must require a fresh password and block admin access during MFA.');
+  $form=$request($mfaPath);
+  expectOperator($redirectsTo($request($mfaPath,['csrf'=>$csrf($form),'code'=>$recoveryCode]),$linkPath),
+   'Fresh MFA must precede the provider-link attempt.');
+ };
+ $startLink=static function(string $code,string $provider='google')use($request,$csrf,$oidcAddress,$linkPath): array {
+  $page=$request($linkPath,null,$oidcAddress);
+  expectOperator(preg_match('/name=reference value="([a-f0-9]{48})"/',$page[1],$match)===1,
+   'The link form must contain the flow-bound reference.');
+  $start=$request('/accedi/social/inizia',['csrf'=>$csrf($page),'provider'=>$provider,'action'=>'staff-link',
+   'source'=>'participant-oidc-staff-link','reference'=>$match[1]],$oidcAddress);
+  $locations=array_values(array_filter($start[2],static fn($h)=>str_starts_with($h,'Location: ')));
+  expectOperator($start[0]===302&&count($locations)===1,'The link flow must start provider authorization.');
+  parse_str((string)parse_url(substr($locations[0],10),PHP_URL_QUERY),$params);
+  expectOperator(($params['prompt']??null)==='login'&&($params['max_age']??null)==='0',
+   'The link flow must request fresh provider authentication.');
+  expectOperator($provider==='google'?
+   json_decode($params['claims']??'',true)===['id_token'=>['auth_time'=>['essential'=>true]]]:
+   !isset($params['claims']),'Only Google staff-link requests must explicitly request auth_time.');
+  if($code==='staff-missing-context')
+   query("UPDATE portal_oidc_attempts SET return_context=return_context-'started_at' WHERE state_hash=?",
+    [hash('sha256',$params['state'])]);
+  $response=$code==='staff-request-error'?
+   ['state'=>$params['state'],'error'=>'invalid_request','error_description'=>'synthetic-secret']:
+   ['state'=>$params['state'],'code'=>$code==='staff-missing-context'?'staff-history':$code];
+  $path='/accedi/social/'.$provider.'/callback?'.http_build_query($response);
+  return [$request($path,null,$oidcAddress),$path];
+ };
+ $beforePeople=(int)one('SELECT count(*) AS n FROM people WHERE portal_account_id=?',[$historicalAccount['id']])['n'];
+ $beforeTokens=(int)one('SELECT count(*) AS n FROM operator_tokens')['n'];
+ foreach([['google','staff-stale','auth_time_stale',1],['google','staff-missing','auth_time_missing',8],
+  ['google','staff-malformed','auth_time_invalid_type',9],['google','staff-future','auth_time_future',10],
+  ['microsoft','staff-missing','auth_time_missing',11],['linkedin','staff-missing','auth_time_missing',12],
+  ['google','staff-missing-context','invalid_link_context',14]]
+  as [$provider,$code,$reason,$recoveryIndex]){
+  query('DELETE FROM login_limits WHERE key=?',[hash('sha256','admin-mfa-account|'.$historical['id'])]);
+  $reauth($recovery[$recoveryIndex]);
+  [$rejected]=$startLink($code,$provider);
+  session_id($cookies['amv_portale']);
+  session_start();
+  $localSession=(int)($_SESSION['uid']??0)===(int)$historical['id']&&
+   !isset($_SESSION['staff_oidc'])&&!isset($_SESSION['participant'])&&!isset($_SESSION['admin_mfa_pending']);
+  session_write_close();
+  expectOperator($rejected[0]===403&&str_contains($rejected[1],'verifica assistita')&&$localSession&&
+   one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$historical['id']])===null&&
+   (int)one('SELECT count(*) AS n FROM people WHERE portal_account_id=?',[$historicalAccount['id']])['n']===$beforePeople&&
+   (int)one('SELECT count(*) AS n FROM operator_tokens')['n']===$beforeTokens,
+   'Invalid auth_time must not create links, federated sessions or registrations, and must preserve local access.');
+  expectOperator(str_contains((string)file_get_contents($sessionDir.'/oidc-server.log'),
+   'AMV OIDC staff link: provider='.$provider.' outcome=rejected reason='.$reason),
+   'The callback must log only a sanitized rejection reason.');
+ }
+ query('DELETE FROM login_limits WHERE key=?',[hash('sha256','admin-mfa-account|'.$historical['id'])]);
+ $reauth($recovery[13]);
+ [$requestError]=$startLink('staff-request-error');
+ $diagnostics=array_filter(explode("\n",(string)file_get_contents($sessionDir.'/oidc-server.log')),
+  static fn(string $line): bool=>str_contains($line,'AMV OIDC staff link:'));
+ expectOperator($redirectsTo($requestError,'/area-operativa')&&
+  str_contains($request('/area-operativa')[1],'verifica assistita')&&
+  one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$historical['id']])===null&&
+  (int)one('SELECT count(*) AS n FROM people WHERE portal_account_id=?',[$historicalAccount['id']])['n']===$beforePeople&&
+  str_contains(implode("\n",$diagnostics),'provider=google outcome=rejected reason=authorization_invalid_request')&&
+  !str_contains(implode("\n",$diagnostics),'synthetic-secret'),
+  'Provider authorization errors must preserve accounts, offer help and log no provider-supplied descriptions.');
+ session_id($cookies['amv_portale']);
+ session_start();
+ $binding=$_SESSION['participant_oidc_binding'];
+ session_write_close();
+ query('DELETE FROM login_limits WHERE key=?',[hash('sha256','participant-oidc-session|'.$binding)]);
+ query('DELETE FROM login_limits WHERE key=?',[hash('sha256','admin-mfa-account|'.$historical['id'])]);
+ $reauth($recovery[2]);
+ [$linked,$replay]=$startLink('staff-history');
+ expectOperator($redirectsTo($linked,'/area-operativa')&&
+  one('SELECT 1 FROM staff_portal_links WHERE user_id=? AND portal_account_id=?',
+   [$historical['id'],$historicalAccount['id']])!==null&&
+  flag(one('SELECT admin_staff FROM people WHERE id=?',[$historicalBooking['id']])['admin_staff'])&&
+  one('SELECT portal_account_id FROM people WHERE id=?',[$legacyBooking['id']])['portal_account_id']===null,
+  'Fresh password, local MFA and provider authentication must bind both existing IDs.');
+ $areas=$request('/area-operativa');
+ expectOperator(str_contains($areas[1],'verifica assistita')&&str_contains($areas[1],'Other')&&
+  str_contains($areas[1],'Riprova iscrizioni automatiche'),
+  'A conflicting legacy booking must remain visible and retryable after linking.');
+ expectOperator($redirectsTo($request('/area-operativa',[
+  'csrf'=>$csrf($areas),'action'=>'retry-admin-enrollments',
+ ]),'/area-operativa')&&one('SELECT portal_account_id FROM people WHERE id=?',[$legacyBooking['id']])['portal_account_id']===null,
+  'Retrying an unresolved conflict must preserve the legacy booking.');
+ query("UPDATE people SET email='resolved-legacy@example.test' WHERE id=?",[$legacyBooking['id']]);
+ $areas=$request('/area-operativa');
+ expectOperator($redirectsTo($request('/area-operativa',[
+  'csrf'=>$csrf($areas),'action'=>'retry-admin-enrollments',
+ ]),'/area-operativa')&&one('SELECT 1 FROM people WHERE event_id=2 AND portal_account_id=? AND admin_staff',
+  [$historicalAccount['id']])!==null,
+  'Retrying after assisted resolution must recover the missing registration.');
+ expectOperator($request($replay,null,$oidcAddress)[0]===303&&
+  (int)one('SELECT count(*) AS n FROM staff_portal_links WHERE user_id=?',[$historical['id']])['n']===1,
+  'Replaying a callback must not create another link.');
+ $originalLink=one('SELECT id FROM staff_portal_links WHERE user_id=?',[$historical['id']])['id'];
+ $reauth($recovery[3]);
+ [$repeated]=$startLink('staff-history');
+ expectOperator($redirectsTo($repeated,'/area-operativa')&&
+  one('SELECT id FROM staff_portal_links WHERE user_id=?',[$historical['id']])['id']===$originalLink,
+  'Repeating a verified link must preserve the existing relationship.');
+ $otherStaff=one("INSERT INTO users(name,email,password_hash,admin,active)
+  VALUES('Other Admin','other-staff@example.test',?,true,true) RETURNING id",[$hash]);
+ $otherAccount=one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+  VALUES('staff-conflict@example.test','Other','Person',false) RETURNING id");
+ query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+  VALUES(?,'google','https://accounts.google.com','fixture-staff-conflict')",[$otherAccount['id']]);
+ query('INSERT INTO staff_portal_links(portal_account_id,user_id) VALUES(?,?)',[$otherAccount['id'],$otherStaff['id']]);
+ $reauth($recovery[4]);
+ [$conflict]=$startLink('staff-conflict');
+ expectOperator($conflict[0]===400&&
+  one('SELECT id FROM staff_portal_links WHERE user_id=?',[$historical['id']])['id']===$originalLink&&
+  one('SELECT 1 FROM staff_portal_links WHERE portal_account_id=? AND user_id=?',[$otherAccount['id'],$otherStaff['id']])!==null,
+  'A profile already linked elsewhere must leave both existing links unchanged.');
+ expectOperator($redirectsTo($callbackFlow('google','staff-history-no-auth'),$mfaPath)&&
+  $request('/amministrazione')[0]===303&&$request('/amministrazione/backup/stato')[0]===303&&
+  $submitMfa(['code'=>$recovery[5]])[0]===303&&$request('/amministrazione')[0]===200&&
+  str_contains($request('/i-miei-eventi')[1],'href="/amministrazione"')&&
+  one('SELECT 1 FROM people WHERE id=? AND portal_account_id=?',[$historicalBooking['id'],$historicalAccount['id']])!==null&&
+  password_verify($password,one('SELECT password_hash FROM users WHERE id=?',[$historical['id']])['password_hash']),
+  'A linked historical admin must keep both IDs, password and booking, and complete local MFA even without auth_time.');
+ query('DELETE FROM staff_portal_links WHERE user_id=?',[$historical['id']]);
+ expectOperator($request('/amministrazione')[0]===303&&$request('/amministrazione/backup/stato')[0]===303,
+  'Revoking the explicit link must immediately end federated admin access.');
+ query('INSERT INTO staff_portal_links(portal_account_id,user_id) VALUES(?,?)',[$historicalAccount['id'],$historical['id']]);
+ expectOperator($redirectsTo($callbackFlow('google','staff-history'),$mfaPath)&&
+  $submitMfa(['code'=>$recovery[6]])[0]===303&&$request('/amministrazione')[0]===200,
+  'A re-established link requires a new provider login and local MFA.');
+ query('UPDATE users SET admin=false WHERE id=?',[$historical['id']]);
+ expectOperator($request('/amministrazione')[0]===303&&$request('/amministrazione/backup/stato')[0]===303,
+  'Revoking the role must immediately end federated admin access.');
+ query('UPDATE users SET admin=true WHERE id=?',[$historical['id']]);
+ expectOperator($request('/amministrazione')[0]===303,
+  'Restoring a role must not revive the invalidated federated session.');
+ $linkedinAccount=one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+  VALUES('staff-linkedin@example.test','LinkedIn','Admin',false) RETURNING id");
+ $linkedinStaff=one("INSERT INTO users(name,email,admin,active)
+  VALUES('LinkedIn Admin','staff-linkedin@example.test',true,true) RETURNING id");
+ query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+  VALUES(?,'linkedin','https://www.linkedin.com/oauth','fixture-staff-linkedin')",[$linkedinAccount['id']]);
+ query('INSERT INTO staff_portal_links(portal_account_id,user_id) VALUES(?,?)',[$linkedinAccount['id'],$linkedinStaff['id']]);
+ query('INSERT INTO admin_mfa(user_id,secret,last_counter,recovery_hashes)
+  VALUES(?,?,0,CAST(? AS jsonb))',[$linkedinStaff['id'],sealAdminMfaSecret((int)$linkedinStaff['id'],str_repeat('l',20)),
+   json_encode([adminMfaTokenHash($recovery[7])],JSON_THROW_ON_ERROR)]);
+ expectOperator($redirectsTo($callbackFlow('linkedin','staff-linkedin'),$mfaPath)&&
+  $request('/amministrazione/backup/stato')[0]===303&&
+  $submitMfa(['code'=>$recovery[7]])[0]===303&&$request('/amministrazione')[0]===200,
+  'LinkedIn staff must also complete local MFA before administrative access.');
  query('UPDATE portal_oidc_settings SET enabled=false,allow_registration=false WHERE singleton');
  query("UPDATE portal_oidc_provider_settings SET enabled=false WHERE provider='microsoft'");
  $cookies=[];
@@ -887,10 +1140,11 @@ try{
  expectOperator(file_put_contents(PARTICIPANT_MAIL,"<?php return ['mode'=>'off'];",LOCK_EX)!==false,'Cannot disable email in test.');
  $signup='/accedi/registrati';
  $form=$request($signup);
- expectOperator($redirectsTo($request($signup,[
+ $portalSignup=$request($signup,[
   'csrf'=>$csrf($form),'email'=>'collaudo-portal@example.test','first_name'=>'New',
   'last_name'=>'Participant','password'=>$password,
- ]),'/eventi'),'A new portal account in Collaudo must land on the events catalog.');
+ ]);
+ expectOperator($redirectsTo($portalSignup,'/eventi'),'A new portal account in Collaudo must land on the events catalog: '.json_encode($portalSignup[2]));
  $cookies=[];
  $directEmail='direct-signup@example.test';
  $enrol='/eventi/event/iscriviti';

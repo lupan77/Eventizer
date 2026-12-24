@@ -150,6 +150,25 @@ function beginAdminMfa(array $user,array $context): never {
 }
 
 function finishAdminMfa(array $user,array $context): never {
+ if($context['route']==='oidc-staff'){
+  $binding=$context['binding']??null;
+  if(!staffRequiresMfa($user)||!staffOidcBindingValid((int)$user['id'],$binding))
+   error(403,'Collegamento non più disponibile. Accedi di nuovo.');
+  $account=one('SELECT * FROM portal_accounts WHERE id=? AND password_version=? AND NOT test_only',
+   [(int)$binding['account_id'],(int)$binding['account_version']]);
+  if(!$account)error(403,'Profilo non più disponibile. Accedi di nuovo.');
+  signIn($user,['admin_mfa_verified'=>true,'staff_oidc'=>$binding]);
+  setParticipantSession($account,['id'=>(int)$user['id'],'version'=>(int)$user['version']]);
+  $return=$context['return'];
+  continueParticipantSignIn((int)$return['event_id'],$return['route'],$return['invite'],$return['room']);
+ }
+ if($context['route']==='oidc-link-reauth'){
+  if(!staffRequiresMfa($user))error(403,'Abilitazione non più disponibile.');
+  signIn($user,['admin_mfa_verified'=>true]);
+  $_SESSION['staff_oidc_link']=['user_id'=>(int)$user['id'],'version'=>(int)$user['version'],
+   'reference'=>bin2hex(random_bytes(24)),'expires'=>time()+ADMIN_MFA_LIFETIME];
+  amvRedirect('participant-oidc-staff-link');
+ }
  $return=$context['after_setup']??null;
  if($return!==null&&staffLoginAllowed($user,$return))$context=$return;
  elseif(!staffLoginAllowed($user,$context))error(403,'Accesso non più abilitato.');
@@ -171,8 +190,12 @@ function adminMfaRecoveryPage(array $codes=[]): void {
 function adminMfaPage(bool $isPost): void {
  $pending=$_SESSION['admin_mfa_pending']??null;
  if(!$pending||$pending['expires']<=time()||
-  !($user=activeStaff($pending['id'],$pending['version']))||!staffRequiresMfa($user)){
+  !($user=activeStaff($pending['id'],$pending['version']))||!staffRequiresMfa($user)||
+  (($pending['context']['route']??null)==='oidc-staff'&&
+   !staffOidcBindingValid((int)$pending['id'],$pending['context']['binding']??null))){
   $context=$pending['context']??['route'=>'admin-login'];
+  if(in_array($context['route']??'',['oidc-staff','oidc-link-reauth'],true))
+   $context=['route'=>'participant-staff'];
   unset($_SESSION['admin_mfa_pending']);
   amvRedirect(...staffLoginReturn($context));
  }

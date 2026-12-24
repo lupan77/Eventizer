@@ -18,9 +18,14 @@ $cfg=['secret'=>str_repeat('a',64)];
 $area='admin';$route='admin-user';
 if(isset($argv[1])){
  $db->exec('SET search_path TO amv_web, pg_catalog');
- $actor=one('SELECT id,version FROM users WHERE email=?',[$argv[1]==='category'?'operator@example.test':'admin@example.test']);
+ $actor=in_array($argv[1],['areas','areas-retry'],true)?
+  one('SELECT id,version FROM users WHERE id=?',[$argv[2]]):
+  one('SELECT id,version FROM users WHERE email=?',[$argv[1]==='category'?'operator@example.test':'admin@example.test']);
  $_SESSION=['uid'=>$actor['id'],'version'=>$actor['version'],'admin_mfa_verified'=>true];
- if(in_array($argv[1],['category','category-admin'],true)){
+ if(in_array($argv[1],['areas','areas-retry'],true)){
+  $_POST=['action'=>'retry-admin-enrollments'];
+  staffAreas($argv[1]==='areas-retry');
+ }elseif(in_array($argv[1],['category','category-admin'],true)){
   $_POST=['registration_kind'=>'speaker'];
   updateEventPersonCategory((int)$argv[2],(int)$argv[3]);
  }elseif($argv[1]==='directory'){
@@ -41,9 +46,36 @@ if(isset($argv[1])){
  }elseif($argv[1]==='create-operator'){
   $_POST=['email'=>$argv[2],'first_name'=>$argv[3],'last_name'=>$argv[4],'active'=>'1'];
   management($route,true);
+ }elseif($argv[1]==='local-operator'){
+  $_GET=['u'=>$argv[2]];
+  $_POST=['active'=>'1','desks'=>[$argv[3]]];
+  try{management($route,true);}
+  catch(DomainException $ex){error(400,$ex->getMessage());}
+ }elseif($argv[1]==='local-admin'){
+  $_GET=['u'=>$argv[2]];
+  $_POST=['active'=>'1','admin'=>'1'];
+  try{management($route,true);}
+  catch(DomainException $ex){error(400,$ex->getMessage());}
+ }elseif($argv[1]==='local-profile'){
+  $_GET=['u'=>$argv[2]];
+  $_POST=['action'=>'save-operator-profile','operator_name'=>$argv[3],'email'=>$argv[4],'operator_version'=>$argv[5]];
+  try{management($route,true);}
+  catch(DomainException $ex){error(400,$ex->getMessage());}
+ }elseif($argv[1]==='ambiguous-operator'){
+  $_GET=['a'=>$argv[2]];
+  $_POST=['active'=>'1','organizer_events'=>[$argv[3]],'role_account_id'=>$argv[2]];
+  try{management($route,true);}
+  catch(DomainException $ex){error(400,$ex->getMessage());}
+ }elseif($argv[1]==='stand-unlinked'){
+  $route='admin-sponsors';
+  $_GET=['e'=>$argv[2],'s'=>$argv[3]];
+  $_POST=['action'=>'add-user','member'=>'user:'.$argv[4]];
+  try{management($route,true);}
+  catch(DomainException $ex){error(400,$ex->getMessage());}
  }elseif($argv[1]==='save-profile'){
-  if(isset($argv[7]))$_SESSION=['uid'=>$argv[7],'version'=>$argv[8]];
+  if(($argv[7]??'')!=='')$_SESSION=['uid'=>$argv[7],'version'=>$argv[8]];
   $_GET=['i'=>$argv[2]];
+  if(($argv[9]??'')!=='')$_GET['a']=$argv[9];
   $account=one('SELECT a.* FROM portal_accounts a JOIN portal_identities i ON i.email=a.identity_email
    WHERE i.id=? AND NOT a.test_only',[$argv[2]]);
   $_POST=['action'=>'save-profile','email'=>$argv[3],'first_name'=>$argv[4],'last_name'=>$argv[5],
@@ -65,7 +97,7 @@ if(isset($argv[1])){
   }
  }else{
   $_GET=['a'=>$argv[2]];
-  $_POST=['staff_events'=>$argv[1]==='staff'||$argv[1]==='combined'?array_slice($argv,3,1):[]];
+  $_POST=['role_account_id'=>$argv[2],'staff_events'=>$argv[1]==='staff'||$argv[1]==='combined'?array_slice($argv,3,1):[]];
   if($argv[1]==='combined')$_POST+=['active'=>'1','organizer_events'=>[$argv[4]]];
   if($argv[1]==='desk-sponsor')$_POST+=['active'=>'1','desks'=>[$argv[3]],'stands'=>[$argv[4]]];
   if($argv[1]==='sponsor')$_POST+=['active'=>'1','stands'=>[$argv[3]]];
@@ -83,6 +115,12 @@ function rolesRequest(string ...$args): string {
  return $output;
 }
 
+function rolesLinkFixture(int $accountId,int $userId,string $subject): void {
+ query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+  VALUES(?,'google','https://roles.example.test',?)",[$accountId,$subject]);
+ atomic(fn()=>staffOidcBind($accountId,$userId));
+}
+
 checkRoles(!one("SELECT to_regnamespace('amv_web') AS name")['name'],'The test requires a database without the amv_web schema.');
 atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
 $db->exec('SET search_path TO amv_web, pg_catalog');
@@ -95,13 +133,31 @@ query("INSERT INTO events(title,slug,venue,description,start_at,end_at,archived)
 query("INSERT INTO people(event_id,first_name,last_name,email,badge,eligible)
  SELECT id,'Former','Admin','admin@example.test',?,false FROM events WHERE slug='ended'",[bin2hex(random_bytes(16))]);
 migratePortalSchema();
+checkRoles(!one("SELECT 1 FROM portal_accounts WHERE identity_email='admin@example.test'")&&
+ !one("SELECT 1 FROM people WHERE event_id=? AND email='admin@example.test'",[$existing]),
+ 'Migration must not infer an administrator profile or create registrations from an email match.');
+$historical=one("SELECT id,badge,registered,eligible,badge_kind FROM people WHERE email='admin@example.test'");
+query('DROP TABLE staff_portal_links');
+foreach([false,true] as $linkTableAlreadyExists){
+ query('UPDATE portal_schema_version SET version=8');
+ checkRoles(migratePortalSchema()&&!migratePortalSchema()&&
+  one('SELECT id,badge,registered,eligible,badge_kind FROM people WHERE id=?',[$historical['id']])===$historical&&
+  !one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$admin])&&
+  !one("SELECT 1 FROM portal_accounts WHERE identity_email='admin@example.test'")&&
+  !one("SELECT 1 FROM people WHERE event_id=? AND email='admin@example.test'",[$existing]),
+  'A v8 migration '.($linkTableAlreadyExists?'with':'without').' the link table must preserve historical badges without inferring an account.');
+}
+$adminAccount=(int)one("INSERT INTO portal_accounts(email,first_name,last_name)
+ VALUES('admin@example.test','Admin','Event') RETURNING id")['id'];
+rolesLinkFixture($adminAccount,$admin,'admin-fixture');
+atomic(fn()=>syncAdminEventRegistrations($existing,$admin));
 $adminBooking=one("SELECT id,badge_kind,registered,eligible,checked_in,sharing,sharing_registrants
  FROM people WHERE event_id=? AND email='admin@example.test'",[$existing]);
 checkRoles($adminBooking['badge_kind']==='staff'&&flag($adminBooking['registered'])&&flag($adminBooking['eligible'])&&
- $adminBooking['checked_in']===null,'Migration must register existing admins with a Staff badge but not check them in.');
+ $adminBooking['checked_in']===null,'A linked administrator must receive a Staff badge without being checked in.');
 checkRoles(one("SELECT 1 FROM people p JOIN portal_accounts a ON a.id=p.portal_account_id
- WHERE p.id=? AND a.identity_email='admin@example.test' AND a.email_unverified",[$adminBooking['id']])!==null,
- 'Automatic administrator registrations must create and link an unverified profile when none exists.');
+ WHERE p.id=? AND a.id=?",[$adminBooking['id'],$adminAccount])!==null,
+ 'Automatic administrator registrations must use the explicitly linked profile.');
 checkRoles(flag($adminBooking['sharing'])&&!flag($adminBooking['sharing_registrants']),
  'An automatic admin registration must default to sharing after check-in only.');
 query('UPDATE people SET sharing=false WHERE id=?',[$adminBooking['id']]);
@@ -286,8 +342,14 @@ rolesRequest('staff',(string)$profile['id']);
 checkRoles(one('SELECT badge_kind FROM people WHERE id=? AND registered AND eligible',[$staff['id']])['badge_kind']==='participant'&&
  one('SELECT badge_kind FROM people WHERE id=?',[$sponsorPerson])['badge_kind']==='sponsor',
  'Revoking the Staff category must not cancel registration or affect the category at a different event.');
-$combinedProfile=(int)one("INSERT INTO portal_accounts(email) VALUES('combined@example.test') RETURNING id")['id'];
+$combinedProfile=(int)one("INSERT INTO portal_accounts(email,first_name,last_name)
+ VALUES('combined@example.test','Combined','Profile') RETURNING id")['id'];
 $combinedOperator=(int)one("INSERT INTO users(name,email,password_hash) VALUES('Combined Profile','combined@example.test','unused') RETURNING id")['id'];
+checkRoles(str_contains(rolesRequest('ambiguous-operator',(string)$combinedProfile,(string)$existing),'verifica assistita')&&
+ !one('SELECT id FROM staff_portal_links WHERE portal_account_id=? OR user_id=?',[$combinedProfile,$combinedOperator])&&
+ !one('SELECT 1 FROM event_organizers WHERE user_id=? AND event_id=?',[$combinedOperator,$existing]),
+ 'An email match alone must not grant an existing operator privileges or create a link.');
+rolesLinkFixture($combinedProfile,$combinedOperator,'combined-fixture');
 rolesRequest('combined',(string)$combinedProfile,(string)$otherId,(string)$existing);
 checkRoles(one("SELECT 1 FROM people WHERE portal_account_id=? AND event_id=? AND registered AND badge_kind='staff'",
  [$combinedProfile,$otherId])!==null&&
@@ -298,7 +360,8 @@ checkRoles(one("SELECT 1 FROM people WHERE portal_account_id=? AND event_id=? AN
 
 $stand=(int)one("INSERT INTO sponsors(event_id,name) VALUES(?,'Stand') RETURNING id",[$otherId])['id'];
 $roleProfile=(int)one("INSERT INTO portal_accounts(email) VALUES('roles@example.test') RETURNING id")['id'];
-query("INSERT INTO users(name,email,password_hash) VALUES('Role Profile','roles@example.test','unused')");
+$roleOperator=(int)one("INSERT INTO users(name,email,password_hash) VALUES('Role Profile','roles@example.test','unused') RETURNING id")['id'];
+rolesLinkFixture($roleProfile,$roleOperator,'roles-fixture');
 rolesRequest('desk-sponsor',(string)$roleProfile,(string)$otherId,(string)$stand);
 $rolePerson=one('SELECT id,registered,badge_kind,assigned_sponsor,staff_questions_pending FROM people WHERE portal_account_id=? AND event_id=?',
  [$roleProfile,$otherId]);
@@ -315,14 +378,52 @@ checkRoles(one('SELECT badge_kind FROM people WHERE id=?',[$rolePerson['id']])['
  'Removing both operational assignments and the stand must leave the Sponsor category.');
 
 $sponsorProfile=(int)one("INSERT INTO portal_accounts(email) VALUES('sponsor-only@example.test') RETURNING id")['id'];
-query("INSERT INTO users(name,email,password_hash) VALUES('Sponsor Profile','sponsor-only@example.test','unused')");
+$sponsorOperator=(int)one("INSERT INTO users(name,email,password_hash) VALUES('Sponsor Profile','sponsor-only@example.test','unused') RETURNING id")['id'];
+rolesLinkFixture($sponsorProfile,$sponsorOperator,'sponsor-fixture');
 rolesRequest('sponsor',(string)$sponsorProfile,(string)$stand);
 checkRoles(one("SELECT 1 FROM people WHERE portal_account_id=? AND event_id=? AND registered AND badge_kind='sponsor'",
  [$sponsorProfile,$otherId])!==null&&
  one("SELECT 1 FROM mail_outbox WHERE kind='registration' AND recipient='sponsor-only@example.test'")!==null,
  'Assigning a stand alone must register the user as Sponsor and enqueue a confirmation.');
+$localProfile=(int)one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+ VALUES('local-role@example.test','Profilo','Partecipante',true) RETURNING id")['id'];
+$localUser=(int)one("INSERT INTO users(name,email,password_hash) VALUES('Operatore Storico','local-role@example.test','local-hash') RETURNING id")['id'];
+$localBooking=one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered)
+ VALUES(?,'Profilo','Partecipante','local-role@example.test',?,?,true)
+ RETURNING id,first_name,last_name,email,registered,eligible,badge_kind",[$existing,bin2hex(random_bytes(16)),$localProfile]);
+$localIdentity=(int)one("SELECT id FROM portal_identities WHERE email='local-role@example.test'")['id'];
+$localChooser=rolesRequest('manage',(string)$localIdentity);
+checkRoles(str_contains($localChooser,'Profilo #'.$localProfile)&&str_contains($localChooser,'Operatore #'.$localUser),
+ 'An identity with unlinked profile and operator must offer explicit choices.');
+rolesRequest('local-operator',(string)$localUser,(string)$otherId);
+$localAfter=one('SELECT name,email,password_hash,version FROM users WHERE id=?',[$localUser]);
+checkRoles($localAfter['name']==='Operatore Storico'&&$localAfter['password_hash']==='local-hash'&&
+ one('SELECT 1 FROM desks WHERE user_id=? AND event_id=?',[$localUser,$otherId])&&
+ !one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$localUser])&&
+ one('SELECT id,first_name,last_name,email,registered,eligible,badge_kind FROM people WHERE id=?',[$localBooking['id']])===$localBooking,
+ 'An explicitly selected local operator must retain credentials and unrelated unverified registrations.');
+rolesRequest('local-profile',(string)$localUser,'Nome Modificato','local-updated@example.test',(string)$localAfter['version']);
+checkRoles(one('SELECT name,email,password_hash FROM users WHERE id=?',[$localUser])===
+ ['name'=>'Nome Modificato','email'=>'local-updated@example.test','password_hash'=>'local-hash']&&
+ one('SELECT email FROM portal_accounts WHERE id=?',[$localProfile])['email']==='local-role@example.test'&&
+ one('SELECT id,first_name,last_name,email,registered,eligible,badge_kind FROM people WHERE id=?',[$localBooking['id']])===$localBooking&&
+ !one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$localUser]),
+ 'Editing a local operator profile by ID must not alter an unrelated profile or its registration.');
+$unverifiedRole=(int)one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+ VALUES('pending-role@example.test','Pending','Profile',true) RETURNING id")['id'];
+checkRoles(str_contains(rolesRequest('ambiguous-operator',(string)$unverifiedRole,(string)$existing),'verificat')&&
+ !one("SELECT id FROM users WHERE identity_email='pending-role@example.test'")&&
+ !one('SELECT id FROM staff_portal_links WHERE portal_account_id=?',[$unverifiedRole]),
+ 'An unverified profile must not be promoted or linked.');
 $directOperator=(int)one("INSERT INTO users(name,email,password_hash) VALUES('Direct Sponsor','direct@example.test','unused') RETURNING id")['id'];
+$directAccount=(int)one("INSERT INTO portal_accounts(email,first_name,last_name)
+ VALUES('direct@example.test','Direct','Sponsor') RETURNING id")['id'];
+rolesLinkFixture($directAccount,$directOperator,'direct-sponsor-fixture');
 $eventArg=(string)$otherId;$standArg=(string)$stand;
+checkRoles(str_contains(rolesRequest('stand-unlinked',$eventArg,$standArg,(string)$localUser),'verifica assistita')&&
+ !one('SELECT 1 FROM sponsor_users WHERE user_id=? AND sponsor_id=?',[$localUser,$stand])&&
+ !one("SELECT 1 FROM portal_accounts WHERE identity_email='local-updated@example.test'"),
+ 'A sponsor assignment without an explicit profile link must fail atomically without creating a profile by email.');
 $adminVersion=(string)one('SELECT version FROM users WHERE id=?',[$admin])['version'];
 checkRoles(rolesRequest('stand-admin',$eventArg,$standArg,(string)$directOperator)===$adminVersion,
  'Assigning another operator must not change the administrator session version.');
@@ -358,6 +459,7 @@ checkRoles(bookEvent($otherId,$invitee,['first_name'=>'Guest','last_name'=>'Spea
  'Registration through a category link must continue to assign that category automatically.');
 
 $promoted=(int)one("INSERT INTO users(name,email,admin) VALUES('New Member','staff@example.test',true) RETURNING id")['id'];
+rolesLinkFixture((int)$profile['id'],$promoted,'profile-fixture');
 atomic(fn()=>syncAdminEventRegistrations(userId:$promoted));
 checkRoles(one('SELECT registration_kind,badge_kind FROM people WHERE id=?',[$sponsorPerson])===
  ['registration_kind'=>'sponsor','badge_kind'=>'staff'],
@@ -394,6 +496,310 @@ rolesRequest('directory-all','2',$lastId,$lastEmail);
 checkRoles(!one('SELECT 1 FROM portal_identities WHERE id=?',[$lastId])&&
  substr_count(rolesRequest('directory-all','2'),'<tr>')===51,
  'Confirming with the exact email must remove the user and make the last available page accessible.');
+
+$ambiguousAccount=(int)one("INSERT INTO portal_accounts(email,first_name,last_name)
+ VALUES('ambiguous-delete@example.test','Profilo','Distinto') RETURNING id")['id'];
+$ambiguousUser=(int)one("INSERT INTO users(name,email,password_hash)
+ VALUES('Operatore Distinto','ambiguous-delete@example.test','local-hash') RETURNING id")['id'];
+$ambiguousBooking=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered)
+ VALUES(?,'Profilo','Distinto','ambiguous-delete@example.test',?,?,true) RETURNING id",
+ [$existing,bin2hex(random_bytes(16)),$ambiguousAccount])['id'];
+$ambiguousId=(int)one("SELECT id FROM portal_identities WHERE email='ambiguous-delete@example.test'")['id'];
+checkRoles(str_contains(rolesRequest('directory-all','1',(string)$ambiguousId,'ambiguous-delete@example.test'),'verifica assistita')&&
+ one('SELECT 1 FROM portal_accounts WHERE id=?',[$ambiguousAccount])&&
+ one('SELECT 1 FROM users WHERE id=?',[$ambiguousUser])&&one('SELECT 1 FROM people WHERE id=?',[$ambiguousBooking]),
+ 'Deleting by email must reject an unlinked operator and profile without deleting either or their registration.');
+query("INSERT INTO portal_accounts(email) VALUES('duplicate-delete@example.test'),('DUPLICATE-delete@example.test')");
+$duplicateDeleteId=(int)one("SELECT id FROM portal_identities WHERE email='duplicate-delete@example.test'")['id'];
+checkRoles(str_contains(rolesRequest('directory-all','1',(string)$duplicateDeleteId,'duplicate-delete@example.test'),'verifica assistita')&&
+ (int)one("SELECT count(*) AS n FROM portal_accounts WHERE identity_email='duplicate-delete@example.test'")['n']===2,
+ 'Deleting by email must preserve distinct profiles with the same normalized email.');
+query("INSERT INTO users(name,email,password_hash) VALUES
+ ('First','duplicate-user-delete@example.test','one'),('Second','DUPLICATE-user-delete@example.test','two')");
+$duplicateUserId=(int)one("SELECT id FROM portal_identities WHERE email='duplicate-user-delete@example.test'")['id'];
+checkRoles(str_contains(rolesRequest('directory-all','1',(string)$duplicateUserId,'duplicate-user-delete@example.test'),'verifica assistita')&&
+ (int)one("SELECT count(*) AS n FROM users WHERE identity_email='duplicate-user-delete@example.test'")['n']===2,
+ 'Deleting by email must preserve distinct operators with the same normalized email.');
+$orphanAccount=(int)one("INSERT INTO portal_accounts(email) VALUES('orphan-delete@example.test') RETURNING id")['id'];
+$orphanBooking=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered)
+ VALUES(?,'Altro','Partecipante','orphan-delete@example.test',?,true) RETURNING id",
+ [$existing,bin2hex(random_bytes(16))])['id'];
+$orphanIdentity=(int)one("SELECT id FROM portal_identities WHERE email='orphan-delete@example.test'")['id'];
+checkRoles(str_contains(rolesRequest('directory-all','1',(string)$orphanIdentity,'orphan-delete@example.test'),'verifica assistita')&&
+ one('SELECT 1 FROM portal_accounts WHERE id=?',[$orphanAccount])&&one('SELECT 1 FROM people WHERE id=?',[$orphanBooking]),
+ 'Deleting by email must not erase a registration without a verified owner.');
+$unlinkedAdmin=(int)one("INSERT INTO users(name,email,password_hash,admin)
+ VALUES('Local Admin','unlinked-admin@example.test','local-hash',false) RETURNING id")['id'];
+$unlinkedAdminProfile=(int)one("INSERT INTO portal_accounts(email,first_name,last_name)
+ VALUES('unlinked-admin@example.test','Different','Person') RETURNING id")['id'];
+rolesRequest('local-admin',(string)$unlinkedAdmin);
+checkRoles(flag(one('SELECT admin FROM users WHERE id=?',[$unlinkedAdmin])['admin'])&&
+ !one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$unlinkedAdmin])&&
+ !one('SELECT 1 FROM people WHERE portal_account_id=?',[$unlinkedAdminProfile]),
+ 'Promoting a local operator must preserve unrelated profiles without requiring a link.');
+$noLinkEvent=atomic(function(){
+ $event=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at)
+  VALUES('No link','no-admin-link','Venue','',now()+interval '3 days',now()+interval '4 days') RETURNING id")['id'];
+ syncAdminEventRegistrations($event);
+ return $event;
+});
+checkRoles(one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=? AND admin_staff',[$noLinkEvent,$adminAccount])&&
+ !one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=?',[$noLinkEvent,$unlinkedAdminProfile])&&
+ !one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$unlinkedAdmin])&&
+ str_contains(rolesRequest('areas',(string)$unlinkedAdmin),'in attesa di un profilo'),
+ 'An unlinked local admin must not block event creation, claim another profile, or hide the pending status.');
+checkRoles(changeEventArchive($noLinkEvent,true)&&changeEventArchive($noLinkEvent,false)&&
+ (int)one('SELECT count(*) AS n FROM people WHERE event_id=? AND portal_account_id=?',[$noLinkEvent,$adminAccount])['n']===1&&
+ !one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=?',[$noLinkEvent,$unlinkedAdminProfile]),
+ 'Restoring an event must enroll linked admins but skip unlinked admins.');
+$recoveryAccount=(int)one("INSERT INTO portal_accounts(email,first_name,last_name)
+ VALUES('recover@example.test','Linked','Admin') RETURNING id")['id'];
+$pendingAccount=(int)one("INSERT INTO portal_accounts(email,email_unverified)
+ VALUES('RECOVER@example.test',true) RETURNING id")['id'];
+$verifiedAccount=(int)one("INSERT INTO portal_accounts(email)
+ VALUES('Recover@example.test') RETURNING id")['id'];
+$recoveryEvents=[];
+foreach(['Archived conflict','Unverified conflict','Verified separate'] as $i=>$title)
+ $recoveryEvents[]=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at,archived)
+  VALUES(?,?,'Venue','',now()+interval '3 days',now()+interval '4 days',?) RETURNING id",
+  [$title,'recovery-'.$i,(int)($i===0)])['id'];
+[$archivedConflict,$unverifiedConflict,$verifiedSeparate]=$recoveryEvents;
+$orphan=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered)
+ VALUES(?,'Unknown','Owner','recover@example.test',?,true) RETURNING id",[$archivedConflict,bin2hex(random_bytes(16))])['id'];
+$pendingPerson=one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered)
+ VALUES(?,'Pending','Person','RECOVER@example.test',?,?,true)
+ RETURNING id,badge,portal_account_id,registered,eligible,badge_kind",
+ [$unverifiedConflict,bin2hex(random_bytes(16)),$pendingAccount]);
+$separatePerson=one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered)
+ VALUES(?,'Verified','Person','Recover@example.test',?,?,true)
+ RETURNING id,badge,portal_account_id,registered,eligible,badge_kind",
+ [$verifiedSeparate,bin2hex(random_bytes(16)),$verifiedAccount]);
+rolesLinkFixture($recoveryAccount,$unlinkedAdmin,'local-recovery');
+checkRoles(one('SELECT 1 FROM staff_portal_links WHERE user_id=? AND portal_account_id=?',[$unlinkedAdmin,$recoveryAccount])&&
+ one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=? AND admin_staff',[$noLinkEvent,$recoveryAccount])&&
+ one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=? AND admin_staff',[$verifiedSeparate,$recoveryAccount])&&
+ !one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=?',[$unverifiedConflict,$recoveryAccount])&&
+ one('SELECT id,badge,portal_account_id,registered,eligible,badge_kind FROM people WHERE id=?',[$pendingPerson['id']])===$pendingPerson&&
+ one('SELECT id,badge,portal_account_id,registered,eligible,badge_kind FROM people WHERE id=?',[$separatePerson['id']])===$separatePerson&&
+ one('SELECT password_hash FROM users WHERE id=?',[$unlinkedAdmin])['password_hash']==='local-hash',
+ 'Linking must recover non-conflicting events and preserve distinct verified and unverified profiles and local credentials.');
+checkRoles(changeEventArchive($archivedConflict,false)&&
+ !one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=?',[$archivedConflict,$recoveryAccount])&&
+ one('SELECT 1 FROM people WHERE id=? AND portal_account_id IS NULL',[$orphan]),
+ 'Restoration must succeed without claiming an orphaned registration.');
+$recoveryMarkup=rolesRequest('areas',(string)$unlinkedAdmin);
+checkRoles(str_contains($recoveryMarkup,'verifica assistita')&&str_contains($recoveryMarkup,'Archived conflict')&&
+ str_contains($recoveryMarkup,'Unverified conflict')&&str_contains($recoveryMarkup,'Riprova iscrizioni automatiche'),
+ 'The operator must see each conflicting event and a reachable retry action.');
+rolesRequest('areas-retry',(string)$unlinkedAdmin);
+checkRoles(!one('SELECT 1 FROM people WHERE event_id IN (?,?) AND portal_account_id=?',
+ [$archivedConflict,$unverifiedConflict,$recoveryAccount])&&
+ one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$unlinkedAdmin]),
+ 'Retrying unresolved conflicts must preserve the link and existing registrations.');
+query('DELETE FROM people WHERE id IN (?,?)',[$orphan,$pendingPerson['id']]);
+rolesRequest('areas-retry',(string)$unlinkedAdmin);
+rolesRequest('areas-retry',(string)$unlinkedAdmin);
+foreach([$archivedConflict,$unverifiedConflict,$verifiedSeparate,$noLinkEvent] as $event)
+ checkRoles((int)one('SELECT count(*) AS n FROM people WHERE event_id=? AND portal_account_id=? AND admin_staff',
+  [$event,$recoveryAccount])['n']===1,'Resolved enrollments must be retried idempotently.');
+query('UPDATE portal_accounts SET email_unverified=true WHERE id=?',[$recoveryAccount]);
+$temporarilyUnverified=atomic(function(){
+ $event=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at)
+  VALUES('Pending verification','pending-verification','Venue','',now()+interval '3 days',now()+interval '4 days') RETURNING id")['id'];
+ syncAdminEventRegistrations($event);
+ return $event;
+});
+checkRoles(!one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=?',[$temporarilyUnverified,$recoveryAccount])&&
+ !adminEnrollmentStatus($unlinkedAdmin)['linked'],
+ 'A currently unverified linked profile must also be skipped without blocking the event.');
+query('UPDATE portal_accounts SET email_unverified=false WHERE id=?',[$recoveryAccount]);
+rolesRequest('areas-retry',(string)$unlinkedAdmin);
+checkRoles(one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=? AND admin_staff',
+ [$temporarilyUnverified,$recoveryAccount])!==null,'An enrollment can be recovered after profile verification.');
+$dbFailureEvent=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at,archived)
+ VALUES('Database failure','db-failure','Venue','',now()+interval '3 days',now()+interval '4 days',true) RETURNING id")['id'];
+query('ALTER TABLE people RENAME COLUMN admin_staff TO unavailable_admin_staff');
+try{
+ changeEventArchive($dbFailureEvent,false);
+ throw new RuntimeException('An unexpected database error was treated as a restoration conflict.');
+}catch(PDOException $ex){
+ checkRoles($ex->getCode()==='42703','Unexpected restoration errors must propagate.');
+}finally{query('ALTER TABLE people RENAME COLUMN unavailable_admin_staff TO admin_staff');}
+checkRoles(flag(one('SELECT archived FROM events WHERE id=?',[$dbFailureEvent])['archived']),
+ 'An unexpected restoration error must roll back the event change.');
+$db->beginTransaction();
+try{
+ query('DROP TABLE staff_portal_links');
+ syncAdminEventRegistrations($noLinkEvent);
+ throw new RuntimeException('A missing link table was treated as an unlinked administrator.');
+}catch(LogicException $ex){
+ checkRoles(str_contains($ex->getMessage(),'Tabella'),'A missing schema must remain an unexpected error.');
+}finally{$db->rollBack();}
+query('DELETE FROM users WHERE id=?',[$unlinkedAdmin]);
+$failedAccount=(int)one("INSERT INTO portal_accounts(email) VALUES('failure-profile@example.test') RETURNING id")['id'];
+$failedAdmin=(int)one("INSERT INTO users(name,email,admin) VALUES('Failure','failure-admin@example.test',true) RETURNING id")['id'];
+query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+ VALUES(?,'google','https://roles.example.test','failure')",[$failedAccount]);
+$db->beginTransaction();
+try{
+ query('ALTER TABLE people RENAME COLUMN admin_staff TO unavailable_admin_staff');
+ staffOidcBind($failedAccount,$failedAdmin);
+ throw new RuntimeException('An unexpected database error was treated as a recoverable conflict.');
+}catch(PDOException $ex){
+ checkRoles($ex->getCode()==='42703','The database error must propagate rather than being classified as a conflict.');
+}finally{$db->rollBack();}
+checkRoles(!one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$failedAdmin]),
+ 'Unexpected recovery errors must roll back the entire link transaction.');
+query('DELETE FROM users WHERE id=?',[$failedAdmin]);
+
+$crossAccount=(int)one("INSERT INTO portal_accounts(email,first_name,last_name)
+ VALUES('cross-profile@example.test','Cross','Profile') RETURNING id")['id'];
+$crossUser=(int)one("INSERT INTO users(name,email,password_hash)
+ VALUES('Cross Operator','cross-operator@example.test','cross-hash') RETURNING id")['id'];
+rolesLinkFixture($crossAccount,$crossUser,'cross-email-fixture');
+$unrelatedCrossAccount=(int)one("INSERT INTO portal_accounts(email,first_name,last_name)
+ VALUES('cross-operator@example.test','Different','Person') RETURNING id")['id'];
+$unrelatedCrossBooking=one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered)
+ VALUES(?,'Different','Person','cross-operator@example.test',?,?,true)
+ RETURNING id,first_name,last_name,email,registered,eligible,badge_kind",
+ [$otherId,bin2hex(random_bytes(16)),$unrelatedCrossAccount]);
+$crossBooking=one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered)
+ VALUES(?,'Cross','Profile','cross-profile@example.test',?,?,true)
+ RETURNING id,first_name,last_name,email,registered,eligible,badge_kind",
+ [$existing,bin2hex(random_bytes(16)),$crossAccount]);
+foreach([['role_account_id'=>$unrelatedCrossAccount],['role_account_id'=>$crossAccount,'role_link_id'=>-1]] as $wrongBinding){
+ try{
+  atomic(fn()=>registerEventRole($other,['id'=>$crossUser,'name'=>'Cross Operator',
+   'identity_email'=>'cross-operator@example.test']+$wrongBinding,'sponsor'));
+  throw new RuntimeException('An invalid explicit link was accepted.');
+ }catch(DomainException $ex){
+  checkRoles(str_contains($ex->getMessage(),'verifica assistita')&&
+   one('SELECT id,first_name,last_name,email,registered,eligible,badge_kind FROM people WHERE id=?',[$unrelatedCrossBooking['id']])===$unrelatedCrossBooking,
+   'A mismatched or stale link must not fall back to the operator email.');
+ }
+}
+query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,?)',[$crossUser,$existing]);
+$crossId=(int)one("SELECT id FROM portal_identities WHERE email='cross-profile@example.test'")['id'];
+$crossUserId=(int)one("SELECT id FROM portal_identities WHERE email='cross-operator@example.test'")['id'];
+query('UPDATE users SET admin=true WHERE id=?',[$crossUser]);
+[$conflictEvent,$conflicts]=atomic(function(){
+  $event=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at)
+   VALUES('Conflict','cross-conflict','Venue','',now()+interval '3 days',now()+interval '4 days') RETURNING id")['id'];
+  query("INSERT INTO people(event_id,first_name,last_name,email,badge,registered)
+   VALUES(?,'Unknown','Owner','cross-profile@example.test',?,true)",[$event,bin2hex(random_bytes(16))]);
+  return [$event,syncAdminEventRegistrations($event)];
+ });
+checkRoles(in_array(['event_id'=>$conflictEvent,'user_id'=>$crossUser],$conflicts,true)&&
+ !one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=?',[$conflictEvent,$crossAccount])&&
+ one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id IS NULL',[$conflictEvent]),
+ 'A conflicting legacy registration must remain untouched while event creation succeeds.');
+$createdEvent=atomic(function(){
+ $event=one("INSERT INTO events(title,slug,venue,description,start_at,end_at)
+  VALUES('Cross email','cross-email','Venue','',now()+interval '3 days',now()+interval '4 days') RETURNING id");
+ syncAdminEventRegistrations((int)$event['id']);
+ return (int)$event['id'];
+});
+checkRoles(one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=? AND admin_staff AND registered',
+ [$createdEvent,$crossAccount])&&!one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=?',
+ [$createdEvent,$unrelatedCrossAccount])&&
+ one('SELECT id,first_name,last_name,email,registered,eligible,badge_kind FROM people WHERE id=?',[$unrelatedCrossBooking['id']])===$unrelatedCrossBooking,
+ 'Creating an event must enroll the linked profile by ID, never the operator email’s unrelated profile.');
+checkRoles(changeEventArchive($createdEvent,true)&&changeEventArchive($createdEvent,false)&&
+ (int)one('SELECT count(*) AS n FROM people WHERE event_id=? AND portal_account_id=?',[$createdEvent,$crossAccount])['n']===1,
+ 'Restoring an event must preserve one registration for the explicitly linked profile.');
+$db->beginTransaction();
+try{
+ $duplicateProfile=(int)one("INSERT INTO portal_accounts(email,first_name,last_name)
+  VALUES('CROSS-profile@example.test','Different','Account') RETURNING id")['id'];
+ $separateEvent=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at)
+  VALUES('Separate','cross-separate','Venue','',now()+interval '3 days',now()+interval '4 days') RETURNING id")['id'];
+ $different=one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered)
+  VALUES(?,'Different','Account','CROSS-profile@example.test',?,?,true)
+  RETURNING id,first_name,last_name,registered,eligible,badge_kind",
+  [$separateEvent,bin2hex(random_bytes(16)),$duplicateProfile]);
+ query('INSERT INTO event_waitlist(event_id,account_id) VALUES(?,?),(?,?)',
+  [$separateEvent,$crossAccount,$separateEvent,$duplicateProfile]);
+ syncAdminEventRegistrations($separateEvent,$crossUser);
+ checkRoles(one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=? AND admin_staff',
+  [$separateEvent,$crossAccount])&&
+  one('SELECT id,first_name,last_name,registered,eligible,badge_kind FROM people WHERE id=?',[$different['id']])===$different&&
+  !one('SELECT 1 FROM event_waitlist WHERE event_id=? AND account_id=?',[$separateEvent,$crossAccount])&&
+  one('SELECT 1 FROM event_waitlist WHERE event_id=? AND account_id=?',[$separateEvent,$duplicateProfile]),
+  'Equal email addresses on separate profiles must not merge registrations or remove another profile’s waitlist entry.');
+}finally{$db->rollBack();}
+$crossOrphan=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered)
+ VALUES(?,'Unknown','Owner','cross-profile@example.test',?,true) RETURNING id",
+ [$otherId,bin2hex(random_bytes(16))])['id'];
+$crossBeforeConflict=one('SELECT admin,active,version,email FROM users WHERE id=?',[$crossUser]);
+checkRoles(str_contains(rolesRequest('ambiguous-operator',(string)$crossAccount,(string)$otherId),'verifica assistita')&&
+ one('SELECT admin,active,version,email FROM users WHERE id=?',[$crossUser])===$crossBeforeConflict&&
+ one('SELECT 1 FROM event_organizers WHERE user_id=? AND event_id=?',[$crossUser,$existing])&&
+ !one('SELECT 1 FROM event_organizers WHERE user_id=? AND event_id=?',[$crossUser,$otherId])&&
+ one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=? AND admin_staff AND registered',[$createdEvent,$crossAccount])&&
+ one('SELECT 1 FROM people WHERE id=?',[$crossOrphan]),
+ 'An ambiguous registration must roll back both role changes and admin-registration revocation.');
+query('DELETE FROM people WHERE id=?',[$crossOrphan]);
+rolesRequest('ambiguous-operator',(string)$crossAccount,(string)$otherId);
+checkRoles(!one('SELECT 1 FROM event_organizers WHERE user_id=? AND event_id=?',[$crossUser,$existing])&&
+ one('SELECT 1 FROM event_organizers WHERE user_id=? AND event_id=?',[$crossUser,$otherId])&&
+ one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=? AND operational_staff',[$otherId,$crossAccount])&&
+ !flag(one('SELECT registered FROM people WHERE event_id=? AND portal_account_id=?',[$createdEvent,$crossAccount])['registered'])&&
+ one('SELECT id,first_name,last_name,email,registered,eligible,badge_kind FROM people WHERE id=?',[$crossBooking['id']])===$crossBooking&&
+ one('SELECT id,first_name,last_name,email,registered,eligible,badge_kind FROM people WHERE id=?',[$unrelatedCrossBooking['id']])===$unrelatedCrossBooking&&
+ one('SELECT email,password_hash FROM users WHERE id=?',[$crossUser])===
+  ['email'=>'cross-operator@example.test','password_hash'=>'cross-hash'],
+ 'Changing roles and revoking admin must affect only the explicitly linked profile and preserve the operator email.');
+rolesRequest('stand-admin',(string)$otherId,(string)$stand,(string)$crossUser);
+checkRoles(one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=? AND assigned_sponsor',[$otherId,$crossAccount])&&
+ one('SELECT id,first_name,last_name,email,registered,eligible,badge_kind FROM people WHERE id=?',[$unrelatedCrossBooking['id']])===$unrelatedCrossBooking,
+ 'Sponsor assignment by user ID must update only its explicitly linked profile.');
+rolesRequest('staff',(string)$crossAccount);
+checkRoles(!one('SELECT 1 FROM event_organizers WHERE user_id=? AND event_id=?',[$crossUser,$otherId])&&
+ !flag(one('SELECT operational_staff FROM people WHERE event_id=? AND portal_account_id=?',[$otherId,$crossAccount])['operational_staff'])&&
+ one('SELECT id,first_name,last_name,email,registered,eligible,badge_kind FROM people WHERE id=?',[$unrelatedCrossBooking['id']])===$unrelatedCrossBooking,
+ 'Revoking an operational role must not change registrations of a different profile.');
+foreach([[$crossId,'cross-profile@example.test'],[$crossUserId,'cross-operator@example.test']] as [$crossIdentity,$crossEmail])
+ checkRoles(str_contains(rolesRequest('directory-all','1',(string)$crossIdentity,$crossEmail),'verifica assistita')&&
+  one('SELECT 1 FROM staff_portal_links WHERE portal_account_id=? AND user_id=?',[$crossAccount,$crossUser])&&
+  one('SELECT 1 FROM people WHERE id=?',[$crossBooking['id']])&&
+  one('SELECT 1 FROM portal_accounts WHERE id=?',[$unrelatedCrossAccount])&&
+  one('SELECT 1 FROM people WHERE id=?',[$unrelatedCrossBooking['id']])&&
+  !one('SELECT 1 FROM event_organizers WHERE user_id=?',[$crossUser]),
+  'Deleting either side of a cross-email link must preserve both identities and their data.');
+rolesRequest('save-profile',(string)$crossId,'cross-profile@example.test','Updated','Profile');
+checkRoles(one('SELECT first_name,last_name,email FROM portal_accounts WHERE id=?',[$crossAccount])===
+ ['first_name'=>'Updated','last_name'=>'Profile','email'=>'cross-profile@example.test']&&
+ one('SELECT name,email,password_hash FROM users WHERE id=?',[$crossUser])===
+ ['name'=>'Updated Profile','email'=>'cross-operator@example.test','password_hash'=>'cross-hash']&&
+ one('SELECT id,first_name,last_name,email,registered,eligible,badge_kind FROM people WHERE id=?',[$crossBooking['id']])===$crossBooking&&
+ one('SELECT id,first_name,last_name,email,registered,eligible,badge_kind FROM people WHERE id=?',[$unrelatedCrossBooking['id']])===$unrelatedCrossBooking&&
+ !one('SELECT 1 FROM event_organizers WHERE user_id=?',[$crossUser]),
+ 'Updating an explicitly linked profile must update the operator name by ID without changing emails or registrations.');
+$unrelatedCrossUser=(int)one("INSERT INTO users(name,email,password_hash)
+ VALUES('Unrelated Operator','cross-profile@example.test','other-hash') RETURNING id")['id'];
+rolesRequest('save-profile',(string)$crossId,'cross-profile@example.test','Only','Linked','','','',(string)$crossAccount);
+checkRoles(one('SELECT name,email FROM users WHERE id=?',[$crossUser])===
+ ['name'=>'Only Linked','email'=>'cross-operator@example.test']&&
+ one('SELECT name,email,password_hash FROM users WHERE id=?',[$unrelatedCrossUser])===
+ ['name'=>'Unrelated Operator','email'=>'cross-profile@example.test','password_hash'=>'other-hash']&&
+ one('SELECT id,first_name,last_name,email,registered,eligible,badge_kind FROM people WHERE id=?',[$crossBooking['id']])===$crossBooking&&
+ one('SELECT id,first_name,last_name,email,registered,eligible,badge_kind FROM people WHERE id=?',[$unrelatedCrossBooking['id']])===$unrelatedCrossBooking,
+ 'A profile name change must update only its explicitly linked operator, not an email-matched operator or registrations.');
+
+$deleteAccount=(int)one("INSERT INTO portal_accounts(email,first_name,last_name)
+ VALUES('linked-delete@example.test','Linked','User') RETURNING id")['id'];
+$deleteUser=(int)one("INSERT INTO users(name,email,password_hash)
+ VALUES('Linked User','linked-delete@example.test','local-hash') RETURNING id")['id'];
+rolesLinkFixture($deleteAccount,$deleteUser,'delete-fixture');
+$deleteBooking=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered)
+ VALUES(?,'Linked','User','linked-delete@example.test',?,?,true) RETURNING id",
+ [$existing,bin2hex(random_bytes(16)),$deleteAccount])['id'];
+$deleteIdentity=(int)one("SELECT id FROM portal_identities WHERE email='linked-delete@example.test'")['id'];
+rolesRequest('directory-all','1',(string)$deleteIdentity,'linked-delete@example.test');
+checkRoles(!one('SELECT 1 FROM portal_identities WHERE id=?',[$deleteIdentity])&&
+ !one('SELECT 1 FROM users WHERE id=?',[$deleteUser])&&!one('SELECT 1 FROM portal_accounts WHERE id=?',[$deleteAccount])&&
+ !one('SELECT 1 FROM people WHERE id=?',[$deleteBooking]),
+ 'An unambiguous linked identity must remain deletable with its registration.');
 
 $previous='staff@example.test';
 $newAddress='corrected@example.test';
@@ -531,5 +937,17 @@ try{
   !one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=?',[$otherId,$staleAccount['id']]),
   'A stale enrollment must not overwrite an administrator correction or create a booking.');
 }
+
+query('DROP TABLE staff_portal_links');
+query('ALTER TABLE people DROP COLUMN badge_kind,DROP COLUMN assigned_staff,DROP COLUMN operational_staff,DROP COLUMN assigned_sponsor');
+query("ALTER TABLE people ADD COLUMN badge_kind text NOT NULL DEFAULT 'participant'");
+query("UPDATE people SET badge_kind='staff' WHERE id=?",[$historical['id']]);
+query('UPDATE portal_schema_version SET version=8');
+$beforeUnsafeMigration=one('SELECT id,badge,registered,eligible FROM people WHERE id=?',[$historical['id']]);
+checkRoles(migratePortalSchema()&&!migratePortalSchema()&&
+ one('SELECT id,badge,registered,eligible FROM people WHERE id=?',[$historical['id']])===$beforeUnsafeMigration&&
+ one('SELECT badge_kind FROM people WHERE id=?',[$historical['id']])['badge_kind']==='staff'&&
+ !one('SELECT 1 FROM staff_portal_links'),
+ 'A v8 migration must preserve existing badge categories without inferring role ownership by email.');
 
 echo "Event registration role integration checks passed.\n";

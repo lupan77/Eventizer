@@ -103,6 +103,24 @@ function participantOidcIdentityAccount(string $provider,string $issuer,string $
   WHERE i.provider=? AND i.issuer=? AND i.subject=?',[$provider,$issuer,$subject]);
 }
 
+function participantOidcStaffAccount(string $provider,string $issuer,string $subject): ?array {
+ return atomic(function()use($provider,$issuer,$subject){
+  if(!participantOidcFeatureEnabled($provider,true))return null;
+  participantOidcLockIdentity($provider,$issuer,$subject);
+  $row=one('SELECT l.id AS link_id,a.id AS account_id,a.password_version AS account_version,
+   i.id AS identity_id,u.id,u.version,u.name,u.email,u.admin,u.test_only
+   FROM portal_external_identities i JOIN portal_accounts a ON a.id=i.portal_account_id
+   JOIN staff_portal_links l ON l.portal_account_id=a.id JOIN users u ON u.id=l.user_id
+   WHERE i.provider=? AND i.issuer=? AND i.subject=? AND u.active AND NOT u.test_only
+    AND NOT a.test_only AND NOT a.email_unverified FOR UPDATE OF i,a,l,u',[$provider,$issuer,$subject]);
+  if(!$row||!staffRequiresMfa($row))return null;
+  query('UPDATE portal_external_identities SET last_login_at=clock_timestamp() WHERE id=?',[$row['identity_id']]);
+  query("INSERT INTO portal_external_identity_audit(portal_account_id,provider,action) VALUES(?,?,'login')",
+   [$row['account_id'],$provider]);
+  return $row;
+ });
+}
+
 function participantOidcSignIn(string $provider,string $issuer,string $subject): ?array {
  return atomic(function()use($provider,$issuer,$subject){
   $candidate=participantOidcIdentityAccount($provider,$issuer,$subject);
