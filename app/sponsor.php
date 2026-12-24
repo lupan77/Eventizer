@@ -422,9 +422,13 @@ function standBrand(array $stand,array $params): string {
 }
 
 function standCandidateQuery(): string {
- return "SELECT p.id,p.first_name,p.last_name,lower(btrim(p.email)) AS email,u.id AS user_id
+ return "SELECT p.id,p.first_name,p.last_name,lower(btrim(p.email)) AS email,p.portal_account_id,
+  l.user_id AS verified_user_id,u.id AS user_id,
+  EXISTS(SELECT 1 FROM portal_external_identities i WHERE i.portal_account_id=p.portal_account_id) AS social
   FROM people p
-  LEFT JOIN users u ON u.identity_email=lower(btrim(p.email)) AND NOT u.test_only
+  LEFT JOIN staff_portal_links l ON l.portal_account_id=p.portal_account_id
+  LEFT JOIN users u ON NOT u.test_only AND (u.id=l.user_id OR
+   (l.user_id IS NULL AND u.identity_email=lower(btrim(p.email))))
   WHERE p.event_id=? AND p.eligible AND (p.registration_kind='sponsor' OR p.assigned_sponsor)
   AND ((u.id IS NOT NULL AND u.active) OR (u.id IS NULL AND EXISTS(
    SELECT 1 FROM portal_accounts a WHERE a.identity_email=lower(btrim(p.email)) AND NOT a.test_only AND NOT a.email_unverified
@@ -448,11 +452,18 @@ function addStandMember(array $params,int $person,int $actor): void {
   $candidate=one(standCandidateQuery().' AND p.id=? AND lower(btrim(p.email))=? FOR SHARE OF p',
    [$params['e'],$params['s'],$person,$email]);
   if(!$candidate)throw new DomainException('Utente sponsor non disponibile o già associato.');
+  $social=flag($candidate['social']);
+  if(!$candidate['portal_account_id']&&one('SELECT 1 FROM portal_accounts a JOIN portal_external_identities i ON i.portal_account_id=a.id
+   WHERE a.identity_email=? AND NOT a.test_only LIMIT 1',[$email]))
+   throw new DomainException('Iscrizione non collegata al profilo social. Richiedi una verifica assistita.');
   $uid=$candidate['user_id'];
+  if($social&&$uid!==null&&(int)($candidate['verified_user_id']??0)!==(int)$uid)
+   throw new DomainException('Operatore e profilo social non sono collegati. Richiedi una verifica assistita.');
   if($uid===null){
    $uid=one('INSERT INTO users(name,email) VALUES(?,?) RETURNING id',
     [trim($candidate['first_name'].' '.$candidate['last_name']),$candidate['email']])['id'];
-   query('UPDATE portal_accounts SET password_version=password_version+1 WHERE identity_email=? AND NOT test_only',[$email]);
+   if($social)staffOidcBind((int)$candidate['portal_account_id'],(int)$uid);
+   else query('UPDATE portal_accounts SET password_version=password_version+1 WHERE identity_email=? AND NOT test_only',[$email]);
   }
   query('INSERT INTO sponsor_users(user_id,sponsor_id) VALUES(?,?)',[$uid,$params['s']]);
   audit('accesso sponsor assegnato',$params['e'],$params['s']);

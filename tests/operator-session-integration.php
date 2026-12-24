@@ -941,6 +941,12 @@ try{
  query('DELETE FROM staff_portal_links WHERE user_id=?',[$newStaff['id']]);
  expectOperator($request($mfaPath)[0]===303&&$request('/amministrazione')[0]===303,
   'Revoking the link during MFA must cancel the pending privileged login.');
+ $cookies=[];
+ expectOperator($redirectsTo($callbackFlow('microsoft','staff-new'),'/i-miei-eventi')&&
+  $request('/i-miei-eventi')[0]===200&&$request('/amministrazione')[0]===303&&
+  $request('/area-operativa')[0]===303&&!one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$newStaff['id']]),
+  'An unlinked operator with an existing social identity keeps only participant access.');
+ $cookies=[];
  query('INSERT INTO staff_portal_links(portal_account_id,user_id) VALUES(?,?)',[$socialAdmin['id'],$newStaff['id']]);
  expectOperator($redirectsTo($callbackFlow('microsoft','staff-new'),$mfaPath),
   'A new provider login must be required after the link changes.');
@@ -949,6 +955,157 @@ try{
   $submitMfa([])[0]===303&&$request('/amministrazione')[0]===200&&
   one('SELECT 1 FROM people WHERE id=? AND portal_account_id=?',[$socialBooking['id'],$socialAdmin['id']])!==null,
   'Federated MFA enrollment must enable the existing account without changing its booking.');
+
+ $socialOperators=[];
+ foreach([
+  ['staff-desk','google','https://accounts.google.com','desks','1'],
+  ['staff-sponsor','linkedin','https://www.linkedin.com/oauth','stands','1'],
+ ] as [$code,$provider,$issuer,$roleField,$roleId]){
+  $account=one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+   VALUES(?,'Social','Operator',false) RETURNING id",[$code.'@example.test']);
+  query('INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject) VALUES(?,?,?,?)',
+   [$account['id'],$provider,$issuer,'fixture-'.$code]);
+  $path='/amministrazione/utente?a='.$account['id'];
+  $result=$request($path,[
+   'csrf'=>$csrf($request($path)),'active'=>'1','password'=>'',
+   'role_account_id'=>(string)$account['id'],$roleField=>[$roleId],
+  ]);
+  $staff=one('SELECT u.id,u.password_hash FROM users u JOIN staff_portal_links l ON l.user_id=u.id
+   WHERE l.portal_account_id=?',[$account['id']]);
+  expectOperator($result[0]===303&&$staff&&$staff['password_hash']===null,
+   'An explicit social '.$roleField.' assignment must atomically create the passwordless operator and link.');
+  $socialOperators[]=[$code,$provider,$roleField,(int)$staff['id']];
+ }
+ $privilegedOperators=[];
+ foreach([
+  ['promote-microsoft','microsoft','https://login.microsoftonline.com/tenant/v2.0','organizer_events'],
+  ['promote-google','google','https://accounts.google.com','admin'],
+  ['promote-linkedin','linkedin','https://www.linkedin.com/oauth','organizer_events'],
+ ] as [$code,$provider,$issuer,$roleField]){
+  $account=one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+   VALUES(?,'Social','Privileged',false) RETURNING id",[$code.'@example.test']);
+  query('INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject) VALUES(?,?,?,?)',
+   [$account['id'],$provider,$issuer,'fixture-'.$code]);
+  $path='/amministrazione/utente?a='.$account['id'];
+  $result=$request($path,[
+   'csrf'=>$csrf($request($path)),'active'=>'1','password'=>'','role_account_id'=>(string)$account['id'],
+   $roleField=>$roleField==='admin'?'1':['1'],
+  ]);
+  $staff=one('SELECT u.id,u.password_hash FROM users u JOIN staff_portal_links l ON l.user_id=u.id
+   WHERE l.portal_account_id=?',[$account['id']]);
+  expectOperator($result[0]===303&&$staff&&$staff['password_hash']===null,
+   'Explicit '.$provider.' promotion must create a linked operator without a password.');
+  $privilegedOperators[]=[$code,$provider,$roleField];
+ }
+ foreach($socialOperators as [$code,$provider,$roleField,$staffId]){
+  expectOperator($redirectsTo($callbackFlow($provider,$code),'/i-miei-eventi')&&
+   $request('/area-operativa')[0]===200&&$request('/amministrazione')[0]===403,
+   'A linked '.$roleField.' operator must use the provider without administrative privileges or MFA enrollment.');
+  if($roleField==='desks')query('DELETE FROM desks WHERE user_id=?',[$staffId]);
+  else query('DELETE FROM sponsor_users WHERE user_id=?',[$staffId]);
+  expectOperator($request('/area-operativa')[0]===303,
+   'Revoking the last operational role must invalidate the federated operator session.');
+ }
+ foreach($privilegedOperators as [$code,$provider,$roleField]){
+  expectOperator($redirectsTo($callbackFlow($provider,$code),$mfaPath)&&$request('/area-operativa')[0]===303,
+   'A newly promoted '.$provider.' operator must be blocked before local MFA.');
+  expectOperator($submitMfa(['code'=>$provisionedCode()])[0]===200&&$submitMfa([])[0]===303&&
+   $request('/area-operativa')[0]===200&&$request('/amministrazione')[0]===($roleField==='admin'?200:403),
+   'The promoted '.$provider.' operator must configure MFA without a password and receive only assigned privileges.');
+ }
+
+ $approver=(int)one("INSERT INTO users(name,email,password_hash,admin,active)
+  VALUES('Reconciliation Approver','reconciliation-approver@example.test',?,true,true) RETURNING id",[$hash])['id'];
+ $targetUser=(int)one("INSERT INTO users(name,email,password_hash,admin,active)
+  VALUES('Historical Operator','reconciliation-operator@example.test',NULL,true,true) RETURNING id")['id'];
+ $sameEmailUser=(int)one("INSERT INTO users(name,email,active) VALUES('Different Person','reconciliation@example.test',true) RETURNING id")['id'];
+ $reconAccount=(int)one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+  VALUES('reconciliation@example.test','Synthetic','Participant',false) RETURNING id")['id'];
+ $otherAccount=(int)one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+  VALUES('Reconciliation@example.test','Different','Participant',false) RETURNING id")['id'];
+ $reconIdentity=(int)one("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+  VALUES(?,'google','https://accounts.google.com','fixture-reconciliation') RETURNING id",[$reconAccount])['id'];
+ query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+  VALUES(?,'google','https://accounts.google.com','fixture-reconciliation-wrong')",[$otherAccount]);
+ $reconBooking=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,portal_account_id)
+  VALUES(1,'Synthetic','Participant','reconciliation@example.test',?,true,?) RETURNING id",
+  [bin2hex(random_bytes(16)),$reconAccount])['id'];
+ $approverCodes=['ACED-1111-2222-3333-4444-0001','ACED-1111-2222-3333-4444-0002'];
+ $targetCode='FACE-1111-2222-3333-4444-0001';
+ foreach([[$approver,$approverCodes],[$targetUser,[$targetCode]]] as [$id,$codes])
+  query('INSERT INTO admin_mfa(user_id,secret,last_counter,recovery_hashes) VALUES(?,?,0,CAST(? AS jsonb))',
+   [$id,sealAdminMfaSecret($id,str_repeat($id===$approver?'a':'b',20)),
+    json_encode(array_map('adminMfaTokenHash',$codes),JSON_THROW_ON_ERROR)]);
+ $originalFactor=one('SELECT secret FROM admin_mfa WHERE user_id=?',[$targetUser])['secret'];
+ $cookies=[];
+ expectOperator($redirectsTo($request($adminPath,['csrf'=>$csrf($request($adminPath)),
+  'email'=>'reconciliation-approver@example.test','password'=>$password]),$mfaPath)&&
+  $submitMfa(['code'=>$approverCodes[0]])[0]===303,'Approver must sign in with local MFA.');
+ $directoryId=(int)one("SELECT id FROM portal_identities WHERE email='reconciliation@example.test'")['id'];
+ $selection='/amministrazione/utente?i='.$directoryId;
+ $candidateSearch=$request($selection,['csrf'=>$csrf($request($selection)),'action'=>'find-reconciliation-operator',
+  'candidate_user_id'=>(string)$targetUser]);
+ $candidatePath=$selection.'&candidato='.$targetUser;
+ expectOperator($redirectsTo($candidateSearch,$candidatePath),'Different-email historical operators must be explicitly discoverable.');
+ $selectionForm=$request($candidatePath);
+ expectOperator(str_contains($selectionForm[1],'Operatore #'.$targetUser)&&str_contains($selectionForm[1],'Profilo #'.$reconAccount),
+  'The proposal form must show the selected records and their identifiers.');
+ $proposed=$request($candidatePath,['csrf'=>$csrf($selectionForm),'action'=>'propose-reconciliation',
+  'external_identity_id'=>(string)$reconIdentity,'operator_id'=>(string)$targetUser,'verified_history'=>'1',
+  'verification_reference'=>'synthetic independent verification','mfa_code'=>$approverCodes[1]]);
+ $proposal=one("SELECT id,status FROM staff_reconciliation_proposals WHERE user_id=?",[$targetUser]);
+ expectOperator($proposed[0]===303&&$proposal&&$proposal['status']==='pending'&&
+  !one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$targetUser]),
+  'An approved proposal must not itself grant operational access.');
+ expectOperator($redirectsTo($callbackFlow('google','reconciliation'),'/i-miei-eventi')&&
+  $request('/i-miei-eventi')[0]===200&&$request('/amministrazione')[0]===303,
+  'The unlinked OIDC participant must remain signed in without operational privileges.');
+ $reconciliationPath='/accedi/social/riconcilia-operatore';
+ $reconcileCallback=static function(string $code)use($request,$csrf,$oidcAddress,$reconciliationPath): array {
+  $page=$request($reconciliationPath,null,$oidcAddress);
+  expectOperator(preg_match('/name=reference value="([a-f0-9]{48})"/',$page[1],$match)===1,
+   'A pending proposal must offer a flow-bound provider reauthentication.');
+  $start=$request('/accedi/social/inizia',['csrf'=>$csrf($page),'provider'=>'google','action'=>'reconcile',
+   'source'=>'participant-oidc-reconcile','reference'=>$match[1]],$oidcAddress);
+  $locations=array_values(array_filter($start[2],static fn($h)=>str_starts_with($h,'Location: ')));
+  expectOperator($start[0]===302&&count($locations)===1,'Reconciliation must start a new provider attempt.');
+  parse_str((string)parse_url(substr($locations[0],10),PHP_URL_QUERY),$params);
+  expectOperator(($params['prompt']??null)==='login'&&($params['max_age']??null)==='0'&&
+   json_decode($params['claims']??'',true)===['id_token'=>['auth_time'=>['essential'=>true]]],
+   'Reconciliation must request a fresh provider authentication and auth_time.');
+  $callback='/accedi/social/google/callback?'.http_build_query(['state'=>$params['state'],'code'=>$code]);
+  return [$request($callback,null,$oidcAddress),$callback];
+ };
+ foreach(['reconciliation-stale','reconciliation-missing','reconciliation-malformed','reconciliation-future','reconciliation-wrong'] as $badCode){
+  [$rejected]=$reconcileCallback($badCode);
+  expectOperator($redirectsTo($rejected,'/i-miei-eventi')&&$request('/i-miei-eventi')[0]===200&&
+   $request('/amministrazione')[0]===303&&!one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$targetUser])&&
+   one('SELECT status FROM staff_reconciliation_proposals WHERE id=?',[$proposal['id']])['status']==='pending',
+   'Invalid recent authentication or a different identity must preserve participant access and prevent linking.');
+ }
+ [$fresh,$replayedCallback]=$reconcileCallback('reconciliation');
+ expectOperator($redirectsTo($fresh,$reconciliationPath)&&$request('/amministrazione')[0]===303,
+  'Fresh provider authentication alone must not grant an operational session.');
+ expectOperator($request($reconciliationPath,['csrf'=>'invalid','action'=>'verify','code'=>$targetCode])[0]===400&&
+  !one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$targetUser]),
+  'Reconciliation MFA submission must require CSRF protection.');
+ $verifyForm=$request($reconciliationPath);
+ expectOperator($request($reconciliationPath,['csrf'=>$csrf($verifyForm),'action'=>'verify','code'=>'000000'])[0]===403&&
+  $request('/i-miei-eventi')[0]===200&&!one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$targetUser]),
+  'An incorrect existing MFA factor must leave the participant signed in without a link.');
+ $verified=$request($reconciliationPath,['csrf'=>$csrf($request($reconciliationPath)),'action'=>'verify','code'=>$targetCode]);
+ expectOperator($redirectsTo($verified,'/area-operativa')&&$request('/amministrazione')[0]===200&&
+  one('SELECT 1 FROM staff_portal_links WHERE user_id=? AND portal_account_id=?',[$targetUser,$reconAccount])&&
+  !one('SELECT 1 FROM staff_portal_links WHERE user_id=? OR portal_account_id=?',[$sameEmailUser,$otherAccount])&&
+  one('SELECT status FROM staff_reconciliation_proposals WHERE id=?',[$proposal['id']])['status']==='completed'&&
+  one('SELECT secret FROM admin_mfa WHERE user_id=?',[$targetUser])['secret']===$originalFactor&&
+  one('SELECT password_hash FROM users WHERE id=?',[$targetUser])['password_hash']===null&&
+  flag(one('SELECT admin_staff FROM people WHERE id=?',[$reconBooking])['admin_staff']),
+  'Existing MFA must complete the correct passwordless link once, preserve the factor and recover the owned registration.');
+ expectOperator($request($replayedCallback,null,$oidcAddress)[0]!==200&&
+  (int)one('SELECT count(*) AS n FROM staff_portal_links WHERE user_id=?',[$targetUser])['n']===1,
+  'A consumed provider callback must not repeat reconciliation.');
+ query('DELETE FROM login_limits WHERE key=?',[hash('sha256','participant-oidc-ip|127.0.0.1')]);
 
  $historical=one("INSERT INTO users(name,email,password_hash,admin,active)
   VALUES('Historical Admin','staff-history@example.test',?,true,true) RETURNING id",[$hash]);
@@ -1131,6 +1288,16 @@ try{
   $request('/amministrazione/backup/stato')[0]===303&&
   $submitMfa(['code'=>$recovery[7]])[0]===303&&$request('/amministrazione')[0]===200,
   'LinkedIn staff must also complete local MFA before administrative access.');
+ $dryRun=proc_open([PHP_BINARY,__DIR__.'/../app/reconcile-staff-dry-run.php'],
+  [0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['pipe','w']],$dryPipes);
+ expectOperator(is_resource($dryRun),'The reconciliation dry-run must start.');
+ $dryOutput=stream_get_contents($dryPipes[1]);fclose($dryPipes[1]);
+ $dryError=stream_get_contents($dryPipes[2]);fclose($dryPipes[2]);
+ $dryStatus=proc_close($dryRun);
+ $dryReport=json_decode($dryOutput,true);
+ expectOperator($dryStatus===0&&is_array($dryReport)&&($dryReport['schema_version']??null)===28&&
+  ($dryReport['counts']['automatic']??null)===0&&($dryReport['counts']['linked']??0)>0,
+  'The configured dry-run must return a read-only schema-27 report: '.$dryError);
  query('UPDATE portal_oidc_settings SET enabled=false,allow_registration=false WHERE singleton');
  query("UPDATE portal_oidc_provider_settings SET enabled=false WHERE provider='microsoft'");
  $cookies=[];

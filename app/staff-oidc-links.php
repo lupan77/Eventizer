@@ -3,6 +3,41 @@ declare(strict_types=1);
 defined('AMV') || exit;
 require_once __DIR__.'/event-registration-roles.php';
 
+function staffOidcReconciliationDryRun(): array {
+ $report=['linked'=>[],'automatic'=>[],'manual'=>[],'conflicts'=>[],'local_only'=>[]];
+ $users=rows('SELECT u.id,u.identity_email,u.active,l.id AS link_id,l.portal_account_id,
+  a.email_unverified,a.test_only AS account_test,
+  EXISTS(SELECT 1 FROM portal_external_identities i WHERE i.portal_account_id=a.id) AS has_social
+  FROM users u LEFT JOIN staff_portal_links l ON l.user_id=u.id
+  LEFT JOIN portal_accounts a ON a.id=l.portal_account_id
+  WHERE NOT u.test_only ORDER BY u.id');
+ foreach($users as $user){
+  $id=(int)$user['id'];
+  if($user['link_id']!==null){
+   $group=!flag($user['email_unverified'])&&!flag($user['account_test'])&&flag($user['has_social'])?'linked':'conflicts';
+   $report[$group][]=['user_id'=>$id,'account_id'=>(int)$user['portal_account_id']];
+   continue;
+  }
+  $candidates=rows('SELECT a.id,a.email_unverified,l.user_id AS linked_user
+   FROM portal_accounts a
+   LEFT JOIN staff_portal_links l ON l.portal_account_id=a.id
+   WHERE a.identity_email=? AND NOT a.test_only
+    AND EXISTS(SELECT 1 FROM portal_external_identities i WHERE i.portal_account_id=a.id) ORDER BY a.id',
+   [$user['identity_email']]);
+  if(!$candidates){$report['local_only'][]=['user_id'=>$id];continue;}
+  $duplicates=(int)one('SELECT count(*) AS n FROM users WHERE identity_email=? AND NOT test_only',
+   [$user['identity_email']])['n']>1||
+   (int)one('SELECT count(*) AS n FROM portal_accounts WHERE identity_email=? AND NOT test_only',
+    [$user['identity_email']])['n']>1;
+  $conflict=$duplicates||count($candidates)!==1||!flag($user['active']);
+  foreach($candidates as $candidate)
+   $conflict=$conflict||$candidate['linked_user']!==null||flag($candidate['email_unverified']);
+  $report[$conflict?'conflicts':'manual'][]=['user_id'=>$id,
+   'candidate_account_ids'=>array_map('intval',array_column($candidates,'id'))];
+ }
+ return $report;
+}
+
 function staffOidcBind(int $accountId,int $userId): int {
  if(!$GLOBALS['db']->inTransaction())throw new LogicException('Il collegamento deve essere atomico.');
  query('SELECT pg_advisory_xact_lock(68170425)');

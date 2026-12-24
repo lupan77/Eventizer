@@ -161,14 +161,16 @@ function waitlistPageSection(array $event,array $account,bool $canBook): string 
 }
 
 function eventWaitlistSummary(string $address): string {
+ $account=participantEventAccount($address,false);
+ if(!$account)return '';
  $items=rows('SELECT e.id,e.slug,e.title,w.offer_until,w.expired,
   NOT w.expired AND w.offer_until>clock_timestamp() AS offered,
   e.manually_completed OR coalesce(e.registrations_close_at,e.end_at)<=clock_timestamp() AS closed,
   e.registrations_open_at>clock_timestamp() AS scheduled
   FROM event_waitlist w JOIN portal_accounts a ON a.id=w.account_id JOIN events e ON e.id=w.event_id
-  WHERE a.identity_email=? AND NOT a.test_only AND NOT e.test_only
+  WHERE a.id=? AND NOT a.test_only AND NOT e.test_only
   AND e.waitlist_enabled AND e.published AND NOT e.archived AND e.start_at>clock_timestamp()
-  ORDER BY e.start_at,e.id',[$address]);
+  ORDER BY e.start_at,e.id',[$account['id']]);
  if(!$items)return '';
  $html='<section class="surface event-waitlist"><h2>Lista d’attesa</h2><ul class=list>';
  foreach($items as $item){

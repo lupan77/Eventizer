@@ -75,7 +75,7 @@ header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
 $formAction="'self'";
-if(in_array($route,['participant-login','participant-register','participant-profile','participant-oidc-staff-link'],true)){
+if(in_array($route,['participant-login','participant-register','participant-profile','participant-oidc-staff-link','participant-oidc-reconcile'],true)){
  // Chrome also checks the external redirect after the local OIDC form POST.
  $formAction.=" https://login.microsoftonline.com https://login.live.com https://accounts.google.com https://www.linkedin.com";
 }

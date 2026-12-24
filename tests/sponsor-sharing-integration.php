@@ -265,6 +265,34 @@ checkSponsorSharing(str_contains(runSponsorRequest('stand-config',$firstStand['s
  !str_contains(runSponsorRequest('stand-config',$firstStand['s'],$person,' ',partial:true),'name=member'),
  'A query with no matches or only whitespace must not offer a member to confirm.');
 query("UPDATE people SET registration_kind='participant' WHERE id=?",[$candidateIds['Recategorized']]);
+$socialProfile=one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+ VALUES('social-stand@example.test','Social','Colleague',false) RETURNING id,password_version");
+query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+ VALUES(?,'google','https://accounts.google.com','social-stand-subject')",[$socialProfile['id']]);
+$socialPerson=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,registration_kind,portal_account_id)
+ VALUES(?,'Social','Colleague','social-stand@example.test',?,true,'sponsor',?) RETURNING id",
+ [$event,bin2hex(random_bytes(16)),$socialProfile['id']]);
+addStandMember($firstStand,(int)$socialPerson['id'],$operator);
+checkSponsorSharing(one('SELECT 1 FROM staff_portal_links l JOIN users u ON u.id=l.user_id
+ JOIN sponsor_users s ON s.user_id=u.id WHERE l.portal_account_id=? AND s.sponsor_id=? AND u.password_hash IS NULL',
+ [$socialProfile['id'],$firstStand['s']])!==null&&
+ one('SELECT password_version FROM portal_accounts WHERE id=?',[$socialProfile['id']])['password_version']===$socialProfile['password_version'],
+ 'Selecting a verified social participant must create a linked sponsor without password or revoking the participant session.');
+query('DELETE FROM sponsor_users WHERE sponsor_id=? AND user_id=(SELECT user_id FROM staff_portal_links WHERE portal_account_id=?)',
+ [$firstStand['s'],$socialProfile['id']]);
+$conflictProfile=one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+ VALUES('social-conflict@example.test','Other','Person',false) RETURNING id");
+query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+ VALUES(?,'google','https://accounts.google.com','social-conflict-subject')",[$conflictProfile['id']]);
+$conflictUser=one("INSERT INTO users(name,email) VALUES('Different operator','social-conflict@example.test') RETURNING id");
+$conflictPerson=one("INSERT INTO people(event_id,first_name,last_name,email,badge,registered,registration_kind,portal_account_id)
+ VALUES(?,'Other','Person','social-conflict@example.test',?,true,'sponsor',?) RETURNING id",
+ [$event,bin2hex(random_bytes(16)),$conflictProfile['id']]);
+try{addStandMember($firstStand,(int)$conflictPerson['id'],$operator);throw new RuntimeException('An unrelated operator received a sponsor role.');}
+catch(DomainException){}
+checkSponsorSharing(!one('SELECT 1 FROM sponsor_users WHERE user_id=? AND sponsor_id=?',[$conflictUser['id'],$firstStand['s']])&&
+ !one('SELECT 1 FROM staff_portal_links WHERE portal_account_id=?',[$conflictProfile['id']]),
+ 'A matching email alone must neither link the social profile nor grant the operator a sponsor role.');
 foreach([[$firstStand,'Recategorized'],[$firstStand,'External'],[$secondStand,'Candidate']] as [$target,$label]){
  try{addStandMember($target,$candidateIds[$label],$operator);throw new RuntimeException('An out-of-scope association succeeded.');}
  catch(DomainException){}
