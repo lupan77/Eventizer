@@ -42,7 +42,7 @@ if(($argv[1]??'')==='--promotion'){
 checkStaffLink(!one("SELECT to_regnamespace('amv_web') AS name")['name'],'Use an empty PostgreSQL database.');
 atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
 $db->exec('SET search_path TO amv_web, pg_catalog');
-checkStaffLink(migratePortalSchema()&&PORTAL_SCHEMA_VERSION===28,'Clean installation must migrate to version 28.');
+checkStaffLink(migratePortalSchema()&&PORTAL_SCHEMA_VERSION===29,'Clean installation must migrate to version 29.');
 $db->exec('DROP TABLE staff_portal_links');
 query('UPDATE portal_schema_version SET version=26');
 $account=linkAccount('same@example.test');
@@ -105,6 +105,7 @@ checkStaffLink(one('SELECT id FROM staff_portal_links WHERE id=?',[$link])!==nul
 $before=one('SELECT password_hash,version FROM users WHERE id=?',[$user]);
 revokeManagedStaffLink($link,$account,$user,$admin,0);
 checkStaffLink(!one('SELECT id FROM staff_portal_links WHERE id=?',[$link])&&
+ staffAutomaticRevocationBlocks($account,$user)&&
  one('SELECT id FROM portal_accounts WHERE id=?',[$account])&&
  one('SELECT id FROM portal_external_identities WHERE portal_account_id=?',[$account])&&
  one('SELECT password_hash,version FROM users WHERE id=?',[$user])===$before&&

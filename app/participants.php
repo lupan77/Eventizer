@@ -250,7 +250,7 @@ function createCollaudoParticipant(string $address,array $profile,string $hash):
  });
 }
 
-function completeParticipantSignIn(array $account,?array $registration=null,string $authMethod='email',?array $pendingLink=null,bool $newAccount=false): never {
+function completeParticipantSignIn(array $account,?array $registration=null,string $authMethod='email',?array $pendingLink=null,bool $newAccount=false,?array $socialLogin=null): never {
  $eventId=(int)($_SESSION['participant_return_event']??0);
  $destination=$_SESSION['participant_return_route']??'participant-enrol';
  $invite=$_SESSION['participant_return_invite']??null;
@@ -259,6 +259,7 @@ function completeParticipantSignIn(array $account,?array $registration=null,stri
  clearStaffSession();
  session_regenerate_id(true);
  setParticipantSession($account,null,$authMethod);
+ if($socialLogin!==null)startAutomaticStaffLogin($account,$socialLogin);
  if($pendingLink!==null){
   $_SESSION['participant_oidc_pending_links'][$pendingLink['reference']]=$pendingLink;
   $_SESSION['participant_return_event']=$eventId;

@@ -47,12 +47,36 @@ foreach(['audit_reconciliation_invalidation','invalidate_reconciliation_user','i
  'invalidate_reconciliation_scope','invalidate_reconciliation_link'] as $function)
  $db->exec('DROP FUNCTION '.$function.'()');
 query('UPDATE portal_schema_version SET version=27');
-checkReconciliation(migratePortalSchema()&&!migratePortalSchema()&&portalSchemaVersion()===28&&
+checkReconciliation(migratePortalSchema()&&!migratePortalSchema()&&portalSchemaVersion()===29&&
  one('SELECT id,email,admin,password_hash,version FROM users WHERE id=?',[$target])===$before&&
  one('SELECT secret FROM admin_mfa WHERE user_id=?',[$target])===$beforeFactor&&
  one('SELECT id FROM portal_external_identities WHERE id=?',[$identity])!==null&&
  !one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$target]),
  'The repeatable v27 upgrade must preserve users, MFA and identities without guessing a link.');
+query('DROP TABLE staff_automatic_link_policy');
+$legacyAudit=(int)one("INSERT INTO audit(user_id,action) VALUES(NULL,'collegamento social operativo revocato #123') RETURNING id")['id'];
+query('UPDATE portal_schema_version SET version=28');
+checkReconciliation(migratePortalSchema()&&staffAutomaticLegacyRevocationsUnresolved()&&
+ automaticStaffCandidate($account,$identity)===null&&!one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$target]),
+ 'An unidentifiable pre-upgrade revocation must fail closed without modifying accounts.');
+query('DROP TABLE staff_automatic_link_policy');
+query('DELETE FROM audit WHERE id=?',[$legacyAudit]);
+query('UPDATE portal_schema_version SET version=28');
+checkReconciliation(migratePortalSchema()&&!staffAutomaticLegacyRevocationsUnresolved()&&
+ automaticStaffCandidate($account,$identity)===null,
+ 'A clean v28 upgrade must retain its policy without inferring identity from different emails.');
+$autoUser=(int)one("INSERT INTO users(name,email,admin) VALUES('Candidate','candidate@example.test',true) RETURNING id")['id'];
+$autoAccount=(int)one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+ VALUES('candidate@example.test','Candidate','Test',false) RETURNING id")['id'];
+$autoIdentity=(int)one("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+ VALUES(?,'google','https://accounts.google.com','fixture-auto') RETURNING id",[$autoAccount])['id'];
+query("INSERT INTO admin_mfa(user_id,secret,last_counter,recovery_hashes) VALUES(?,?,0,'[]')",
+ [$autoUser,sealAdminMfaSecret($autoUser,str_repeat('c',20))]);
+$report=staffOidcReconciliationDryRun();
+checkReconciliation(in_array(['user_id'=>$autoUser,'candidate_account_ids'=>[$autoAccount],
+ 'candidate_identity_ids'=>[$autoIdentity]],$report['automatic'],true)&&
+ !one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$autoUser]),
+ 'The dry run must report an MFA challenge candidate without creating a verified link.');
 $_SESSION=['uid'=>$approver,'version'=>0];
 
 $newCode=static function()use($approver): string {
@@ -65,6 +89,12 @@ $newCode=static function()use($approver): string {
 };
 $propose=static fn() =>staffReconciliationCreate($approver,0,$identity,$target,'fixture verification',$newCode());
 $revoke=static fn(int $proposal)=>staffReconciliationRevoke($proposal,$approver,0,$newCode());
+
+$revokedAuto=staffReconciliationCreate($approver,0,$autoIdentity,$autoUser,'fixture verification',$newCode());
+$revoke($revokedAuto);
+checkReconciliation(automaticStaffCandidate($autoAccount,$autoIdentity)===null&&
+ !one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$autoUser]),
+ 'An explicitly revoked proposal must block automatic reconciliation even with a matching email and factor.');
 
 rejectedReconciliation(fn()=>staffReconciliationCreate($approver,0,$identity,$approver,'fixture verification',$newCode()),
  'Self-approval must be rejected.');

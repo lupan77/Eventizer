@@ -130,7 +130,7 @@ checkOidc(!one("SELECT to_regnamespace('amv_web') AS name")['name'],'Use an empt
 atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
 $db->exec('SET search_path TO amv_web, pg_catalog');
 migratePortalSchema();
-checkOidc(PORTAL_SCHEMA_VERSION===28&&
+checkOidc(PORTAL_SCHEMA_VERSION===29&&
  one("SELECT allow_registration FROM portal_oidc_settings WHERE singleton")!==null,
  'A clean install must create the OIDC schema with registration disabled.');
 checkOidc(!participantOidcFeatureEnabled('google')&&!participantOidcRegistrationEnabled(),
@@ -148,7 +148,7 @@ checkOidc(is_resource($process),'Cannot start isolated schema-upgrade check.');
 $upgradeOutput=stream_get_contents($pipes[1]);fclose($pipes[1]);
 $upgradeError=stream_get_contents($pipes[2]);fclose($pipes[2]);
 checkOidc(proc_close($process)===0&&$upgradeOutput===''&&$upgradeError===''&&
- portalSchemaVersion()===28&&!participantOidcFeatureEnabled('google')&&!participantOidcRegistrationEnabled(),
+ portalSchemaVersion()===29&&!participantOidcFeatureEnabled('google')&&!participantOidcRegistrationEnabled(),
  'The isolated schema-25 upgrade must restore the OIDC schema with all flags disabled.');
 
 $temporary=sys_get_temp_dir().'/eventizer-oidc-'.bin2hex(random_bytes(8));

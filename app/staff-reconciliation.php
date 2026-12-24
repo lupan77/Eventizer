@@ -5,6 +5,18 @@ require_once __DIR__.'/staff-oidc-links.php';
 
 const STAFF_RECONCILIATION_SECONDS=86400;
 
+function staffAutomaticLegacyRevocationsUnresolved(): bool {
+ $policy=one('SELECT legacy_revocations_unresolved FROM staff_automatic_link_policy WHERE singleton');
+ if(!$policy)throw new LogicException('Politica di riconciliazione non disponibile.');
+ return flag($policy['legacy_revocations_unresolved']);
+}
+
+function staffAutomaticRevocationBlocks(int $accountId,int $userId): bool {
+ if(staffAutomaticLegacyRevocationsUnresolved())return true;
+ return one('SELECT 1 FROM audit WHERE action IN (?,?)',
+  ['blocco associazione automatica operatore #'.$userId,'blocco associazione automatica profilo #'.$accountId])!==null;
+}
+
 function staffReconciliationRoles(int $userId): array {
  $user=one('SELECT admin FROM users WHERE id=?',[$userId]);
  if(!$user)throw new DomainException('Operatore non disponibile.');
@@ -125,6 +137,11 @@ function staffReconciliationForParticipant(): ?array {
  $session=$_SESSION['participant']??null;
  if(!is_array($session)||($session['operator']??null)!==null||
   !str_starts_with((string)($session['auth_method']??''),'oidc-')||activeParticipant()===null)return null;
+ $automatic=$_SESSION['staff_reconciliation']['automatic']??null;
+ if($automatic!==null){
+  $current=automaticStaffCandidate((int)$session['account_id'],(int)$session['oidc_identity_id']);
+  return $current===$automatic?$current:null;
+ }
  $proposal=one("SELECT *,expires_at>clock_timestamp() AS unexpired FROM staff_reconciliation_proposals
   WHERE account_id=? AND identity_id=? AND status='pending' ORDER BY id DESC LIMIT 1",
   [(int)$session['account_id'],(int)($session['oidc_identity_id']??0)]);
@@ -140,6 +157,7 @@ function staffReconciliationComplete(int $proposalId,int $accountId,int $identit
   (int)($session['account_id']??0)!==$accountId||(int)($session['oidc_identity_id']??0)!==$identityId||
   ($session['operator']??null)!==null||activeParticipant()===null)return null;
  unset($_SESSION['staff_reconciliation']);
+ if(isset($pending['automatic']))return automaticStaffComplete($pending);
  return atomic(function()use($proposalId,$accountId,$identityId){
   query('SELECT pg_advisory_xact_lock(68170425)');
   $proposal=staffReconciliationProposal($proposalId,true);
@@ -155,5 +173,55 @@ function staffReconciliationComplete(int $proposalId,int $accountId,int $identit
   query('INSERT INTO audit(user_id,action) VALUES(?,?)',[$proposal['user_id'],'riconciliazione social verificata #'.$proposalId]);
   return ['link_id'=>$link,'account_id'=>$accountId,'account_version'=>(int)$proposal['account_version'],
    'identity_id'=>$identityId,'user_id'=>(int)$proposal['user_id'],'user_version'=>(int)$proposal['user_version']];
+ });
+}
+
+// An email match only selects a challenge. The operator's existing factor is mandatory.
+function automaticStaffCandidate(int $accountId,int $identityId,bool $lock=false): ?array {
+ if(staffAutomaticLegacyRevocationsUnresolved())return null;
+ $candidate=one("SELECT a.id AS account_id,a.password_version AS account_version,
+  a.identity_email,i.id AS identity_id,i.provider,i.issuer,i.subject,u.id AS user_id,u.version AS user_version
+  FROM portal_accounts a JOIN portal_external_identities i ON i.portal_account_id=a.id
+  JOIN users u ON u.identity_email=a.identity_email JOIN admin_mfa m ON m.user_id=u.id
+  WHERE a.id=? AND i.id=? AND NOT a.test_only AND NOT a.email_unverified
+   AND u.active AND NOT u.test_only AND m.secret IS NOT NULL
+   AND NOT EXISTS(SELECT 1 FROM users x WHERE x.identity_email=u.identity_email AND NOT x.test_only AND x.id<>u.id)
+   AND NOT EXISTS(SELECT 1 FROM portal_accounts x WHERE x.identity_email=a.identity_email AND NOT x.test_only AND x.id<>a.id)
+   AND NOT EXISTS(SELECT 1 FROM staff_portal_links l WHERE l.user_id=u.id OR l.portal_account_id=a.id)".
+   ($lock?' FOR UPDATE OF a,i,u,m':''),[$accountId,$identityId]);
+ if(!$candidate)return null;
+ $uid=(int)$candidate['user_id'];
+ $user=activeStaff($uid,(int)$candidate['user_version']);
+ if(!$user||!staffHasOperationalRole($user))return null;
+ if(one("SELECT 1 FROM staff_reconciliation_proposals WHERE (user_id=? OR account_id=?)
+  AND (status IN ('revoked','cancelled','completed') OR
+   (status='pending' AND (user_id<>? OR account_id<>? OR identity_id<>?)))",
+  [$uid,$accountId,$uid,$accountId,$identityId]))return null;
+ if(staffAutomaticRevocationBlocks($accountId,$uid))return null;
+ $candidate['roles']=json_encode(staffReconciliationRoles($uid),JSON_THROW_ON_ERROR);
+ $candidate['factor_hash']=staffReconciliationFactorHash($uid);
+ $candidate['id']=0;
+ return $candidate;
+}
+
+function automaticStaffComplete(array $pending): ?array {
+ return atomic(function()use($pending){
+  query('SELECT pg_advisory_xact_lock(68170425)');
+  $email=one('SELECT identity_email FROM portal_accounts WHERE id=?',[$pending['account_id']])['identity_email']??null;
+  if(!is_string($email))return null;
+  query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$email]);
+  $current=automaticStaffCandidate((int)$pending['account_id'],(int)$pending['identity_id'],true);
+  if(!$current||$current!==$pending['automatic']||!participantOidcFeatureEnabled($current['provider'],true))return null;
+  $uid=(int)$current['user_id'];
+  query("UPDATE staff_reconciliation_proposals SET
+   status=CASE WHEN expires_at<=clock_timestamp() THEN 'expired' ELSE 'completed' END,
+   status_reason=CASE WHEN expires_at<=clock_timestamp() THEN 'expired' ELSE 'automatic_verified' END,
+   completed_at=CASE WHEN expires_at>clock_timestamp() THEN clock_timestamp() ELSE NULL END
+   WHERE user_id=? AND account_id=? AND identity_id=? AND status='pending'",
+   [$uid,$current['account_id'],$current['identity_id']]);
+  $link=staffOidcBind((int)$current['account_id'],$uid);
+  query('INSERT INTO audit(user_id,action) VALUES(?,?)',[$uid,'collegamento automatico con MFA #'.$link]);
+  return ['link_id'=>$link,'account_id'=>(int)$current['account_id'],'identity_id'=>(int)$current['identity_id'],
+   'account_version'=>(int)$current['account_version'],'user_id'=>$uid,'user_version'=>(int)$current['user_version']];
  });
 }
