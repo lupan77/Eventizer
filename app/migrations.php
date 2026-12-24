@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 
-const PORTAL_SCHEMA_VERSION=28;
+const PORTAL_SCHEMA_VERSION=29;
 
 function portalSchemaVersion(): int {
  if(!one("SELECT to_regclass('amv_web.portal_schema_version') AS name")['name'])return 0;
@@ -399,6 +399,15 @@ DROP TRIGGER IF EXISTS reconciliation_link_changed ON staff_portal_links;
 CREATE TRIGGER reconciliation_link_changed AFTER INSERT OR UPDATE OR DELETE ON staff_portal_links
  FOR EACH ROW EXECUTE FUNCTION invalidate_reconciliation_link();
 SQL);
+   }
+   if($version<29){
+    query("CREATE TABLE IF NOT EXISTS staff_automatic_link_policy (
+     singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+     legacy_revocations_unresolved boolean NOT NULL
+    )");
+    query("INSERT INTO staff_automatic_link_policy(singleton,legacy_revocations_unresolved)
+     VALUES(true,EXISTS(SELECT 1 FROM audit WHERE action LIKE 'collegamento social operativo revocato #%'))
+     ON CONFLICT(singleton) DO NOTHING");
    }
    query('INSERT INTO portal_schema_version(singleton,version) VALUES(true,?)
     ON CONFLICT(singleton) DO UPDATE SET version=excluded.version',[PORTAL_SCHEMA_VERSION]);

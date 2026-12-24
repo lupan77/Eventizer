@@ -44,6 +44,14 @@ function participantOidcClient(string $provider,array $config): object {
     'changed'=>'callback-original@example.test',
     'missing'=>null,
     'linkedin'=>'callback-linkedin@example.test',
+    'auto-pending'=>'auto-pending@example.test',
+    'auto-expired'=>'auto-expired@example.test',
+    'auto-history'=>'auto-history@example.test',
+    'auto-google'=>'auto-google@example.test',
+    'auto-linkedin'=>'auto-linkedin@example.test',
+    'auto-no-auth'=>'auto-no-auth@example.test',
+    'auto-no-auth-fresh'=>'auto-no-auth@example.test',
+    'session-desk'=>'session-desk@example.test',
     'staff-new'=>'staff-new@example.test',
     'staff-history'=>'staff-history@example.test',
     'staff-linkedin'=>'staff-linkedin@example.test',
@@ -73,7 +81,8 @@ function participantOidcClient(string $provider,array $config): object {
    };
    $claims=['iss'=>$issuer,
     'sub'=>'fixture-'.(in_array($code,['staff-stale','staff-missing','staff-malformed','staff-future','staff-history-no-auth'],true)?'staff-history':
-     (in_array($code,['reconciliation-stale','reconciliation-missing','reconciliation-malformed','reconciliation-future'],true)?'reconciliation':$code)),
+     ($code==='auto-no-auth-fresh'?'auto-no-auth':
+     (in_array($code,['reconciliation-stale','reconciliation-missing','reconciliation-malformed','reconciliation-future'],true)?'reconciliation':$code))),
     'email'=>$emails[$code],'given_name'=>'Fixture','family_name'=>'Participant',
     'auth_time'=>match($code){
      'staff-stale','reconciliation-stale'=>time()-3600,
@@ -81,7 +90,7 @@ function participantOidcClient(string $provider,array $config): object {
      'staff-future','reconciliation-future'=>time()+3600,
      default=>time(),
     }];
-   if(in_array($code,['staff-missing','staff-history-no-auth','reconciliation-missing'],true))unset($claims['auth_time']);
+   if(in_array($code,['staff-missing','staff-history-no-auth','reconciliation-missing','auto-no-auth'],true))unset($claims['auth_time']);
    return (object)$claims;
   }
   public function registrationNameClaims(object $claims): array {

@@ -173,7 +173,8 @@ function audit(string $action,?int $e=null,?int $s=null): void {
 function clearStaffSession(): void {
  unset($_SESSION['uid'],$_SESSION['version'],$_SESSION['staff_test'],$_SESSION['staff_test_revision'],
   $_SESSION['pin_event'],$_SESSION['pin_epoch'],$_SESSION['pin_version'],$_SESSION['csrf'],$_SESSION['operator_scope'],
-  $_SESSION['admin_mfa_pending'],$_SESSION['admin_mfa_verified'],$_SESSION['staff_oidc'],$_SESSION['staff_oidc_link']);
+  $_SESSION['admin_mfa_pending'],$_SESSION['admin_mfa_verified'],$_SESSION['staff_oidc'],$_SESSION['staff_oidc_link'],
+  $_SESSION['staff_authenticated_at']);
 }
 function signIn(array $u,array $extra=[]): void {
  if(!isset($extra['pin_event'])&&staffRequiresMfa($u)&&($extra['admin_mfa_verified']??false)!==true)
@@ -181,6 +182,8 @@ function signIn(array $u,array $extra=[]): void {
  clearStaffSession();
  if(!session_regenerate_id(true))throw new RuntimeException('Cannot regenerate session ID.');
  $_SESSION=['uid'=>(int)$u['id'],'version'=>(int)$u['version']]+$extra+$_SESSION;
+ if(!isset($extra['operator_scope'])&&!isset($extra['staff_oidc'])&&!isset($extra['pin_event']))
+  $_SESSION['staff_authenticated_at']=time();
 }
 function csrfSessionKey(): string {return ($GLOBALS['area']??null)==='public'?'participant_csrf':'csrf';}
 function csrfToken(): string {return $_SESSION[csrfSessionKey()]??=bin2hex(random_bytes(24));}

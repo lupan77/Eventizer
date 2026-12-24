@@ -4,6 +4,7 @@ defined('AMV') || exit;
 require_once __DIR__.'/event-registration-roles.php';
 
 function staffOidcReconciliationDryRun(): array {
+ require_once __DIR__.'/staff-reconciliation.php';
  $report=['linked'=>[],'automatic'=>[],'manual'=>[],'conflicts'=>[],'local_only'=>[]];
  $users=rows('SELECT u.id,u.identity_email,u.active,l.id AS link_id,l.portal_account_id,
   a.email_unverified,a.test_only AS account_test,
@@ -32,8 +33,16 @@ function staffOidcReconciliationDryRun(): array {
   $conflict=$duplicates||count($candidates)!==1||!flag($user['active']);
   foreach($candidates as $candidate)
    $conflict=$conflict||$candidate['linked_user']!==null||flag($candidate['email_unverified']);
-  $report[$conflict?'conflicts':'manual'][]=['user_id'=>$id,
-   'candidate_account_ids'=>array_map('intval',array_column($candidates,'id'))];
+  $entry=['user_id'=>$id,'candidate_account_ids'=>array_map('intval',array_column($candidates,'id'))];
+  if($conflict){$report['conflicts'][]=$entry;continue;}
+  $identityIds=array_map('intval',array_column(rows(
+   'SELECT id FROM portal_external_identities WHERE portal_account_id=? ORDER BY id',[$candidates[0]['id']]),'id'));
+  $eligible=array_values(array_filter($identityIds,fn($identityId)=>
+   automaticStaffCandidate((int)$candidates[0]['id'],$identityId)!==null));
+  if($eligible){
+   $entry['candidate_identity_ids']=$eligible;
+   $report['automatic'][]=$entry;
+  }else $report['manual'][]=$entry;
  }
  return $report;
 }

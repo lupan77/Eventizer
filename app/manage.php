@@ -59,6 +59,8 @@ function revokeManagedStaffLink(int $linkId,int $accountId,int $userId,int $acto
   $link=one('DELETE FROM staff_portal_links WHERE id=? AND portal_account_id=? AND user_id=? RETURNING id',
    [$linkId,$accountId,$userId]);
   if(!$link)throw new DomainException('Collegamento non più disponibile. Richiedi una verifica assistita.');
+  audit('blocco associazione automatica operatore #'.$userId);
+  audit('blocco associazione automatica profilo #'.$accountId);
   audit('collegamento social operativo revocato #'.$linkId);
  });
 }
@@ -136,8 +138,10 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
     }else error(403,'Seleziona esplicitamente un profilo o un utente operativo.');
     amvRedirect('admin-user',['i'=>$identityId]+$listParams);
    }
-   $choices='<p>Seleziona esplicitamente il profilo o l’utente operativo. La stessa email non prova che siano collegati. '.
-    'La proposta non abilita l’accesso: il partecipante dovrà dimostrare un accesso recente al provider e il possesso della MFA operativa esistente.</p><ul class=list>';
+   $choices='<p>Un candidato univoco può collegarsi con accesso recente al provider e MFA operativa preesistente, se non ci sono conflitti o revoche. La sola email non concede privilegi.</p>';
+   if(staffAutomaticLegacyRevocationsUnresolved())
+    $choices.='<p class=alert>Le revoche storiche non identificano entrambi gli account: usa la verifica assistita per evitare collegamenti revocati.</p>';
+   $choices.='<ul class=list>';
    foreach($profiles as $item){
     $choices.='<li>'.a('admin-user','Profilo #'.$item['id'].' · '.$item['first_name'].' '.$item['last_name'].
      (flag($item['test_only'])?' · Test':''),['i'=>$identityId,'a'=>$item['id']]+$listParams).
@@ -158,6 +162,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
       ($item['linked_account']?'Collegato al profilo #'.$item['linked_account']:'Collegamento non verificato')).'</small></li>';
    }
    $choices.='</ul>';
+   $choices.='<details><summary>Gestisci eccezioni e proposte precedenti</summary>';
    if($profiles&&!$testAdmin)
     $choices.='<p>Se l’operatore storico ha un indirizzo diverso, cerca esplicitamente il suo ID; la ricerca non prova il collegamento.</p>'.
      post('admin-user',['i'=>$identityId]+$listParams).'<input type=hidden name=action value=find-reconciliation-operator>'.
@@ -208,6 +213,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
      button('Revoca proposta','secondary').'</form>';
     $choices.='</section>';
    }
+   $choices.='</details>';
    page('Seleziona account',heading('Seleziona account','Amministrazione').'<section class=surface>'.$choices.'</section>');
    return;
    }

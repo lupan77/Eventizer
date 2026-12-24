@@ -109,11 +109,17 @@ function participantOidcRecentlyAuthenticated(array $account): bool {
 function participantOidcStaffLinkPending(): ?array {
  $pending=$_SESSION['staff_oidc_link']??null;
  $user=me();
- if(!is_array($pending)||!$user||!standard()||!staffRequiresMfa($user)||
+ if(!is_array($pending)||!$user||!standard()||!staffHasOperationalRole($user)||
   (int)($pending['user_id']??0)!==(int)$user['id']||
   (int)($pending['version']??-1)!==(int)($_SESSION['version']??-2)||
   (int)($pending['expires']??0)<=time()||
   !is_string($pending['reference']??null)||!preg_match('/\A[a-f0-9]{48}\z/',$pending['reference'])){
+  unset($_SESSION['staff_oidc_link']);
+  return null;
+ }
+ if(!staffRequiresMfa($user)&&(!is_int($pending['authenticated_at']??null)||
+  $pending['authenticated_at']!==($_SESSION['staff_authenticated_at']??null)||
+  $pending['authenticated_at']<time()-ADMIN_MFA_LIFETIME)){
   unset($_SESSION['staff_oidc_link']);
   return null;
  }
@@ -122,8 +128,17 @@ function participantOidcStaffLinkPending(): ?array {
 
 function participantOidcStaffLinkPage(bool $isPost): void {
  $user=me();
- if(!$user||!standard()||!staffRequiresMfa($user))error(403,'Accesso operativo non disponibile.');
+ if(!$user||!standard()||!staffHasOperationalRole($user))error(403,'Accesso operativo non disponibile.');
  $pending=participantOidcStaffLinkPending();
+ if($pending===null&&!staffRequiresMfa($user)){
+  $authenticated=$_SESSION['staff_authenticated_at']??null;
+  if(isset($_SESSION['staff_oidc'])||!is_int($authenticated)||$authenticated<time()-ADMIN_MFA_LIFETIME)
+   error(403,'È necessario un accesso operativo locale recente. Accedi nuovamente e riprova.');
+  $pending=['user_id'=>(int)$user['id'],'version'=>(int)$_SESSION['version'],
+   'reference'=>bin2hex(random_bytes(24)),'expires'=>min(time()+ADMIN_MFA_LIFETIME,$authenticated+ADMIN_MFA_LIFETIME),
+   'authenticated_at'=>$authenticated];
+  $_SESSION['staff_oidc_link']=$pending;
+ }
  if($isPost){
   if($pending!==null)error(400,'Scegli un provider per continuare.');
   $matches=array_filter(staffPasswordMatches(strtolower(trim($user['email'])),inputPassword('password')),
@@ -181,11 +196,11 @@ function participantReconciliationPending(string $stage): ?array {
 }
 
 function participantReconciliationPage(bool $isPost): void {
+ if($isPost&&field('action',16)==='continue')participantReconciliationContinue();
  $proposal=staffReconciliationForParticipant();
  if(!$proposal){
-  unset($_SESSION['staff_reconciliation']);
   flash('La proposta non è disponibile. Il tuo accesso partecipante rimane attivo.');
-  amvRedirect('participant-home');
+  participantReconciliationContinue();
  }
  $pending=$_SESSION['staff_reconciliation']??null;
  $message='';
@@ -200,7 +215,7 @@ function participantReconciliationPage(bool $isPost): void {
    $result=staffReconciliationComplete((int)$proposal['id'],(int)$proposal['account_id'],(int)$proposal['identity_id']);
    if(!$result){
     flash('La proposta è cambiata o scaduta. Il tuo accesso partecipante rimane attivo.');
-    amvRedirect('participant-home');
+    participantReconciliationContinue($pending['return']??null);
    }
    $user=activeStaff($result['user_id'],$result['user_version']);
    $binding=['link_id'=>$result['link_id'],'account_id'=>$result['account_id'],
@@ -214,6 +229,10 @@ function participantReconciliationPage(bool $isPost): void {
    revokeOperatorToken();
    signIn($user+['version'=>$result['user_version']],['staff_oidc'=>$binding,'admin_mfa_verified'=>true]);
    setParticipantSession($account,['id'=>$result['user_id'],'version'=>$result['user_version']]);
+   if(!empty($pending['return']['event_id'])){
+    $return=$pending['return'];
+    continueParticipantSignIn((int)$return['event_id'],$return['route'],$return['invite']??null,$return['room']??null);
+   }
    flash('Collegamento operativo verificato.');
    amvRedirect('areas');
   }
@@ -229,10 +248,11 @@ function participantReconciliationPage(bool $isPost): void {
  $content='<p>'.h('Ruoli proposti: '.staffReconciliationRolesText($roles)).'</p>'.
   '<p>La richiesta non modifica le iscrizioni prive di identità verificata.</p>';
  if($mfa){
-  $content.='<p>Inserisci un codice della MFA operativa già configurata; non è possibile configurare o sostituire il fattore qui.</p>'.
+  $content='<p>Inserisci il codice della tua app di autenticazione per accedere alle aree operative.</p>'.
    post('participant-oidc-reconcile').'<input type=hidden name=action value=verify>'.
    in('Codice MFA operativo','code','','text',true,'autocomplete=one-time-code maxlength=64').
-   button('Verifica e collega').'</form>';
+   button('Accedi').'</form>'.post('participant-oidc-reconcile').
+   '<input type=hidden name=action value=continue>'.button('Continua come partecipante','secondary').'</form>';
  }else{
   $content.='<p>Per continuare, accedi nuovamente al provider già associato al profilo.</p>'.
    post('participant-oidc-start').'<input type=hidden name=action value=reconcile>'.
@@ -256,10 +276,9 @@ function participantReconciliationCallback(array $attempt,object $claims): never
  elseif($attempt['provider']!==$proposal['provider']||$claims->iss!==$proposal['issuer']||$claims->sub!==$proposal['subject'])
   $reason='identity_mismatch';
  if($reason!==null){
-  unset($_SESSION['staff_reconciliation']);
   participantOidcStaffLinkDiagnostic($attempt['provider'],'rejected',$reason);
   flash('Non è stato possibile verificare l’identità o un accesso recente al provider. La richiesta resta in attesa; il tuo accesso partecipante rimane attivo.');
-  amvRedirect('participant-home');
+  participantReconciliationContinue();
  }
  $_SESSION['staff_reconciliation']['stage']='mfa';
  amvRedirect('participant-oidc-reconcile');
@@ -292,6 +311,10 @@ function participantOidcStart(bool $isPost): never {
    !hash_equals($_SESSION['staff_reconciliation']['reference'],field('reference',48)))
    error(403,'Richiesta di riconciliazione scaduta. Riprova.');
  }
+ participantOidcAuthorize($provider,$action,$source,$linkPending,$reconciliation);
+}
+
+function participantOidcAuthorize(string $provider,string $action,string $source,?array $linkPending,?array $reconciliation): never {
  $binding=participantOidcBrowserBinding();
  $ip=$_SERVER['REMOTE_ADDR']??'';
  if(!rateAttempt('participant-oidc-session',$binding,10)||
@@ -310,6 +333,7 @@ function participantOidcStart(bool $isPost): never {
   ($reconciliation!==null?['staff_reconciliation'=>$_SESSION['staff_reconciliation']['reference'],'started_at'=>time()]:
    participantOidcReturnContext());
  if($linkPending!==null||$reconciliation!==null){$action='login';$source='participant-login';}
+ $context['started_at']??=time();
  $attemptExpires=time()+PARTICIPANT_OIDC_ATTEMPT_SECONDS;
  atomic(function()use($binding,$provider,$action,$source,$authorization,$context,$attemptExpires){
   query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$binding]);
@@ -352,6 +376,9 @@ function participantOidcCompleteStaffLink(array $attempt,object $claims): never 
   $identity=one('SELECT id,portal_account_id FROM portal_external_identities
    WHERE provider=? AND issuer=? AND subject=?',[$attempt['provider'],$claims->iss,$claims->sub]);
   if(!$identity)throw new DomainException('Il provider non è collegato a un profilo partecipante. Richiedi una verifica assistita.');
+  query('SELECT pg_advisory_xact_lock(68170425)');
+  if(staffAutomaticRevocationBlocks((int)$identity['portal_account_id'],(int)$user['id']))
+   throw new DomainException('Collegamento non disponibile. Richiedi una verifica assistita.');
   staffOidcBind((int)$identity['portal_account_id'],(int)$user['id']);
   if(!one('SELECT 1 FROM portal_external_identities WHERE id=? AND portal_account_id=?
    AND provider=? AND issuer=? AND subject=? FOR UPDATE',
@@ -359,7 +386,9 @@ function participantOidcCompleteStaffLink(array $attempt,object $claims): never 
    throw new DomainException('Identità non più disponibile. Richiedi una verifica assistita.');
   $current=one('SELECT id,admin FROM users WHERE id=? AND version=? AND active AND NOT test_only FOR UPDATE',
    [$user['id'],$_SESSION['version']]);
-  if(!$current||!staffRequiresMfa($current))throw new DomainException('Abilitazione non più disponibile.');
+  if(!$current||!staffHasOperationalRole($current)||
+   (staffRequiresMfa($current)&&($_SESSION['admin_mfa_verified']??false)!==true))
+   throw new DomainException('Abilitazione non più disponibile.');
   audit('collegamento accesso social operativo');
  });}catch(DomainException $exception){
   participantOidcStaffLinkDiagnostic($attempt['provider'],'rejected','link_conflict_or_unavailable');
@@ -378,11 +407,19 @@ function participantOidcStaffLinkDiagnostic(string $provider,string $outcome,str
  error_log('AMV OIDC staff link: provider='.$provider.' outcome='.$outcome.' reason='.$reason);
 }
 
-function participantReconciliationFailure(string $provider,string $reason): never {
+function participantReconciliationContinue(?array $return=null): never {
+ $return??=$_SESSION['staff_reconciliation']['return']??null;
  unset($_SESSION['staff_reconciliation']);
+ if(is_array($return)&&!empty($return['event_id']))
+  continueParticipantSignIn((int)$return['event_id'],$return['route']??'participant-enrol',
+   $return['invite']??null,$return['room']??null);
+ amvRedirect('participant-home');
+}
+
+function participantReconciliationFailure(string $provider,string $reason): never {
  participantOidcStaffLinkDiagnostic($provider,'rejected',$reason);
  flash('Verifica del provider non completata. La richiesta resta in attesa e il tuo accesso partecipante rimane attivo.');
- amvRedirect('participant-home');
+ participantReconciliationContinue();
 }
 
 function participantOidcConsumeAttempt(string $state,string $provider): ?array {
@@ -517,7 +554,10 @@ function participantOidcCallback(string $provider,bool $isPost): never {
  }
  if($identity=participantOidcSignIn($provider,$issuer,$subject)){
   participantOidcRestoreReturnContext(participantOidcAttemptContext($attempt));
-  completeParticipantSignIn($identity,null,'oidc-'.$provider);
+  $context=participantOidcAttemptContext($attempt);
+  $login=$attempt['action']==='login'?['provider'=>$provider,'return'=>$context,
+   'fresh'=>participantOidcRecentAuthReason($claims,$context['started_at']??null)===null]:null;
+  completeParticipantSignIn($identity,null,'oidc-'.$provider,null,false,$login);
  }
  if(participantOidcIdentityAccount($provider,$issuer,$subject)){
   flash('Questo metodo di accesso non è disponibile. Continua con email Eventizer.');
@@ -814,4 +854,23 @@ function participantOidcAdminPage(bool $isPost): void {
    '<button class=secondary'.(!$ready&&!$enabled?' disabled':'').'>'.($enabled?'Disattiva':($ready?'Attiva':'Configura prima')).'</button></form></section>';
  }
  page('Autenticazione',$body);
+}
+
+function startAutomaticStaffLogin(array $identity,array $login): void {
+ $provider=$login['provider'];
+ $context=$login['return'];
+ $fresh=$login['fresh'];
+ $proposal=staffReconciliationForParticipant();
+ $candidate=automaticStaffCandidate((int)$identity['id'],(int)$identity['external_identity_id']);
+ if(!$candidate&&$proposal&&one('SELECT 1 FROM users WHERE id=? AND identity_email=?',[$proposal['user_id'],$identity['identity_email']]))
+  $candidate=$proposal;
+ if($candidate){
+  $pending=['proposal_id'=>(int)$candidate['id'],'account_id'=>(int)$identity['id'],
+   'identity_id'=>(int)$identity['external_identity_id'],'reference'=>bin2hex(random_bytes(24)),
+   'expires'=>time()+ADMIN_MFA_LIFETIME,'stage'=>$fresh?'mfa':'start','return'=>$context];
+  if(!$candidate['id'])$pending['automatic']=$candidate;
+  $_SESSION['staff_reconciliation']=$pending;
+  if(!$fresh)participantOidcAuthorize($provider,'reconcile','participant-oidc-reconcile',null,$candidate);
+  amvRedirect('participant-oidc-reconcile');
+ }
 }
