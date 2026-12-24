@@ -42,7 +42,7 @@ if(($argv[1]??'')==='--promotion'){
 checkStaffLink(!one("SELECT to_regnamespace('amv_web') AS name")['name'],'Use an empty PostgreSQL database.');
 atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
 $db->exec('SET search_path TO amv_web, pg_catalog');
-checkStaffLink(migratePortalSchema()&&PORTAL_SCHEMA_VERSION===27,'Clean installation must migrate to version 27.');
+checkStaffLink(migratePortalSchema()&&PORTAL_SCHEMA_VERSION===28,'Clean installation must migrate to version 28.');
 $db->exec('DROP TABLE staff_portal_links');
 query('UPDATE portal_schema_version SET version=26');
 $account=linkAccount('same@example.test');
@@ -119,6 +119,7 @@ checkStaffLink(!one('SELECT id FROM staff_portal_links WHERE id=?',[$otherLink])
 
 $promoted=linkAccount('promotion@example.test');
 linkSocial($promoted,'subject-promotion');
+$participantVersion=one('SELECT password_version FROM portal_accounts WHERE id=?',[$promoted])['password_version'];
 $promotionEvent=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at)
  VALUES('Promotion event','promotion-event','Venue','',now()+interval '1 day',now()+interval '2 days') RETURNING id")['id'];
 $promotionConflict=(int)one("INSERT INTO events(title,slug,venue,description,start_at,end_at)
@@ -142,6 +143,17 @@ $promotion=one('SELECT u.id,u.password_hash,u.admin,u.active,l.id AS link_id FRO
  JOIN staff_portal_links l ON l.user_id=u.id WHERE l.portal_account_id=?',[$promoted]);
 checkStaffLink($promotion&&$promotion['password_hash']===null&&flag($promotion['admin'])&&flag($promotion['active']),
  'A new active social administrator must be atomically linked without a password.');
+checkStaffLink(one('SELECT password_version FROM portal_accounts WHERE id=?',[$promoted])['password_version']===$participantVersion,
+ 'An explicit social promotion must not revoke the existing participant session.');
+$deskProfile=linkAccount('desk-promotion@example.test');
+linkSocial($deskProfile,'subject-desk-promotion');
+$deskUser=linkUser('desk-promotion@example.test');
+atomic(fn()=>staffOidcBind($deskProfile,$deskUser));
+query('INSERT INTO desks(user_id,event_id) VALUES(?,?)',[$deskUser,$promotionEvent]);
+[$deskStatus,,$deskError]=$runPromotion($admin,$deskProfile,(string)$deskProfile);
+checkStaffLink($deskStatus===0&&flag(one('SELECT admin FROM users WHERE id=?',[$deskUser])['admin'])&&
+ one('SELECT password_hash FROM users WHERE id=?',[$deskUser])['password_hash']===null,
+ 'A linked social Desk operator must be promotable to admin without requiring a password: '.$deskError);
 checkStaffLink(one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=? AND admin_staff',
  [$promotionEvent,$promoted])&&one('SELECT 1 FROM people WHERE id=? AND portal_account_id IS NULL',[$promotionOrphan])&&
  !one('SELECT 1 FROM people WHERE event_id=? AND portal_account_id=?',[$promotionConflict,$promoted])&&
@@ -163,4 +175,16 @@ checkStaffLink($status!==0&&!one('SELECT id FROM users WHERE identity_email=?',[
 [$status]=$runPromotion($eligible,$legacy,(string)$legacy);
 checkStaffLink(!one('SELECT id FROM staff_portal_links WHERE portal_account_id=?',[$legacy]),
  'A non-administrator must not grant roles or bind a profile.');
+$duplicateUser=linkUser('duplicate@example.test');
+$report=atomic(function()use($db){
+ $db->exec('SET TRANSACTION READ ONLY');
+ return staffOidcReconciliationDryRun();
+});
+$ids=static fn(array $entries): array=>array_column($entries,'user_id');
+checkStaffLink(in_array((int)$promotion['id'],$ids($report['linked']),true)&&
+ in_array($legacyUser,$ids($report['manual']),true)&&
+ in_array($duplicateUser,$ids($report['conflicts']),true)&&
+ in_array($eligible,$ids($report['local_only']),true)&&$report['automatic']===[]&&
+ !migratePortalSchema()&&!one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$legacyUser]),
+ 'The read-only schema-27 report must classify existing links and candidates without inventing evidence or changing data.');
 echo "Staff OIDC links integration: OK\n";

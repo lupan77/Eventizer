@@ -393,8 +393,10 @@ $localBooking=one("INSERT INTO people(event_id,first_name,last_name,email,badge,
  RETURNING id,first_name,last_name,email,registered,eligible,badge_kind",[$existing,bin2hex(random_bytes(16)),$localProfile]);
 $localIdentity=(int)one("SELECT id FROM portal_identities WHERE email='local-role@example.test'")['id'];
 $localChooser=rolesRequest('manage',(string)$localIdentity);
-checkRoles(str_contains($localChooser,'Profilo #'.$localProfile)&&str_contains($localChooser,'Operatore #'.$localUser),
- 'An identity with unlinked profile and operator must offer explicit choices.');
+checkRoles(str_contains($localChooser,'Profilo #'.$localProfile)&&str_contains($localChooser,'Operatore #'.$localUser)&&
+ str_contains($localChooser,'Provider: nessuno')&&str_contains($localChooser,'Profilo non verificato')&&
+ str_contains($localChooser,'MFA non configurata')&&str_contains($localChooser,'Collegamento non verificato'),
+ 'An identity with unlinked profile and operator must show explicit choices and verification status.');
 rolesRequest('local-operator',(string)$localUser,(string)$otherId);
 $localAfter=one('SELECT name,email,password_hash,version FROM users WHERE id=?',[$localUser]);
 checkRoles($localAfter['name']==='Operatore Storico'&&$localAfter['password_hash']==='local-hash'&&

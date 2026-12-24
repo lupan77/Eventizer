@@ -130,7 +130,7 @@ checkOidc(!one("SELECT to_regnamespace('amv_web') AS name")['name'],'Use an empt
 atomic(fn()=>$db->exec(require __DIR__.'/../app/schema.php'));
 $db->exec('SET search_path TO amv_web, pg_catalog');
 migratePortalSchema();
-checkOidc(PORTAL_SCHEMA_VERSION===27&&
+checkOidc(PORTAL_SCHEMA_VERSION===28&&
  one("SELECT allow_registration FROM portal_oidc_settings WHERE singleton")!==null,
  'A clean install must create the OIDC schema with registration disabled.');
 checkOidc(!participantOidcFeatureEnabled('google')&&!participantOidcRegistrationEnabled(),
@@ -148,7 +148,7 @@ checkOidc(is_resource($process),'Cannot start isolated schema-upgrade check.');
 $upgradeOutput=stream_get_contents($pipes[1]);fclose($pipes[1]);
 $upgradeError=stream_get_contents($pipes[2]);fclose($pipes[2]);
 checkOidc(proc_close($process)===0&&$upgradeOutput===''&&$upgradeError===''&&
- portalSchemaVersion()===27&&!participantOidcFeatureEnabled('google')&&!participantOidcRegistrationEnabled(),
+ portalSchemaVersion()===28&&!participantOidcFeatureEnabled('google')&&!participantOidcRegistrationEnabled(),
  'The isolated schema-25 upgrade must restore the OIDC schema with all flags disabled.');
 
 $temporary=sys_get_temp_dir().'/eventizer-oidc-'.bin2hex(random_bytes(8));
@@ -639,13 +639,29 @@ try{
   'An OIDC login must bind its participant session to the exact linked identity.');
  query('INSERT INTO users(name,email,active) VALUES(?,?,true)',
   ['Promoted participant',$newProfile['identity_email']]);
- checkOidc(participantOidcSignIn('google','https://accounts.google.com','new-subject')===null,
-  'A linked participant identity must stop authenticating after promotion to an operational account.');
- checkOidc(activeParticipant()===null,
-  'An existing social participant session must be invalidated when the account becomes operational.');
+ $returning=participantOidcSignIn('google','https://accounts.google.com','new-subject');
+ checkOidc((int)$returning['id']===(int)$newProfile['id']&&activeParticipant()===$newProfile['identity_email']&&
+  $_SESSION['participant']['operator']===null&&!isset($_SESSION['uid']),
+  'An existing social identity keeps participant access without inheriting operator privileges.');
+ $otherProfile=one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+  VALUES('NEW-PARTICIPANT@example.test','Other','Person',false) RETURNING id");
+ $event=one("INSERT INTO events(title,slug,venue,description,start_at,end_at)
+  VALUES('Collision','oidc-collision','Venue','',now()+interval '1 day',now()+interval '2 days') RETURNING id");
+ foreach([[$newProfile['id'],'Own'],[$otherProfile['id'],'Other'],[null,'Legacy']] as [$ownerId,$name])
+  query('INSERT INTO people(event_id,first_name,last_name,email,badge,registered,portal_account_id)
+   VALUES(?,?,?,?,?,true,?)',[$event['id'],$name,'Person',$newProfile['identity_email'],bin2hex(random_bytes(16)),$ownerId]);
+ [$ownerSql,$ownerArgs]=participantBookingOwner($newProfile['identity_email']);
+ $visible=rows('SELECT p.first_name FROM people p WHERE p.event_id=? AND '.$ownerSql,
+  [$event['id'],...$ownerArgs]);
+ checkOidc($visible===[['first_name'=>'Own']]&&
+  (int)participantEventAccount($newProfile['identity_email'],false)['id']===(int)$newProfile['id'],
+  'An OIDC session must not expose another profile or an unverified legacy booking sharing the email.');
  query('UPDATE users SET active=false WHERE identity_email=?',[$newProfile['identity_email']]);
- checkOidc(activeParticipant()===null,
-  'Disabling an operational account must not restore its previous social participant session.');
+ checkOidc(activeParticipant()===$newProfile['identity_email'],'A separate operator does not own the participant session.');
+ query('UPDATE portal_accounts SET email_unverified=true WHERE id=?',[$newProfile['id']]);
+ checkOidc(activeParticipant()===null&&participantOidcSignIn('google','https://accounts.google.com','new-subject')===null,
+  'An unverified participant must lose social access.');
+ query('UPDATE portal_accounts SET email_unverified=false WHERE id=?',[$newProfile['id']]);
  $_SESSION=[];
 
  $classic=one("INSERT INTO portal_accounts(email,first_name,last_name,announcements,email_unverified)

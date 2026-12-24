@@ -20,9 +20,9 @@ function activeParticipant(bool $renew=false): ?string {
   $provider=substr($authMethod,5);
   $externalIdentityId=(int)($identity['oidc_identity_id']??0);
   if(!in_array($provider,['microsoft','google','linkedin'],true)||$externalIdentityId<1||
-   !one('SELECT 1 FROM portal_external_identities WHERE id=? AND portal_account_id=? AND provider=?',
-    [$externalIdentityId,$identity['account_id'],$provider])||
-   one('SELECT 1 FROM users WHERE identity_email=? LIMIT 1',[$identity['email']])){
+   !one('SELECT 1 FROM portal_external_identities i JOIN portal_accounts a ON a.id=i.portal_account_id
+    WHERE i.id=? AND i.portal_account_id=? AND i.provider=? AND NOT a.email_unverified AND NOT a.test_only',
+    [$externalIdentityId,$identity['account_id'],$provider])){
    unset($_SESSION['participant']);
    return null;
   }
@@ -70,6 +70,7 @@ function clearParticipantSession(): void {
   $_SESSION['participant_after_staff'],$_SESSION['participant_csrf'],$_SESSION['participant_password'],$_SESSION['password_reset'],
   $_SESSION['operating_password_return'],$_SESSION['participant_oidc_registrations'],$_SESSION['participant_oidc_pending_links'],
   $_SESSION['participant_oidc_merge_login'],$_SESSION['participant_oidc_merge_proposals']);
+ unset($_SESSION['staff_reconciliation']);
 }
 
 function setParticipantSession(array $account,?array $operator=null,string $authMethod='email'): void {
@@ -144,6 +145,14 @@ function participantEventContext(?array $event): string {
 }
 
 function participantBookingOwner(string $address): array {
+ $session=$_SESSION['participant']??null;
+ if(is_array($session)&&
+  (str_starts_with((string)($session['auth_method']??''),'oidc-')||isset($_SESSION['staff_oidc']))&&
+  ($session['email']??null)===$address&&isset($session['account_id'])&&
+  (isset($_SESSION['staff_oidc'])||one('SELECT 1 FROM users WHERE identity_email=? UNION ALL
+   SELECT 1 FROM portal_accounts WHERE identity_email=? AND id<>? AND NOT test_only LIMIT 1',
+   [$address,$address,(int)$session['account_id']])))
+  return ['p.portal_account_id=?',[(int)$session['account_id']]];
  return ['(EXISTS(SELECT 1 FROM portal_accounts owner WHERE owner.id=p.portal_account_id AND owner.identity_email=?
   AND NOT owner.test_only) OR (p.portal_account_id IS NULL AND lower(btrim(p.email))=? AND
   NOT EXISTS(SELECT 1 FROM portal_accounts owner WHERE owner.identity_email=lower(btrim(p.email))
@@ -157,13 +166,14 @@ function participantSessionIsTest(): bool {
 function participantEvents(string $address,int $eventId=0,bool $history=false): array {
  $where=$eventId?' AND e.id=?':'';
  [$owner,$parameters]=participantBookingOwner($address);
- $scope=$history?"((NOT e.test_only AND $owner) OR (e.test_only AND EXISTS(
+ $includeHistory=$history&&$owner!=='p.portal_account_id=?';
+ $scope=$includeHistory?"((NOT e.test_only AND $owner) OR (e.test_only AND EXISTS(
   SELECT 1 FROM portal_accounts verified WHERE verified.identity_email=? AND NOT verified.test_only
    AND NOT verified.email_unverified AND verified.verified_at IS NOT NULL
    AND ((p.portal_account_id IS NULL AND lower(btrim(p.email))=verified.identity_email) OR EXISTS(
     SELECT 1 FROM portal_accounts linked WHERE linked.id=p.portal_account_id
      AND linked.identity_email=verified.identity_email)))))":"NOT e.test_only AND $owner";
- if($history)$parameters[]=$address;
+ if($includeHistory)$parameters[]=$address;
  if($eventId)$parameters[]=$eventId;
  return rows("SELECT e.*,bool_or(p.checked_in IS NOT NULL) AS attended,bool_or(p.sharing) AS sharing_enabled,
   (SELECT hash FROM event_social_images WHERE event_id=e.id) AS social_image_hash,
@@ -188,7 +198,12 @@ function participantHasEventBooking(array $event,string $identity): bool {
 }
 
 function participantEventAccount(string $address,bool $testEvent): ?array {
- return participantMayAccessEvent($testEvent)?portalAccount($address,$testEvent):null;
+ if(!participantMayAccessEvent($testEvent))return null;
+ $session=$_SESSION['participant']??null;
+ if(is_array($session)&&($session['email']??null)===$address&&isset($session['account_id']))
+  return one('SELECT * FROM portal_accounts WHERE id=? AND identity_email=? AND NOT test_only',
+   [(int)$session['account_id'],$address]);
+ return portalAccount($address,false);
 }
 
 function startStaffSignIn(string $address,array $user,array $context): never {
@@ -640,7 +655,7 @@ function participantPortal(string $route,bool $isPost): void {
   return;
  }
  if(in_array($route,['participant-profile','participant-photo','participant-email-preference'],true)){
-  $account=portalAccount($identity,false)??error(404,'Profilo non disponibile.');
+  $account=participantEventAccount($identity,false)??error(404,'Profilo non disponibile.');
   if($route==='participant-photo'){
    if($isPost)error(405,'Operazione non disponibile.');
    serveParticipantPhoto($account);
@@ -653,8 +668,13 @@ function participantPortal(string $route,bool $isPost): void {
   if($isPost)amvRedirect('participant-profile');
   if($pending=pendingStaffEvent($identity))amvRedirect('participant-staff-questions',['e'=>$pending['id']]);
   $items=participantEvents($identity,0,true);
+  $reconciliation=function_exists('staffReconciliationForParticipant')?staffReconciliationForParticipant():null;
+  $notice=$reconciliation?'<section class=surface><h2>Richiesta di accesso operativo</h2><p>'.
+   h(staffReconciliationRolesText(json_decode($reconciliation['roles'],true,flags:JSON_THROW_ON_ERROR))).
+   '</p><p>Per continuare sono necessari un nuovo accesso al provider e la MFA operativa già configurata.</p>'.
+   a('participant-oidc-reconcile','Esamina richiesta',[],'button secondary').'</section>':'';
   page('I miei eventi','<div class=participant-area><div class=participant-area-header><h1>I miei eventi</h1></div>'.
-   participantEventList($items).eventWaitlistSummary($identity).'</div>');
+   $notice.participantEventList($items).eventWaitlistSummary($identity).'</div>');
   return;
  }
  if(in_array($route,['participant-cancel','participant-sharing','participant-ticket','participant-ticket-view','participant-wallet','participant-agenda','participant-address-book','participant-address-book-logo','participant-feedback','participant-ticket-resend','participant-staff-questions','participant-gamification','participant-gamification-ranking','participant-gamification-room'],true)){

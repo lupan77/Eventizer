@@ -47,12 +47,23 @@ function participantOidcClient(string $provider,array $config): object {
     'staff-new'=>'staff-new@example.test',
     'staff-history'=>'staff-history@example.test',
     'staff-linkedin'=>'staff-linkedin@example.test',
+    'staff-desk'=>'staff-desk@example.test',
+    'staff-sponsor'=>'staff-sponsor@example.test',
+    'promote-microsoft'=>'promote-microsoft@example.test',
+    'promote-google'=>'promote-google@example.test',
+    'promote-linkedin'=>'promote-linkedin@example.test',
     'staff-conflict'=>'staff-conflict@example.test',
     'staff-stale'=>'staff-history@example.test',
     'staff-missing'=>'staff-history@example.test',
     'staff-malformed'=>'staff-history@example.test',
     'staff-future'=>'staff-history@example.test',
     'staff-history-no-auth'=>'staff-history@example.test',
+    'reconciliation'=>'reconciliation@example.test',
+    'reconciliation-stale'=>'reconciliation@example.test',
+    'reconciliation-missing'=>'reconciliation@example.test',
+    'reconciliation-malformed'=>'reconciliation@example.test',
+    'reconciliation-future'=>'reconciliation@example.test',
+    'reconciliation-wrong'=>'reconciliation@example.test',
    ];
    if(!array_key_exists($code,$emails))throw new DomainException('Invalid fixture code.');
    $issuer=match($this->provider){
@@ -61,15 +72,16 @@ function participantOidcClient(string $provider,array $config): object {
     default=>'https://login.microsoftonline.com/tenant/v2.0',
    };
    $claims=['iss'=>$issuer,
-    'sub'=>'fixture-'.(in_array($code,['staff-stale','staff-missing','staff-malformed','staff-future','staff-history-no-auth'],true)?'staff-history':$code),
+    'sub'=>'fixture-'.(in_array($code,['staff-stale','staff-missing','staff-malformed','staff-future','staff-history-no-auth'],true)?'staff-history':
+     (in_array($code,['reconciliation-stale','reconciliation-missing','reconciliation-malformed','reconciliation-future'],true)?'reconciliation':$code)),
     'email'=>$emails[$code],'given_name'=>'Fixture','family_name'=>'Participant',
     'auth_time'=>match($code){
-     'staff-stale'=>time()-3600,
-     'staff-malformed'=>(string)time(),
-     'staff-future'=>time()+3600,
+     'staff-stale','reconciliation-stale'=>time()-3600,
+     'staff-malformed','reconciliation-malformed'=>(string)time(),
+     'staff-future','reconciliation-future'=>time()+3600,
      default=>time(),
     }];
-   if(in_array($code,['staff-missing','staff-history-no-auth'],true))unset($claims['auth_time']);
+   if(in_array($code,['staff-missing','staff-history-no-auth','reconciliation-missing'],true))unset($claims['auth_time']);
    return (object)$claims;
   }
   public function registrationNameClaims(object $claims): array {

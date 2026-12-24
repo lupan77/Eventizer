@@ -79,11 +79,12 @@ function adminMfaState(int $uid): ?array {
   FROM admin_mfa WHERE user_id=?',[$uid]);
 }
 
-function verifyAdminMfa(int $uid,int $version,string $code,?string $newSecret,string $resetCode): ?array {
- return atomic(function()use($uid,$version,$code,$newSecret,$resetCode){
+function verifyAdminMfa(int $uid,int $version,string $code,?string $newSecret,string $resetCode,bool $existingOnly=false): ?array {
+ if($existingOnly&&$newSecret!==null)throw new LogicException('La riconciliazione richiede un fattore già configurato.');
+ return atomic(function()use($uid,$version,$code,$newSecret,$resetCode,$existingOnly){
   // Serialize enrollment, code consumption and CLI reset on the same account row.
   $user=one('SELECT id,admin FROM users WHERE id=? AND version=? AND active AND NOT test_only FOR UPDATE',[$uid,$version]);
-  if(!$user||!staffRequiresMfa($user))
+  if(!$user||(!$existingOnly&&!staffRequiresMfa($user)))
    return null;
   $state=adminMfaState($uid);
   if($newSecret!==null){

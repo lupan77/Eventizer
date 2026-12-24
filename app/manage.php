@@ -2,6 +2,7 @@
 declare(strict_types=1);
 defined('AMV') || exit;
 require_once __DIR__.'/staff-oidc-links.php';
+require_once __DIR__.'/staff-reconciliation.php';
 
 function eventDeletionChallenge(int $eventId,int $adminId): string {
  $code=(string)random_int(10000000,99999999);
@@ -68,21 +69,35 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
  $testAdmin=flag($actor['test_only']);
  $listPage=$identityId?id('pagina'):0;
  $listParams=$listPage?['pagina'=>$listPage]:[];
+ $candidate=$identityId?id('candidato'):0;
+ if($candidate)$listParams['candidato']=$candidate;
  $identityTabs='';
  if($identityId){
   $identity=one('SELECT email FROM portal_identities WHERE id=?',[$identityId])??error(404,'Utente non trovato.');
   if(!$accountId&&!$uid){
-   $profiles=rows('SELECT id,first_name,last_name,test_only FROM portal_accounts WHERE identity_email=? AND (NOT CAST(? AS boolean) OR test_only) ORDER BY id',
+   $profiles=rows("SELECT a.id,a.first_name,a.last_name,a.test_only,a.email_unverified,
+    (SELECT string_agg(i.provider,', ' ORDER BY i.provider) FROM portal_external_identities i WHERE i.portal_account_id=a.id) AS providers,
+    (SELECT l.user_id FROM staff_portal_links l WHERE l.portal_account_id=a.id) AS linked_user,
+    EXISTS(SELECT 1 FROM people p WHERE p.portal_account_id=a.id AND p.registered AND p.eligible
+     AND (p.assigned_staff OR p.registration_kind='staff')) AS staff
+    FROM portal_accounts a WHERE a.identity_email=? AND (NOT CAST(? AS boolean) OR a.test_only) ORDER BY a.id",
     [$identity['email'],(int)$testAdmin]);
-   $operators=rows('SELECT id,name,test_only FROM users WHERE identity_email=? AND (NOT CAST(? AS boolean) OR test_only) ORDER BY id',
-    [$identity['email'],(int)$testAdmin]);
+   $operators=rows('SELECT u.id,u.name,u.identity_email,u.test_only,u.admin,u.active,
+    (SELECT l.portal_account_id FROM staff_portal_links l WHERE l.user_id=u.id) AS linked_account,
+    EXISTS(SELECT 1 FROM admin_mfa m WHERE m.user_id=u.id AND m.secret IS NOT NULL) AS mfa,
+    EXISTS(SELECT 1 FROM event_organizers o WHERE o.user_id=u.id) AS organizer,
+    EXISTS(SELECT 1 FROM desks d WHERE d.user_id=u.id) AS desk,
+    EXISTS(SELECT 1 FROM sponsor_users s WHERE s.user_id=u.id) AS sponsor
+    FROM users u WHERE (u.identity_email=? OR u.id=?) AND (NOT CAST(? AS boolean) OR u.test_only) ORDER BY u.id',
+    [$identity['email'],$candidate,(int)$testAdmin]);
    $context=$_GET['contesto']??null;
    if($context==='reale'||$context==='prova'){
     $scope=$context==='prova';
     $profiles=array_values(array_filter($profiles,static fn($item)=>flag($item['test_only'])===$scope));
     $operators=array_values(array_filter($operators,static fn($item)=>flag($item['test_only'])===$scope));
    }
-   if(count($profiles)+count($operators)===1){
+   if(count($profiles)+count($operators)===1&&
+    (!$profiles||empty($profiles[0]['providers'])||$profiles[0]['linked_user']!==null)){
     if($profiles)$accountId=(int)$profiles[0]['id'];
     else $uid=(int)$operators[0]['id'];
    }elseif(count($profiles)===1&&count($operators)===1&&
@@ -90,15 +105,110 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
       [$profiles[0]['id'],$operators[0]['id']])){
     $accountId=(int)$profiles[0]['id'];
    }else{
-   if($saving)error(403,'Seleziona esplicitamente un profilo o un utente operativo.');
-   $choices='<p>Seleziona esplicitamente il profilo o l’utente operativo. La stessa email non prova che siano collegati.</p><ul class=list>';
-   foreach($profiles as $item)
+   if($saving){
+    $action=field('action');
+    if($action==='find-reconciliation-operator'){
+     $candidateId=filter_var($_POST['candidate_user_id']??null,FILTER_VALIDATE_INT);
+     if(!$candidateId||!one('SELECT 1 FROM users WHERE id=? AND NOT test_only',[$candidateId]))
+      throw new DomainException('Operatore non disponibile.');
+     amvRedirect('admin-user',['i'=>$identityId,'candidato'=>$candidateId]+($listPage?['pagina'=>$listPage]:[]));
+    }elseif($action==='propose-reconciliation'){
+     $identityChoice=filter_var($_POST['external_identity_id']??null,FILTER_VALIDATE_INT);
+     $userChoice=filter_var($_POST['operator_id']??null,FILTER_VALIDATE_INT);
+     $identityRow=$identityChoice?one('SELECT i.id FROM portal_external_identities i JOIN portal_accounts a ON a.id=i.portal_account_id
+      WHERE i.id=? AND a.identity_email=? AND NOT a.test_only',[$identityChoice,$identity['email']]):null;
+     $operatorRow=$userChoice?one('SELECT id FROM users WHERE id=? AND (identity_email=? OR id=?) AND NOT test_only',
+      [$userChoice,$identity['email'],$candidate]):null;
+     if(!$identityRow||!$operatorRow||($_POST['verified_history']??null)!=='1')
+      throw new DomainException('Seleziona esplicitamente identità e operatore e conferma la verifica storica.');
+     staffReconciliationCreate((int)$actor['id'],(int)($_SESSION['version']??-1),
+      (int)$identityChoice,(int)$userChoice,field('verification_reference',960),field('mfa_code',64));
+     flash('Proposta registrata. Non sono stati assegnati privilegi.');
+    }elseif($action==='revoke-reconciliation'){
+     $proposalId=filter_var($_POST['proposal_id']??null,FILTER_VALIDATE_INT);
+     if(!$proposalId||!one('SELECT 1 FROM staff_reconciliation_proposals p
+      WHERE p.id=? AND (EXISTS(SELECT 1 FROM portal_accounts a WHERE a.id=p.account_id AND a.identity_email=?)
+       OR EXISTS(SELECT 1 FROM users u WHERE u.id=p.user_id AND u.identity_email=?))',
+      [$proposalId,$identity['email'],$identity['email']]))
+      throw new DomainException('Proposta non disponibile.');
+     staffReconciliationRevoke((int)$proposalId,(int)$actor['id'],(int)($_SESSION['version']??-1),field('mfa_code',64));
+     flash('Proposta revocata.');
+    }else error(403,'Seleziona esplicitamente un profilo o un utente operativo.');
+    amvRedirect('admin-user',['i'=>$identityId]+$listParams);
+   }
+   $choices='<p>Seleziona esplicitamente il profilo o l’utente operativo. La stessa email non prova che siano collegati. '.
+    'La proposta non abilita l’accesso: il partecipante dovrà dimostrare un accesso recente al provider e il possesso della MFA operativa esistente.</p><ul class=list>';
+   foreach($profiles as $item){
     $choices.='<li>'.a('admin-user','Profilo #'.$item['id'].' · '.$item['first_name'].' '.$item['last_name'].
-     (flag($item['test_only'])?' · Test':''),['i'=>$identityId,'a'=>$item['id']]+$listParams).'</li>';
-   foreach($operators as $item)
+     (flag($item['test_only'])?' · Test':''),['i'=>$identityId,'a'=>$item['id']]+$listParams).
+     '<small>'.h('Provider: '.($item['providers']??'nessuno').' · '.
+      (flag($item['email_unverified'])?'Profilo non verificato':'Profilo verificato').' · '.
+      (flag($item['staff'])?'Staff assegnato · ':'').
+      ($item['linked_user']?'Collegato all’operatore #'.$item['linked_user']:'Collegamento non verificato')).'</small></li>';
+   }
+   foreach($operators as $item){
+    $roles=[];
+    foreach(['admin'=>'Administrator','organizer'=>'Organizer','desk'=>'Desk','sponsor'=>'Sponsor'] as $key=>$label)
+     if(flag($item[$key]))$roles[]=$label;
     $choices.='<li>'.a('admin-user','Operatore #'.$item['id'].' · '.$item['name'].
-     (flag($item['test_only'])?' · Test':''),['i'=>$identityId,'u'=>$item['id']]+$listParams).'</li>';
-   page('Seleziona account',heading('Seleziona account','Amministrazione').'<section class=surface>'.$choices.'</ul></section>');
+     (flag($item['test_only'])?' · Test':''),($item['identity_email']===$identity['email']?['i'=>$identityId]:[])+['u'=>$item['id']]+$listParams).
+     '<small>'.h('Ruoli: '.($roles?implode(', ',$roles):'nessuno').' · '.
+      (flag($item['active'])?'Attivo':'Disattivato').' · MFA '.
+      (flag($item['mfa'])?'configurata':'non configurata').' · '.
+      ($item['linked_account']?'Collegato al profilo #'.$item['linked_account']:'Collegamento non verificato')).'</small></li>';
+   }
+   $choices.='</ul>';
+   if($profiles&&!$testAdmin)
+    $choices.='<p>Se l’operatore storico ha un indirizzo diverso, cerca esplicitamente il suo ID; la ricerca non prova il collegamento.</p>'.
+     post('admin-user',['i'=>$identityId]+$listParams).'<input type=hidden name=action value=find-reconciliation-operator>'.
+     in('ID operatore storico','candidate_user_id','','number',true,'min=1').button('Cerca operatore','secondary').'</form>';
+   $identities=rows('SELECT i.id,i.provider,a.id AS account_id FROM portal_external_identities i
+    JOIN portal_accounts a ON a.id=i.portal_account_id WHERE a.identity_email=? AND NOT a.test_only ORDER BY a.id,i.id',
+    [$identity['email']]);
+   if($identities&&$operators&&!$testAdmin){
+    $choices.='<h2>Proponi riconciliazione verificata</h2><p>Verifica l’assegnazione storica con il responsabile dell’organizzazione tramite un canale già noto. Non basarti su nome o email. L’operatore deve avere già configurato la MFA.</p>'.
+     post('admin-user',['i'=>$identityId]+$listParams).'<input type=hidden name=action value=propose-reconciliation>'.
+     '<fieldset><legend>Identità social del profilo</legend>';
+    foreach($identities as $external)
+     $choices.='<label class=toggle><input type=radio name=external_identity_id required value="'.h($external['id']).'">'.
+      h('Profilo #'.$external['account_id'].' · '.$external['provider'].' · identità #'.$external['id']).'</label>';
+    $choices.='</fieldset><fieldset><legend>Operatore storico</legend>';
+    foreach($operators as $item){
+     if(flag($item['test_only']))continue;
+     $choices.='<label class=toggle><input type=radio name=operator_id required value="'.h($item['id']).'">'.
+      h('Operatore #'.$item['id'].' · '.$item['name'].' · '.staffReconciliationRolesText(staffReconciliationRoles((int)$item['id'])).
+       ' · MFA '.(flag($item['mfa'])?'configurata':'assente')).'</label>';
+    }
+    $choices.='</fieldset>'.in('Riferimento interno della verifica','verification_reference','','text',true,'maxlength=240').
+     '<label class=toggle><input type=checkbox name=verified_history value=1 required>Ho verificato l’assegnazione storica con il responsabile tramite un canale già noto.</label>'.
+     in('Codice MFA amministratore','mfa_code','','text',true,'autocomplete=one-time-code maxlength=64').
+     button('Registra proposta').'</form>';
+   }
+   $proposals=rows("SELECT p.id,p.account_id,p.user_id,p.provider,p.roles,p.verification_reference,p.expires_at,p.status,p.status_reason,
+    p.expires_at>clock_timestamp() AS unexpired
+    FROM staff_reconciliation_proposals p WHERE
+    (EXISTS(SELECT 1 FROM portal_accounts a WHERE a.id=p.account_id AND a.identity_email=?)
+     OR EXISTS(SELECT 1 FROM users u WHERE u.id=p.user_id AND u.identity_email=?)) ORDER BY p.id DESC LIMIT 20",
+    [$identity['email'],$identity['email']]);
+   foreach($proposals as $proposal){
+    $roles=json_decode($proposal['roles'],true,flags:JSON_THROW_ON_ERROR);
+    $displayStatus=$proposal['status']==='pending'&&!flag($proposal['unexpired'])?'expired':$proposal['status'];
+    $reasons=['user_changed'=>'operatore o approvatore modificato','account_changed'=>'profilo modificato',
+     'identity_changed'=>'identità modificata','factor_changed'=>'fattore MFA modificato',
+     'role_changed'=>'ruoli modificati','link_changed'=>'collegamento modificato',
+     'requirements_changed'=>'requisiti non più soddisfatti','expired'=>'scaduta','admin_revoked'=>'revocata'];
+    $choices.='<section><h2>Proposta #'.h($proposal['id']).'</h2><p>'.h('Profilo #'.$proposal['account_id'].
+     ' · Operatore #'.$proposal['user_id'].' · '.$proposal['provider'].' · '.staffReconciliationRolesText($roles).
+     ' · Riferimento: '.$proposal['verification_reference'].' · Scadenza: '.$proposal['expires_at'].
+     ' · Stato: '.$displayStatus.(isset($reasons[$proposal['status_reason']??''])?' · '.$reasons[$proposal['status_reason']]:'')).'</p>';
+    if($displayStatus==='pending')$choices.=
+     post('admin-user',['i'=>$identityId]+$listParams).'<input type=hidden name=action value=revoke-reconciliation>'.
+     '<input type=hidden name=proposal_id value="'.h($proposal['id']).'">'.
+     in('Codice MFA amministratore','mfa_code','','text',true,'autocomplete=one-time-code maxlength=64').
+     button('Revoca proposta','secondary').'</form>';
+    $choices.='</section>';
+   }
+   page('Seleziona account',heading('Seleziona account','Amministrazione').'<section class=surface>'.$choices.'</section>');
    return;
    }
   }
@@ -275,8 +385,13 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
     if((int)one('SELECT count(*) AS n FROM portal_accounts WHERE identity_email=? AND NOT test_only',[$identityEmail])['n']!==1||
        one('SELECT id FROM users WHERE identity_email=? AND NOT test_only LIMIT 1',[$identityEmail]))
      throw new DomainException('Account o operatori duplicati. Richiedi una verifica assistita.');
-    $socialPromotion=!flag($lockedAccount['email_unverified'])&&$active&&($isAdmin||$organizerIds)&&
+    $socialPromotion=!flag($lockedAccount['email_unverified'])&&$active&&($isAdmin||$organizerIds||$deskIds||$standIds)&&
      one('SELECT id FROM portal_external_identities WHERE portal_account_id=? LIMIT 1 FOR SHARE',[$account['id']])!==null;
+    if($socialPromotion&&$selectedAccount!==(string)$account['id'])
+     throw new DomainException('Seleziona nuovamente il profilo esplicito prima di salvare i ruoli.');
+   }elseif($uid&&$profileRoles&&$active&&($isAdmin||$organizerIds||$deskIds||$standIds)){
+    $socialPromotion=one('SELECT id FROM portal_external_identities WHERE portal_account_id=? LIMIT 1 FOR SHARE',
+     [$account['id']])!==null;
     if($socialPromotion&&$selectedAccount!==(string)$account['id'])
      throw new DomainException('Seleziona nuovamente il profilo esplicito prima di salvare i ruoli.');
    }
@@ -298,7 +413,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
     if($socialPromotion)staffOidcBind((int)$account['id'],$uid);
    }
    $staff['id']=$uid;
-   if($activating&&$account)
+   if($activating&&$account&&!$socialPromotion)
     query('UPDATE portal_accounts SET password_version=password_version+1 WHERE id=?',[$account['id']]);
    if($profileRoles&&$isAdmin&&$active)$enrollmentConflicts=syncAdminEventRegistrations(userId:$uid);
    elseif($lockedAccount&&flag($current['admin']??false)&&flag($current['active']??false))

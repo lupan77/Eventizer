@@ -89,7 +89,7 @@ function me(): ?array {
   if(isset($_SESSION['pin_event']))$user['admin']=false;
   elseif(staffRequiresMfa($user)&&($_SESSION['admin_mfa_verified']??false)!==true)$user=null;
   if($user&&isset($_SESSION['staff_oidc'])&&
-   (!staffRequiresMfa($user)||!staffOidcBindingValid((int)$user['id'],$_SESSION['staff_oidc']))){
+   (!staffHasOperationalRole($user)||!staffOidcBindingValid((int)$user['id'],$_SESSION['staff_oidc']))){
    $user=null;
    clearStaffSession();
   }
@@ -115,6 +115,14 @@ function hasOrganizerEvents(int $uid): bool {
 }
 function staffRequiresMfa(array $user): bool {
  return flag($user['admin'])||hasOrganizerEvents((int)$user['id']);
+}
+function staffHasOperationalRole(array $user): bool {
+ if(staffRequiresMfa($user))return true;
+ return one('SELECT 1 FROM desks d JOIN events e ON e.id=d.event_id
+  WHERE d.user_id=? AND NOT e.test_only
+  UNION ALL SELECT 1 FROM sponsor_users su JOIN sponsors s ON s.id=su.sponsor_id
+   JOIN events e ON e.id=s.event_id WHERE su.user_id=? AND s.active AND NOT e.test_only LIMIT 1',
+  [(int)$user['id'],(int)$user['id']])!==null;
 }
 function standard(): bool {return !isset($_SESSION['pin_event']);}
 function admin(): array {
