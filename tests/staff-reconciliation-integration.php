@@ -73,10 +73,10 @@ $autoIdentity=(int)one("INSERT INTO portal_external_identities(portal_account_id
 query("INSERT INTO admin_mfa(user_id,secret,last_counter,recovery_hashes) VALUES(?,?,0,'[]')",
  [$autoUser,sealAdminMfaSecret($autoUser,str_repeat('c',20))]);
 $report=staffOidcReconciliationDryRun();
-checkReconciliation(in_array(['user_id'=>$autoUser,'candidate_account_ids'=>[$autoAccount],
- 'candidate_identity_ids'=>[$autoIdentity]],$report['automatic'],true)&&
+checkReconciliation(in_array(['user_id'=>$autoUser,'candidate_account_ids'=>[$autoAccount]],$report['manual'],true)&&
+ $report['automatic']===[]&&
  !one('SELECT 1 FROM staff_portal_links WHERE user_id=?',[$autoUser]),
- 'The dry run must report an MFA challenge candidate without creating a verified link.');
+ 'The dry run must report an email match for independent review, not as an automatic link.');
 $_SESSION=['uid'=>$approver,'version'=>0];
 
 $newCode=static function()use($approver): string {

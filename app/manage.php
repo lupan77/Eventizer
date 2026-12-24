@@ -115,18 +115,10 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
       throw new DomainException('Operatore non disponibile.');
      amvRedirect('admin-user',['i'=>$identityId,'candidato'=>$candidateId]+($listPage?['pagina'=>$listPage]:[]));
     }elseif($action==='propose-reconciliation'){
-     $identityChoice=filter_var($_POST['external_identity_id']??null,FILTER_VALIDATE_INT);
-     $userChoice=filter_var($_POST['operator_id']??null,FILTER_VALIDATE_INT);
-     $identityRow=$identityChoice?one('SELECT i.id FROM portal_external_identities i JOIN portal_accounts a ON a.id=i.portal_account_id
-      WHERE i.id=? AND a.identity_email=? AND NOT a.test_only',[$identityChoice,$identity['email']]):null;
-     $operatorRow=$userChoice?one('SELECT id FROM users WHERE id=? AND (identity_email=? OR id=?) AND NOT test_only',
-      [$userChoice,$identity['email'],$candidate]):null;
-     if(!$identityRow||!$operatorRow||($_POST['verified_history']??null)!=='1')
-      throw new DomainException('Seleziona esplicitamente identità e operatore e conferma la verifica storica.');
-     staffReconciliationCreate((int)$actor['id'],(int)($_SESSION['version']??-1),
-      (int)$identityChoice,(int)$userChoice,field('verification_reference',960),field('mfa_code',64));
-     flash('Proposta registrata. Non sono stati assegnati privilegi.');
+     throw new DomainException('Riconciliazione sospesa: serve una verifica indipendente dell’identità.');
     }elseif($action==='revoke-reconciliation'){
+     if(isset($_SESSION['staff_oidc']))
+      throw new DomainException('Per revocare una proposta precedente usa una sessione amministrativa locale.');
      $proposalId=filter_var($_POST['proposal_id']??null,FILTER_VALIDATE_INT);
      if(!$proposalId||!one('SELECT 1 FROM staff_reconciliation_proposals p
       WHERE p.id=? AND (EXISTS(SELECT 1 FROM portal_accounts a WHERE a.id=p.account_id AND a.identity_email=?)
@@ -138,9 +130,9 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
     }else error(403,'Seleziona esplicitamente un profilo o un utente operativo.');
     amvRedirect('admin-user',['i'=>$identityId]+$listParams);
    }
-   $choices='<p>Un candidato univoco può collegarsi con accesso recente al provider e MFA operativa preesistente, se non ci sono conflitti o revoche. La sola email non concede privilegi.</p>';
+   $choices='<p>La sola email non concede privilegi. I collegamenti storici non verificati richiedono una verifica indipendente; le proposte precedenti sono sospese.</p>';
    if(staffAutomaticLegacyRevocationsUnresolved())
-    $choices.='<p class=alert>Le revoche storiche non identificano entrambi gli account: usa la verifica assistita per evitare collegamenti revocati.</p>';
+    $choices.='<p class=alert>Le revoche storiche non identificano entrambi gli account: non creare nuovi collegamenti senza una procedura verificata.</p>';
    $choices.='<ul class=list>';
    foreach($profiles as $item){
     $choices.='<li>'.a('admin-user','Profilo #'.$item['id'].' · '.$item['first_name'].' '.$item['last_name'].
@@ -167,28 +159,6 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
     $choices.='<p>Se l’operatore storico ha un indirizzo diverso, cerca esplicitamente il suo ID; la ricerca non prova il collegamento.</p>'.
      post('admin-user',['i'=>$identityId]+$listParams).'<input type=hidden name=action value=find-reconciliation-operator>'.
      in('ID operatore storico','candidate_user_id','','number',true,'min=1').button('Cerca operatore','secondary').'</form>';
-   $identities=rows('SELECT i.id,i.provider,a.id AS account_id FROM portal_external_identities i
-    JOIN portal_accounts a ON a.id=i.portal_account_id WHERE a.identity_email=? AND NOT a.test_only ORDER BY a.id,i.id',
-    [$identity['email']]);
-   if($identities&&$operators&&!$testAdmin){
-    $choices.='<h2>Proponi riconciliazione verificata</h2><p>Verifica l’assegnazione storica con il responsabile dell’organizzazione tramite un canale già noto. Non basarti su nome o email. L’operatore deve avere già configurato la MFA.</p>'.
-     post('admin-user',['i'=>$identityId]+$listParams).'<input type=hidden name=action value=propose-reconciliation>'.
-     '<fieldset><legend>Identità social del profilo</legend>';
-    foreach($identities as $external)
-     $choices.='<label class=toggle><input type=radio name=external_identity_id required value="'.h($external['id']).'">'.
-      h('Profilo #'.$external['account_id'].' · '.$external['provider'].' · identità #'.$external['id']).'</label>';
-    $choices.='</fieldset><fieldset><legend>Operatore storico</legend>';
-    foreach($operators as $item){
-     if(flag($item['test_only']))continue;
-     $choices.='<label class=toggle><input type=radio name=operator_id required value="'.h($item['id']).'">'.
-      h('Operatore #'.$item['id'].' · '.$item['name'].' · '.staffReconciliationRolesText(staffReconciliationRoles((int)$item['id'])).
-       ' · MFA '.(flag($item['mfa'])?'configurata':'assente')).'</label>';
-    }
-    $choices.='</fieldset>'.in('Riferimento interno della verifica','verification_reference','','text',true,'maxlength=240').
-     '<label class=toggle><input type=checkbox name=verified_history value=1 required>Ho verificato l’assegnazione storica con il responsabile tramite un canale già noto.</label>'.
-     in('Codice MFA amministratore','mfa_code','','text',true,'autocomplete=one-time-code maxlength=64').
-     button('Registra proposta').'</form>';
-   }
    $proposals=rows("SELECT p.id,p.account_id,p.user_id,p.provider,p.roles,p.verification_reference,p.expires_at,p.status,p.status_reason,
     p.expires_at>clock_timestamp() AS unexpired
     FROM staff_reconciliation_proposals p WHERE
@@ -206,7 +176,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
      ' · Operatore #'.$proposal['user_id'].' · '.$proposal['provider'].' · '.staffReconciliationRolesText($roles).
      ' · Riferimento: '.$proposal['verification_reference'].' · Scadenza: '.$proposal['expires_at'].
      ' · Stato: '.$displayStatus.(isset($reasons[$proposal['status_reason']??''])?' · '.$reasons[$proposal['status_reason']]:'')).'</p>';
-    if($displayStatus==='pending')$choices.=
+    if($displayStatus==='pending'&&!isset($_SESSION['staff_oidc']))$choices.=
      post('admin-user',['i'=>$identityId]+$listParams).'<input type=hidden name=action value=revoke-reconciliation>'.
      '<input type=hidden name=proposal_id value="'.h($proposal['id']).'">'.
      in('Codice MFA amministratore','mfa_code','','text',true,'autocomplete=one-time-code maxlength=64').

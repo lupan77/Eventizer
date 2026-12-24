@@ -250,7 +250,7 @@ function createCollaudoParticipant(string $address,array $profile,string $hash):
  });
 }
 
-function completeParticipantSignIn(array $account,?array $registration=null,string $authMethod='email',?array $pendingLink=null,bool $newAccount=false,?array $socialLogin=null): never {
+function completeParticipantSignIn(array $account,?array $registration=null,string $authMethod='email',?array $pendingLink=null,bool $newAccount=false): never {
  $eventId=(int)($_SESSION['participant_return_event']??0);
  $destination=$_SESSION['participant_return_route']??'participant-enrol';
  $invite=$_SESSION['participant_return_invite']??null;
@@ -259,7 +259,6 @@ function completeParticipantSignIn(array $account,?array $registration=null,stri
  clearStaffSession();
  session_regenerate_id(true);
  setParticipantSession($account,null,$authMethod);
- if($socialLogin!==null)startAutomaticStaffLogin($account,$socialLogin);
  if($pendingLink!==null){
   $_SESSION['participant_oidc_pending_links'][$pendingLink['reference']]=$pendingLink;
   $_SESSION['participant_return_event']=$eventId;
@@ -669,13 +668,8 @@ function participantPortal(string $route,bool $isPost): void {
   if($isPost)amvRedirect('participant-profile');
   if($pending=pendingStaffEvent($identity))amvRedirect('participant-staff-questions',['e'=>$pending['id']]);
   $items=participantEvents($identity,0,true);
-  $reconciliation=function_exists('staffReconciliationForParticipant')?staffReconciliationForParticipant():null;
-  $notice=$reconciliation?'<section class=surface><h2>Richiesta di accesso operativo</h2><p>'.
-   h(staffReconciliationRolesText(json_decode($reconciliation['roles'],true,flags:JSON_THROW_ON_ERROR))).
-   '</p><p>Per continuare sono necessari un nuovo accesso al provider e la MFA operativa già configurata.</p>'.
-   a('participant-oidc-reconcile','Esamina richiesta',[],'button secondary').'</section>':'';
   page('I miei eventi','<div class=participant-area><div class=participant-area-header><h1>I miei eventi</h1></div>'.
-   $notice.participantEventList($items).eventWaitlistSummary($identity).'</div>');
+   participantEventList($items).eventWaitlistSummary($identity).'</div>');
   return;
  }
  if(in_array($route,['participant-cancel','participant-sharing','participant-ticket','participant-ticket-view','participant-wallet','participant-agenda','participant-address-book','participant-address-book-logo','participant-feedback','participant-ticket-resend','participant-staff-questions','participant-gamification','participant-gamification-ranking','participant-gamification-room'],true)){
