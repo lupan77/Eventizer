@@ -86,13 +86,14 @@ function me(): ?array {
  $user=activeStaff((int)$_SESSION['uid'],(int)$_SESSION['version']);
  if(!$user&&isset($_SESSION['staff_oidc']))clearStaffSession();
  if($user){
-  if(isset($_SESSION['pin_event']))$user['admin']=false;
-  elseif(staffRequiresMfa($user)&&($_SESSION['admin_mfa_verified']??false)!==true)$user=null;
-  if($user&&isset($_SESSION['staff_oidc'])&&
-   (!staffHasOperationalRole($user)||!staffOidcBindingValid((int)$user['id'],$_SESSION['staff_oidc']))){
+  if(isset($_SESSION['staff_oidc'])&&
+   (isset($_SESSION['pin_event'])||isset($_SESSION['operator_scope'])||!staffHasOperationalRole($user)||
+    !staffOidcBindingValid((int)$user['id'],$_SESSION['staff_oidc']))){
    $user=null;
    clearStaffSession();
-  }
+  }elseif(isset($_SESSION['pin_event']))$user['admin']=false;
+  elseif(!isset($_SESSION['staff_oidc'])&&staffRequiresMfa($user)&&
+   ($_SESSION['admin_mfa_verified']??false)!==true)$user=null;
  }
  return $user;
 }
@@ -177,7 +178,11 @@ function clearStaffSession(): void {
   $_SESSION['staff_authenticated_at']);
 }
 function signIn(array $u,array $extra=[]): void {
- if(!isset($extra['pin_event'])&&staffRequiresMfa($u)&&($extra['admin_mfa_verified']??false)!==true)
+ $federated=array_key_exists('staff_oidc',$extra);
+ if($federated&&(isset($extra['pin_event'])||isset($extra['operator_scope'])||
+  !staffHasOperationalRole($u)||!staffOidcBindingValid((int)$u['id'],$extra['staff_oidc'])))
+  throw new LogicException('A federated session requires a valid operational link.');
+ if(!$federated&&!isset($extra['pin_event'])&&staffRequiresMfa($u)&&($extra['admin_mfa_verified']??false)!==true)
   throw new LogicException('Privileged sessions require a verified second factor.');
  clearStaffSession();
  if(!session_regenerate_id(true))throw new RuntimeException('Cannot regenerate session ID.');

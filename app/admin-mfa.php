@@ -153,12 +153,12 @@ function beginAdminMfa(array $user,array $context): never {
 function finishAdminMfa(array $user,array $context): never {
  if($context['route']==='oidc-staff'){
   $binding=$context['binding']??null;
-  if(!staffRequiresMfa($user)||!staffOidcBindingValid((int)$user['id'],$binding))
+  if(!staffHasOperationalRole($user)||!staffOidcBindingValid((int)$user['id'],$binding))
    error(403,'Collegamento non più disponibile. Accedi di nuovo.');
   $account=one('SELECT * FROM portal_accounts WHERE id=? AND password_version=? AND NOT test_only',
    [(int)$binding['account_id'],(int)$binding['account_version']]);
   if(!$account)error(403,'Profilo non più disponibile. Accedi di nuovo.');
-  signIn($user,['admin_mfa_verified'=>true,'staff_oidc'=>$binding]);
+  signIn($user,['staff_oidc'=>$binding]);
   setParticipantSession($account,['id'=>(int)$user['id'],'version'=>(int)$user['version']]);
   $return=$context['return'];
   continueParticipantSignIn((int)$return['event_id'],$return['route'],$return['invite'],$return['room']);
@@ -190,6 +190,12 @@ function adminMfaRecoveryPage(array $codes=[]): void {
 
 function adminMfaPage(bool $isPost): void {
  $pending=$_SESSION['admin_mfa_pending']??null;
+ if(is_array($pending)&&($pending['context']['route']??null)==='oidc-staff'&&
+  ($pending['expires']??0)>time()&&
+  ($federated=activeStaff((int)$pending['id'],(int)$pending['version']))&&
+  staffHasOperationalRole($federated)&&
+  staffOidcBindingValid((int)$pending['id'],$pending['context']['binding']??null))
+  finishAdminMfa($federated+['version'=>(int)$pending['version']],$pending['context']);
  if(!$pending||$pending['expires']<=time()||
   !($user=activeStaff($pending['id'],$pending['version']))||!staffRequiresMfa($user)||
   (($pending['context']['route']??null)==='oidc-staff'&&

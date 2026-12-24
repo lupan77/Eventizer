@@ -291,6 +291,7 @@ function participantOidcStart(bool $isPost): never {
   error(503,'Questo accesso non è disponibile.');
  $action=field('action',16);
  if(!in_array($action,['login','register','staff-link','reconcile'],true))error(400,'Operazione non disponibile.');
+ if($action==='reconcile')error(403,'La riconciliazione richiede una verifica indipendente. Contatta un amministratore.');
  if($action==='register'&&!participantOidcRegistrationEnabled())
   error(503,'La registrazione con questo provider non è disponibile.');
  $source=field('source',32);
@@ -512,7 +513,7 @@ function participantOidcCallback(string $provider,bool $isPost): never {
  if($staffLink)
   participantOidcCompleteStaffLink($attempt,$claims);
  if($reconciliation)
-  participantReconciliationCallback($attempt,$claims);
+  participantReconciliationFailure($provider,'independent_verification_required');
  $sessionParticipant=$_SESSION['participant']??null;
  if(is_array($sessionParticipant)){
   if(($sessionParticipant['operator']??null)!==null){
@@ -541,8 +542,6 @@ function participantOidcCallback(string $provider,bool $isPost): never {
    'event_id'=>(int)($context['event_id']??0),'route'=>$context['route']??'participant-enrol',
    'invite'=>$context['invite']??null,'room'=>$context['room']??null,
   ];
-  if(staffRequiresMfa($staff))
-   beginAdminMfa($staff,['route'=>'oidc-staff','binding'=>$binding,'return'=>$return]);
   if(!staffOidcBindingValid((int)$staff['id'],$binding)||!staffHasOperationalRole($staff))
    throw new DomainException('Abilitazione non più disponibile.');
   $account=one('SELECT * FROM portal_accounts WHERE id=? AND password_version=? AND NOT test_only AND NOT email_unverified',
@@ -554,10 +553,7 @@ function participantOidcCallback(string $provider,bool $isPost): never {
  }
  if($identity=participantOidcSignIn($provider,$issuer,$subject)){
   participantOidcRestoreReturnContext(participantOidcAttemptContext($attempt));
-  $context=participantOidcAttemptContext($attempt);
-  $login=$attempt['action']==='login'?['provider'=>$provider,'return'=>$context,
-   'fresh'=>participantOidcRecentAuthReason($claims,$context['started_at']??null)===null]:null;
-  completeParticipantSignIn($identity,null,'oidc-'.$provider,null,false,$login);
+  completeParticipantSignIn($identity,null,'oidc-'.$provider);
  }
  if(participantOidcIdentityAccount($provider,$issuer,$subject)){
   flash('Questo metodo di accesso non è disponibile. Continua con email Eventizer.');
@@ -752,7 +748,10 @@ function participantOidcClearAttempts(): void {
 }
 
 function participantOidcRoute(string $route,bool $isPost): void {
- if($route==='participant-oidc-reconcile'){participantReconciliationPage($isPost);return;}
+ if($route==='participant-oidc-reconcile'){
+  flash('La riconciliazione richiede una verifica indipendente. Contatta un amministratore.');
+  participantReconciliationContinue();
+ }
  if($route==='participant-oidc-start'){participantOidcStart($isPost);return;}
  if($route==='participant-oidc-staff-link'){participantOidcStaffLinkPage($isPost);return;}
  if(in_array($route,['participant-oidc-link-start','participant-oidc-link-confirm','participant-oidc-unlink'],true))

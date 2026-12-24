@@ -59,6 +59,7 @@ function participantOidcClient(string $provider,array $config): object {
     'staff-sponsor'=>'staff-sponsor@example.test',
     'promote-microsoft'=>'promote-microsoft@example.test',
     'promote-google'=>'promote-google@example.test',
+    'promote-google-organizer'=>'promote-google-organizer@example.test',
     'promote-linkedin'=>'promote-linkedin@example.test',
     'staff-conflict'=>'staff-conflict@example.test',
     'staff-stale'=>'staff-history@example.test',

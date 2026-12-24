@@ -191,7 +191,7 @@ function staffAreas(bool $isPost=false): void {
   routeEvent(['id'=>$stand['event_id'],'slug'=>$stand['slug']]);
   $html.='<article class=surface>'.sponsorMark($stand,'stand-logo',(int)$stand['event_id']).'<p>'.h($stand['title']).'</p>'.a('stand','Apri area sponsor',['s'=>$stand['id'],'e'=>$stand['event_id']],'button').'</article>';
  }
- if(staffHasOperationalRole($u))
+ if(staffHasOperationalRole($u)&&!isset($_SESSION['staff_oidc']))
   $html.='<article class=surface><h2>Accesso social operativo</h2>'.
    '<p>Collega un profilo partecipante già associato a un provider.</p>'.
    a('participant-oidc-staff-link','Collega profilo',[],'button secondary').'</article>';
