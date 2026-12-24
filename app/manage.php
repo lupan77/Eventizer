@@ -65,6 +65,25 @@ function revokeManagedStaffLink(int $linkId,int $accountId,int $userId,int $acto
  });
 }
 
+function managedTrustedSocialIdentity(int $accountId,int $userId): ?array {
+ foreach(rows('SELECT id,provider,issuer,subject FROM portal_external_identities WHERE portal_account_id=? ORDER BY id',
+  [$accountId]) as $identity)
+  if(staffTrustedLegacyCandidate($accountId,(int)$identity['id'])===$userId)return $identity;
+ return null;
+}
+
+function bindManagedTrustedSocialIdentity(int $accountId,int $userId): void {
+ if(!$GLOBALS['db']->inTransaction())throw new LogicException('Il collegamento deve essere atomico.');
+ if(one('SELECT 1 FROM staff_portal_links WHERE portal_account_id=? AND user_id=? FOR UPDATE',[$accountId,$userId]))return;
+ $identity=managedTrustedSocialIdentity($accountId,$userId);
+ if(!$identity)throw new DomainException('Il profilo è cambiato. Riapri la scheda utente.');
+ query("UPDATE staff_reconciliation_proposals SET status='completed',status_reason='automatic_trusted',
+  completed_at=clock_timestamp() WHERE account_id=? AND identity_id=? AND user_id=? AND status='pending'",
+  [$accountId,$identity['id'],$userId]);
+ staffOidcBind($accountId,$userId);
+ audit('collegamento automatico account storico');
+}
+
 function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): void {
  global $cfg;
  $actor=admin();
@@ -98,14 +117,15 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
     $profiles=array_values(array_filter($profiles,static fn($item)=>flag($item['test_only'])===$scope));
     $operators=array_values(array_filter($operators,static fn($item)=>flag($item['test_only'])===$scope));
    }
-   if(count($profiles)+count($operators)===1&&
-    (!$profiles||empty($profiles[0]['providers'])||$profiles[0]['linked_user']!==null)){
+   if(count($profiles)+count($operators)===1){
     if($profiles)$accountId=(int)$profiles[0]['id'];
     else $uid=(int)$operators[0]['id'];
    }elseif(count($profiles)===1&&count($operators)===1&&
-     one('SELECT 1 FROM staff_portal_links WHERE portal_account_id=? AND user_id=?',
-      [$profiles[0]['id'],$operators[0]['id']])){
+     (one('SELECT 1 FROM staff_portal_links WHERE portal_account_id=? AND user_id=?',
+      [$profiles[0]['id'],$operators[0]['id']])||
+      managedTrustedSocialIdentity((int)$profiles[0]['id'],(int)$operators[0]['id']))){
     $accountId=(int)$profiles[0]['id'];
+    $uid=(int)$operators[0]['id'];
    }else{
    if($saving){
     $action=field('action');
@@ -140,7 +160,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
      '<small>'.h('Provider: '.($item['providers']??'nessuno').' · '.
       (flag($item['email_unverified'])?'Profilo non verificato':'Profilo verificato').' · '.
       (flag($item['staff'])?'Staff assegnato · ':'').
-      ($item['linked_user']?'Collegato all’operatore #'.$item['linked_user']:'Collegamento non verificato')).'</small></li>';
+      ($item['linked_user']?'Collegato all’operatore #'.$item['linked_user']:'Nessun operatore associato')).'</small></li>';
    }
    foreach($operators as $item){
     $roles=[];
@@ -151,7 +171,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
      '<small>'.h('Ruoli: '.($roles?implode(', ',$roles):'nessuno').' · '.
       (flag($item['active'])?'Attivo':'Disattivato').' · MFA '.
       (flag($item['mfa'])?'configurata':'non configurata').' · '.
-      ($item['linked_account']?'Collegato al profilo #'.$item['linked_account']:'Collegamento non verificato')).'</small></li>';
+      ($item['linked_account']?'Collegato al profilo #'.$item['linked_account']:'Nessun profilo associato')).'</small></li>';
    }
    $choices.='</ul>';
    $choices.='<details><summary>Gestisci eccezioni e proposte precedenti</summary>';
@@ -196,14 +216,18 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
  if($identityId&&($accountId?($account&&$account['identity_email']!==$identity['email']):
    ($u&&$u['identity_email']!==$identity['email'])))
   error(404,'Account non trovato.');
- if($account&&$u&&!one('SELECT 1 FROM staff_portal_links WHERE portal_account_id=? AND user_id=?',[$account['id'],$u['id']]))
-  error(404,'Account non trovato.');
+ $trustedPending=null;
+ if($account&&$u&&!one('SELECT 1 FROM staff_portal_links WHERE portal_account_id=? AND user_id=?',[$account['id'],$u['id']])){
+  $trustedPending=managedTrustedSocialIdentity((int)$account['id'],(int)$u['id']);
+  if(!$trustedPending)error(404,'Account non trovato.');
+ }
  if(!$account&&$u)$account=one('SELECT a.* FROM portal_accounts a JOIN staff_portal_links l ON l.portal_account_id=a.id WHERE l.user_id=?',[$u['id']]);
  $uid=(int)($u['id']??0);
  $profileCanAssign=$account&&!flag($account['email_unverified']);
  $test=flag($account['test_only']??$u['test_only']??$testAdmin);
  if($testAdmin&&!$test)error(404,'Utente non trovato.');
- $params=($identityId?['i'=>$identityId]+$listParams:[])+($accountId?['a'=>$accountId]:($uid?['u'=>$uid]:[]));
+ $params=($identityId?['i'=>$identityId]+$listParams:[])+
+  ($accountId?(['a'=>$accountId]+($trustedPending?['u'=>$uid]:[])):($uid?['u'=>$uid]:[]));
  $targetEmail=$account['identity_email']??$u['identity_email']??null;
  $staffName=$u['name']??trim(($account['first_name']??'').' '.($account['last_name']??''));
  $target=($targetEmail!==null)?one('SELECT id,email FROM portal_identities WHERE email=?',[$targetEmail]):null;
@@ -319,7 +343,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
    throw new DomainException('Seleziona nuovamente il profilo esplicito prima di salvare i ruoli.');
   $actorId=(int)$actor['id'];$actorVersion=(int)($_SESSION['version']??-1);
   $enrollmentConflicts=[];
-  atomic(function()use(&$uid,$name,$email,$hash,$isAdmin,$active,$events,$stands,$deskIds,$standIds,$pins,$cfg,$test,$organizerIds,$staffIds,$assignedStaff,$saveOperator,$account,$operatorFirst,$operatorLast,$actorId,$actorVersion,$selectedAccount,&$enrollmentConflicts){
+  atomic(function()use(&$uid,$name,$email,$hash,$isAdmin,$active,$events,$stands,$deskIds,$standIds,$pins,$cfg,$test,$organizerIds,$staffIds,$assignedStaff,$saveOperator,$account,$operatorFirst,$operatorLast,$actorId,$actorVersion,$selectedAccount,$trustedPending,&$enrollmentConflicts){
    $identityEmail=strtolower(trim($email));
    $staff=['name'=>$name,'identity_email'=>$identityEmail];
    if(!$account)$staff+=['first_name'=>$operatorFirst,'last_name'=>$operatorLast];
@@ -327,6 +351,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
    query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$identityEmail]);
    if(!one('SELECT id FROM users WHERE id=? AND version=? AND admin AND active AND NOT test_only FOR UPDATE',[$actorId,$actorVersion]))
     throw new DomainException('Sessione amministratore non più autorizzata.');
+   if($trustedPending)bindManagedTrustedSocialIdentity((int)$account['id'],$uid);
    if(!$uid&&!$account&&(one('SELECT id FROM portal_accounts WHERE identity_email=? AND NOT test_only LIMIT 1',[$identityEmail])||
       one('SELECT id FROM users WHERE identity_email=? AND NOT test_only LIMIT 1',[$identityEmail])))
     throw new DomainException('Account o operatori già presenti. Richiedi una verifica assistita.');
@@ -459,13 +484,12 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
  }
  $admin=flag($u['admin']??false);
  if($account&&$uid&&($staffLink=one('SELECT id FROM staff_portal_links WHERE portal_account_id=? AND user_id=?',[$account['id'],$uid])))
-  $body.='<section class=surface><h2>Collegamento social operativo</h2><p>Il profilo #'.h($account['id']).
-   ' è collegato all’operatore #'.h($uid).'. La revoca non modifica credenziali o profili. '.
-   'L’accesso federato cesserà: verifica che sia disponibile un accesso operativo alternativo.'.
+  $body.='<section class=surface><details><summary>Gestisci accesso social operativo</summary><p>'.
+   'La revoca non modifica credenziali o profili. L’accesso federato operativo cesserà: verifica che sia disponibile un accesso alternativo.'.
    (flag($u['admin'])&&flag($u['active'])?' Finché l’amministratore non avrà un profilo verificato collegato, '.
     'le sue iscrizioni automatiche resteranno in attesa; gli eventi resteranno gestibili.':'').'</p>'.
    post('admin-user',$params).'<input type=hidden name=action value=revoke-staff-link>'.
-   '<input type=hidden name=staff_link_id value="'.h($staffLink['id']).'">'.button('Revoca collegamento').'</form></section>';
+   '<input type=hidden name=staff_link_id value="'.h($staffLink['id']).'">'.button('Revoca collegamento').'</form></details></section>';
  if(!$account&&$u)
   $body.='<section class=surface><h2>Profilo operativo</h2><p class=muted>Questo profilo è indipendente dai profili partecipante con la stessa email. '.
    'Modificare l’indirizzo non trasferisce iscrizioni o badge.</p>'.
@@ -477,8 +501,7 @@ function manageUser(int $uid,bool $saving,int $accountId=0,int $identityId=0): v
  $body.='<section class=surface>'.($account?'<h2>Ruoli operativi</h2>':'').
  ($assignment&&!$uid?'<p>Salva per abilitare l’accesso allo sponsor <strong>'.h($assignment['name']).'</strong>.</p>':'').
  post('admin-user',$params).($account?'<input type=hidden name=role_account_id value="'.h($account['id']).'">'.
- '<p class=muted>Profilo selezionato #'.h($account['id']).' · '.h($staffName).
- '. Un nuovo Admin o Organizer attivo con accesso social sarà collegato a questo profilo; gli operatori esistenti richiedono una verifica separata.</p>':
+ '<p class=muted>Le abilitazioni sono gestite per '.h($staffName).'.</p>':
  ($uid?'<p class=muted>Le abilitazioni operative sono assegnate all’operatore #'.h($uid).
   '; i profili partecipante con la stessa email non sono collegati automaticamente e i badge non vengono aggiornati.</p>':
  '<div class=split>'.in('Nome','first_name','','text',true,'autocomplete=given-name maxlength=100').
@@ -549,8 +572,7 @@ function saveManagedPortalProfile(array $account,array $identity,string $email,s
    WHERE a.id=? AND NOT a.test_only AND i.id=? AND i.email=?',[$account['id'],$identity['id'],$previous]);
   if(!$current)
    throw new DomainException('L’account è cambiato. Riapri la scheda utente.');
-  if($uid&&!one('SELECT id FROM staff_portal_links WHERE portal_account_id=? AND user_id=? FOR UPDATE',[$account['id'],$uid]))
-   throw new DomainException('Collegamento non più disponibile. Richiedi una verifica assistita.');
+  if($uid)bindManagedTrustedSocialIdentity((int)$account['id'],$uid);
   $emailChanged=$previous!==$email;
   if(($emailChanged||$updateFuture)&&
      (one('SELECT id FROM portal_accounts WHERE identity_email=? AND id<>? LIMIT 1',[$previous,$account['id']])||
@@ -631,43 +653,83 @@ function deleteGlobalUser(int $identityId,int $adminId,int $listPage=0): never {
 
   $profileRows=rows('SELECT id FROM portal_accounts WHERE identity_email=? ORDER BY id FOR UPDATE',[$address]);
   $userRows=rows('SELECT id FROM users WHERE identity_email=? ORDER BY id FOR UPDATE',[$address]);
-  if(count($profileRows)>1||count($userRows)>1||
-     ($profileRows&&$userRows&&!one('SELECT id FROM staff_portal_links WHERE portal_account_id=? AND user_id=? FOR UPDATE',
-      [$profileRows[0]['id'],$userRows[0]['id']]))||
-     one('SELECT l.id FROM staff_portal_links l JOIN portal_accounts a ON a.id=l.portal_account_id
-      JOIN users u ON u.id=l.user_id WHERE (a.identity_email=? OR u.identity_email=?)
-      AND (a.identity_email<>? OR u.identity_email<>?) LIMIT 1',[$address,$address,$address,$address])||
-     one('SELECT id FROM people WHERE portal_account_id IS NULL AND lower(btrim(email))=? LIMIT 1',[$address]))
+  $links=rows('SELECT l.portal_account_id,l.user_id,a.identity_email AS account_email,u.identity_email AS user_email
+   FROM staff_portal_links l JOIN portal_accounts a ON a.id=l.portal_account_id JOIN users u ON u.id=l.user_id
+   WHERE a.identity_email=? OR u.identity_email=? FOR UPDATE OF l,a,u',[$address,$address]);
+  $trustedPair=count($profileRows)===1&&count($userRows)===1&&!$links&&
+   managedTrustedSocialIdentity((int)$profileRows[0]['id'],(int)$userRows[0]['id']);
+  if(count($profileRows)>1||count($userRows)>1||count($links)>1||
+     ($profileRows&&$userRows&&!$links&&!$trustedPair)||
+     ($links&&(($profileRows&&(int)$profileRows[0]['id']!==(int)$links[0]['portal_account_id'])||
+      ($userRows&&(int)$userRows[0]['id']!==(int)$links[0]['user_id']))))
    throw new DomainException('Esistono profili, operatori o iscrizioni non verificati per questa email. Richiedi una verifica assistita.');
-
-  $accounts='SELECT id FROM portal_accounts WHERE identity_email=?';
-  $staff='SELECT id FROM users WHERE identity_email=?';
-  $person="(portal_account_id IN ($accounts) OR (portal_account_id IS NULL AND lower(btrim(email))=?))";
+  $accountId=(int)($links[0]['portal_account_id']??$profileRows[0]['id']??0);
+  $userId=(int)($links[0]['user_id']??$userRows[0]['id']??0);
+  if($userId===$adminId)throw new DomainException('Non puoi eliminare l’account con cui stai operando.');
+  $addresses=array_values(array_unique(array_filter([$address,$links[0]['account_email']??null,$links[0]['user_email']??null])));
+  sort($addresses,SORT_STRING);
+  foreach($addresses as $email){
+   query('SELECT pg_advisory_xact_lock(hashtextextended(?, 68170432))',[$email]);
+   if($email===$admin['identity_email']||
+      one('SELECT id FROM portal_accounts WHERE identity_email=? AND id<>? LIMIT 1 FOR UPDATE',[$email,$accountId])||
+      one('SELECT id FROM users WHERE identity_email=? AND id<>? LIMIT 1 FOR UPDATE',[$email,$userId])||
+      one('SELECT id FROM people WHERE portal_account_id IS NULL AND lower(btrim(email))=? LIMIT 1',[$email]))
+    throw new DomainException('Esistono profili, operatori o iscrizioni non verificati per questa email. Richiedi una verifica assistita.');
+  }
+  $accounts='SELECT id FROM portal_accounts WHERE id='.$accountId;
+  $staff='SELECT id FROM users WHERE id='.$userId;
+  $person="portal_account_id IN ($accounts)";
   $events=rows("SELECT * FROM events WHERE id IN (
    SELECT event_id FROM people WHERE $person UNION SELECT event_id FROM event_waitlist WHERE account_id IN ($accounts)
-  ) ORDER BY id FOR UPDATE",[$address,$address,$address]);
-  query("DELETE FROM desk_scan_receipts WHERE person_id IN (SELECT id FROM people WHERE $person)",[$address,$address]);
-  query("DELETE FROM people WHERE $person",[$address,$address]);
-  query('DELETE FROM participant_applications WHERE email=?',[$address]);
-  query('DELETE FROM mail_campaign_recipients WHERE lower(btrim(recipient))=?',[$address]);
-  query('DELETE FROM mail_outbox WHERE lower(btrim(recipient))=?',[$address]);
+  ) ORDER BY id FOR UPDATE");
+  query("DELETE FROM desk_scan_receipts WHERE person_id IN (SELECT id FROM people WHERE $person)");
+  query("DELETE FROM people WHERE $person");
+  foreach($addresses as $email){
+   query('DELETE FROM participant_applications WHERE email=?',[$email]);
+   query('DELETE FROM mail_campaign_recipients WHERE lower(btrim(recipient))=?',[$email]);
+   query('DELETE FROM mail_outbox WHERE lower(btrim(recipient))=?',[$email]);
+  }
   // Organizer notices can contain the participant's address without using it as the recipient.
   foreach(query("SELECT id,payload FROM mail_outbox WHERE payload IS NOT NULL AND kind IN ('registration','admin-alert','cancellation')") as $mail){
    $message=json_decode(openMailData($mail['payload'],'message'),true,8,JSON_THROW_ON_ERROR);
-   if(strtolower($message['event_contact']['participant_email']??'')===$address||
-    ($message['subject']===ADMIN_CANCELLATION_SUBJECT&&
-    (str_ends_with(strtolower($message['body']),"\npartecipante\n".$address)||
-     str_ends_with(strtolower($message['body']),'<'.$address.'>'))))
-    query('DELETE FROM mail_outbox WHERE id=?',[$mail['id']]);
+   foreach($addresses as $email){
+    if(strtolower($message['event_contact']['participant_email']??'')===$email||
+     ($message['subject']===ADMIN_CANCELLATION_SUBJECT&&
+     (str_ends_with(strtolower($message['body']),"\npartecipante\n".$email)||
+      str_ends_with(strtolower($message['body']),'<'.$email.'>')))){
+     query('DELETE FROM mail_outbox WHERE id=?',[$mail['id']]);
+     break;
+    }
+   }
   }
-  query("UPDATE sponsor_downloads SET actor='Utente eliminato',user_id=NULL WHERE user_id IN ($staff) OR lower(btrim(actor))=?",[$address,$address]);
-  query("UPDATE audit SET user_id=NULL WHERE user_id IN ($staff)",[$address]);
-  query("UPDATE mail_campaigns SET owner=NULL WHERE owner IN ($staff)",[$address]);
-  $images=rows("DELETE FROM mail_campaign_images WHERE campaign IS NULL AND admin_id IN ($staff) RETURNING token",[$address]);
-  query("UPDATE mail_campaign_images SET admin_id=0 WHERE admin_id IN ($staff)",[$address]);
-  query("DELETE FROM users WHERE identity_email=?",[$address]);
-  query("DELETE FROM portal_accounts WHERE identity_email=?",[$address]);
-  query('DELETE FROM portal_identities WHERE id=?',[$identityId]);
+  $proposals="(p.account_id IN ($accounts) OR p.identity_id IN
+   (SELECT id FROM portal_external_identities WHERE portal_account_id IN ($accounts)) OR p.user_id IN ($staff))";
+  query("INSERT INTO audit(action) SELECT DISTINCT 'blocco associazione automatica operatore #'||p.user_id
+   FROM staff_reconciliation_proposals p JOIN users u ON u.id=p.user_id
+   WHERE $proposals AND u.id<>?",[$userId]);
+  query("INSERT INTO audit(action) SELECT DISTINCT 'blocco associazione automatica profilo #'||p.account_id
+   FROM staff_reconciliation_proposals p JOIN portal_accounts a ON a.id=p.account_id
+   WHERE $proposals AND a.id<>?",[$accountId]);
+  query("DELETE FROM staff_reconciliation_proposals p WHERE $proposals");
+  query("UPDATE staff_reconciliation_proposals SET
+   status=CASE WHEN status='pending' THEN 'cancelled' ELSE status END,
+   status_reason=CASE WHEN status='pending' THEN 'user_changed' ELSE status_reason END,
+   approver_id=0,approver_version=0,approver_factor_hash='',verification_reference=''
+   WHERE approver_id IN ($staff)");
+  query("DELETE FROM portal_external_identity_audit WHERE portal_account_id IN ($accounts)");
+  query("DELETE FROM audit WHERE action IN
+   (SELECT 'blocco associazione automatica profilo #'||id FROM portal_accounts WHERE id=$accountId
+    UNION SELECT 'blocco associazione automatica operatore #'||id FROM users WHERE id=$userId)");
+  query("UPDATE sponsor_downloads SET actor='Utente eliminato',user_id=NULL WHERE user_id IN ($staff)");
+  foreach($addresses as $email)
+   query("UPDATE sponsor_downloads SET actor='Utente eliminato',user_id=NULL WHERE lower(btrim(actor))=?",[$email]);
+  query("UPDATE audit SET user_id=NULL WHERE user_id IN ($staff)");
+  query("UPDATE mail_campaigns SET owner=NULL WHERE owner IN ($staff)");
+  $images=rows("DELETE FROM mail_campaign_images WHERE campaign IS NULL AND admin_id IN ($staff) RETURNING token");
+  query("UPDATE mail_campaign_images SET admin_id=0 WHERE admin_id IN ($staff)");
+  query("DELETE FROM users WHERE id=?",[$userId]);
+  query("DELETE FROM portal_accounts WHERE id=?",[$accountId]);
+  foreach($addresses as $email)query('DELETE FROM portal_identities WHERE email=?',[$email]);
   foreach($events as $event)promoteWaitlist($event);
   audit('utente globale eliminato');
   return $images;
@@ -721,13 +783,25 @@ function enrolPortalAccount(array $account,array $params): never {
  flash('Iscrizione all’evento salvata.');amvRedirect('admin-user',$params);
 }
 
+function canonicalManagedUserLinks(): string {
+ return "SELECT u.identity_email AS operator_email,a.identity_email AS profile_email
+  FROM staff_portal_links l JOIN users u ON u.id=l.user_id
+  JOIN portal_accounts a ON a.id=l.portal_account_id
+  WHERE NOT u.test_only AND NOT a.test_only AND u.identity_email<>a.identity_email
+   AND NOT EXISTS(SELECT 1 FROM portal_accounts x WHERE x.identity_email=u.identity_email)
+   AND NOT EXISTS(SELECT 1 FROM users x WHERE x.identity_email=u.identity_email AND x.id<>u.id)
+   AND NOT EXISTS(SELECT 1 FROM users x WHERE x.identity_email=a.identity_email AND x.id<>u.id)
+   AND NOT EXISTS(SELECT 1 FROM portal_accounts x WHERE x.identity_email=a.identity_email AND x.id<>a.id)";
+}
+
 function manageUserSearchResults(string $term): string {
  $body='<div id=admin-user-results>';
  if($term==='')return $body.'</div>';
  $scope=(int)flag(me()['test_only']);
- $users=rows("WITH search AS (
+ $canonicalLinks=canonicalManagedUserLinks();
+ $users=rows("WITH canonical_links AS ($canonicalLinks), search AS (
   SELECT lower(?) AS term,CAST(? AS boolean) AS test_scope
- ), matched AS (
+ ), raw_matched AS (
   SELECT identity_email FROM users u CROSS JOIN search
    WHERE (NOT test_scope OR u.test_only) AND strpos(lower(concat_ws(' ',u.name,u.identity_email)),term)>0
   UNION
@@ -735,15 +809,19 @@ function manageUserSearchResults(string $term): string {
    WHERE (NOT test_scope OR a.test_only) AND
     (strpos(lower(concat_ws(' ',a.first_name,a.last_name,a.identity_email)),term)>0
      OR strpos(lower(concat_ws(' ',a.last_name,a.first_name)),term)>0)
+ ), matched AS (
+  SELECT DISTINCT coalesce(c.profile_email,r.identity_email) AS identity_email
+  FROM raw_matched r LEFT JOIN canonical_links c ON c.operator_email=r.identity_email
  ), staff AS (
-  SELECT identity_email,(array_agg(name ORDER BY test_only,id))[1] AS name,
+  SELECT coalesce(c.profile_email,u.identity_email) AS identity_email,(array_agg(name ORDER BY u.test_only,u.id))[1] AS name,
    bool_or(admin) AS admin,bool_or(active) AS active,
-   bool_or(test_only) AS has_test,bool_or(NOT test_only) AS has_real,
+   bool_or(u.test_only) AS has_test,bool_or(NOT u.test_only) AS has_real,
    bool_or(EXISTS(SELECT 1 FROM desks d WHERE d.user_id=u.id)) AS desk,
    bool_or(EXISTS(SELECT 1 FROM event_organizers o WHERE o.user_id=u.id)) AS organizer,
    bool_or(EXISTS(SELECT 1 FROM sponsor_users s WHERE s.user_id=u.id)) AS sponsor_operator
-  FROM users u JOIN matched USING(identity_email) CROSS JOIN search
-  WHERE NOT test_scope OR test_only GROUP BY identity_email
+  FROM users u LEFT JOIN canonical_links c ON c.operator_email=u.identity_email
+  JOIN matched m ON m.identity_email=coalesce(c.profile_email,u.identity_email) CROSS JOIN search
+  WHERE NOT test_scope OR u.test_only GROUP BY coalesce(c.profile_email,u.identity_email)
  ), profiles AS (
   SELECT identity_email,
    max(nullif(btrim(concat_ws(' ',first_name,last_name)),'')) FILTER (WHERE NOT test_only) AS real_name,
@@ -818,20 +896,23 @@ function manageAllUsers(bool $saving): void {
   return;
  }
  $scope=$testAdmin?' AND test_only':'';
+ $canonicalLinks=canonicalManagedUserLinks();
  $linked="FROM portal_identities i WHERE
-  EXISTS(SELECT 1 FROM portal_accounts WHERE identity_email=i.email$scope)
-  OR EXISTS(SELECT 1 FROM users WHERE identity_email=i.email$scope)";
- $pages=max(1,(int)ceil((int)one("SELECT count(*) AS total $linked")['total']/50));
+  (EXISTS(SELECT 1 FROM portal_accounts WHERE identity_email=i.email$scope)
+   OR EXISTS(SELECT 1 FROM users WHERE identity_email=i.email$scope))
+  AND NOT EXISTS(SELECT 1 FROM canonical_links c WHERE c.operator_email=i.email)";
+ $pages=max(1,(int)ceil((int)one("WITH canonical_links AS ($canonicalLinks) SELECT count(*) AS total $linked")['total']/50));
  $page=min($page,$pages);
  $params=['pagina'=>$page];
- $users=rows("SELECT i.id,i.email,a.first_name,a.last_name,u.name
+ $users=rows("WITH canonical_links AS ($canonicalLinks) SELECT i.id,i.email,a.first_name,a.last_name,u.name
   FROM (SELECT i.id,i.email $linked ORDER BY i.email LIMIT 50 OFFSET ?) i
   LEFT JOIN LATERAL (
    SELECT first_name,last_name FROM portal_accounts WHERE identity_email=i.email$scope
    ORDER BY test_only,id LIMIT 1
   ) a ON true
   LEFT JOIN LATERAL (
-   SELECT name FROM users WHERE identity_email=i.email$scope
+   SELECT name FROM users WHERE (identity_email=i.email OR identity_email IN
+    (SELECT operator_email FROM canonical_links WHERE profile_email=i.email))$scope
    ORDER BY test_only,id LIMIT 1
   ) u ON true
   ORDER BY i.email",[($page-1)*50]);

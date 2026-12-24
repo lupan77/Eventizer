@@ -66,6 +66,12 @@ if(isset($argv[1])){
   $_POST=['active'=>'1','organizer_events'=>[$argv[3]],'role_account_id'=>$argv[2]];
   try{management($route,true);}
   catch(DomainException $ex){error(400,$ex->getMessage());}
+ }elseif($argv[1]==='legacy-save'){
+  $_GET=['i'=>$argv[2],'a'=>$argv[3],'u'=>$argv[4]];
+  $_POST=['active'=>'1','organizer_events'=>[$argv[5]],'role_account_id'=>$argv[3]];
+  if(($argv[6]??'')==='invalid')$_POST+=['desks'=>[$argv[5]],'pins'=>[$argv[5]=>'invalid']];
+  try{management($route,true);}
+  catch(DomainException $ex){error(400,$ex->getMessage());}
  }elseif($argv[1]==='stand-unlinked'){
   $route='admin-sponsors';
   $_GET=['e'=>$argv[2],'s'=>$argv[3]];
@@ -395,8 +401,68 @@ $localIdentity=(int)one("SELECT id FROM portal_identities WHERE email='local-rol
 $localChooser=rolesRequest('manage',(string)$localIdentity);
 checkRoles(str_contains($localChooser,'Profilo #'.$localProfile)&&str_contains($localChooser,'Operatore #'.$localUser)&&
  str_contains($localChooser,'Provider: nessuno')&&str_contains($localChooser,'Profilo non verificato')&&
- str_contains($localChooser,'MFA non configurata')&&str_contains($localChooser,'Collegamento non verificato'),
+ str_contains($localChooser,'MFA non configurata')&&str_contains($localChooser,'Nessun operatore associato'),
  'An identity with unlinked profile and operator must show explicit choices and verification status.');
+$socialOnly=(int)one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+ VALUES('social-only@example.test','Social','Participant',false) RETURNING id")['id'];
+query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+ VALUES(?,'google','https://roles.example.test','social-only')",[$socialOnly]);
+$socialDirectory=(int)one("SELECT id FROM portal_identities WHERE email='social-only@example.test'")['id'];
+$socialCard=rolesRequest('manage',(string)$socialDirectory);
+checkRoles(str_contains($socialCard,'Ruoli operativi')&&!str_contains($socialCard,'Seleziona account')&&
+ !str_contains($socialCard,'Collegamento non verificato'),
+ 'A social participant without an operator must open its single user card directly.');
+$legacyProfile=(int)one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+ VALUES('legacy-unified@example.test','Legacy','Unified',false) RETURNING id")['id'];
+$legacyOperator=(int)one("INSERT INTO users(name,email,active) VALUES('Legacy Unified','legacy-unified@example.test',true) RETURNING id")['id'];
+query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+ VALUES(?,'google','https://roles.example.test','legacy-unified')",[$legacyProfile]);
+$legacyExternal=(int)one('SELECT id FROM portal_external_identities WHERE portal_account_id=?',[$legacyProfile])['id'];
+query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,?)',[$legacyOperator,$existing]);
+query("INSERT INTO staff_reconciliation_proposals
+ (account_id,identity_id,user_id,approver_id,approver_version,user_version,account_version,
+  provider,issuer,subject,user_factor_hash,approver_factor_hash,roles,verification_reference,expires_at)
+ VALUES(?,?,?,?,1,1,1,'google','https://roles.example.test','legacy-unified',
+  'factor','approver-factor','{}','reference',now()+interval '1 day')",
+ [$legacyProfile,$legacyExternal,$legacyOperator,$admin]);
+$legacyDirectory=(int)one("SELECT id FROM portal_identities WHERE email='legacy-unified@example.test'")['id'];
+$legacyCard=rolesRequest('manage',(string)$legacyDirectory);
+checkRoles(str_contains($legacyCard,'Ruoli operativi')&&!str_contains($legacyCard,'Seleziona account')&&
+ !one('SELECT 1 FROM staff_portal_links WHERE portal_account_id=?',[$legacyProfile]),
+ 'A trusted historical social account must show one card without changing state on GET.');
+rolesRequest('legacy-save',(string)$legacyDirectory,(string)$legacyProfile,(string)$legacyOperator,(string)$existing,'invalid');
+checkRoles(!one('SELECT 1 FROM staff_portal_links WHERE portal_account_id=?',[$legacyProfile])&&
+ one('SELECT 1 FROM event_organizers WHERE user_id=? AND event_id=?',[$legacyOperator,$existing])&&
+ one("SELECT 1 FROM staff_reconciliation_proposals WHERE account_id=? AND status='pending'",[$legacyProfile]),
+ 'An invalid role update must roll back the automatic link as well as role changes.');
+rolesRequest('legacy-save',(string)$legacyDirectory,(string)$legacyProfile,(string)$legacyOperator,(string)$existing);
+checkRoles(one('SELECT 1 FROM staff_portal_links WHERE portal_account_id=? AND user_id=?',[$legacyProfile,$legacyOperator])&&
+ one('SELECT 1 FROM event_organizers WHERE user_id=? AND event_id=?',[$legacyOperator,$existing])&&
+ one("SELECT 1 FROM staff_reconciliation_proposals WHERE account_id=? AND status='completed' AND status_reason='automatic_trusted'",[$legacyProfile]),
+ 'Saving the trusted historical card must atomically link the selected operator and retain its role.');
+$legacyDeleteProfile=(int)one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+ VALUES('legacy-delete@example.test','Legacy','Delete',false) RETURNING id")['id'];
+$legacyDeleteUser=(int)one("INSERT INTO users(name,email,active) VALUES('Legacy Delete','legacy-delete@example.test',true) RETURNING id")['id'];
+query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+ VALUES(?,'google','https://roles.example.test','legacy-delete')",[$legacyDeleteProfile]);
+query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,?)',[$legacyDeleteUser,$existing]);
+$legacyDeleteIdentity=(int)one("SELECT id FROM portal_identities WHERE email='legacy-delete@example.test'")['id'];
+rolesRequest('directory-all','1',(string)$legacyDeleteIdentity,'legacy-delete@example.test');
+checkRoles(!one('SELECT 1 FROM portal_accounts WHERE id=?',[$legacyDeleteProfile])&&
+ !one('SELECT 1 FROM users WHERE id=?',[$legacyDeleteUser]),
+ 'Deleting an automatically trusted historical pair must remove both records without a prior login.');
+$blockedProfile=(int)one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+ VALUES('legacy-blocked@example.test','Legacy','Blocked',false) RETURNING id")['id'];
+$blockedUser=(int)one("INSERT INTO users(name,email,active) VALUES('Legacy Blocked','legacy-blocked@example.test',true) RETURNING id")['id'];
+query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+ VALUES(?,'google','https://roles.example.test','legacy-blocked')",[$blockedProfile]);
+query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,?)',[$blockedUser,$existing]);
+query('INSERT INTO audit(action) VALUES(?)',['blocco associazione automatica operatore #'.$blockedUser]);
+$blockedDirectory=(int)one("SELECT id FROM portal_identities WHERE email='legacy-blocked@example.test'")['id'];
+checkRoles(str_contains(rolesRequest('manage',(string)$blockedDirectory),'Seleziona account')&&
+ str_contains(rolesRequest('directory-all','1',(string)$blockedDirectory,'legacy-blocked@example.test'),'verifica assistita')&&
+ one('SELECT 1 FROM portal_accounts WHERE id=?',[$blockedProfile])&&one('SELECT 1 FROM users WHERE id=?',[$blockedUser]),
+ 'A revoked automatic association must remain separate and protected against deletion by email alone.');
 rolesRequest('local-operator',(string)$localUser,(string)$otherId);
 $localAfter=one('SELECT name,email,password_hash,version FROM users WHERE id=?',[$localUser]);
 checkRoles($localAfter['name']==='Operatore Storico'&&$localAfter['password_hash']==='local-hash'&&
@@ -793,6 +859,26 @@ $deleteAccount=(int)one("INSERT INTO portal_accounts(email,first_name,last_name)
 $deleteUser=(int)one("INSERT INTO users(name,email,password_hash)
  VALUES('Linked User','linked-delete@example.test','local-hash') RETURNING id")['id'];
 rolesLinkFixture($deleteAccount,$deleteUser,'delete-fixture');
+$linkedDirectory=(int)one("SELECT id FROM portal_identities WHERE email='linked-delete@example.test'")['id'];
+$linkedCard=rolesRequest('manage',(string)$linkedDirectory);
+checkRoles(str_contains($linkedCard,'Ruoli operativi')&&!str_contains($linkedCard,'Seleziona account'),
+ 'A linked profile and operator must open one user card.');
+$deleteExternal=(int)one('SELECT id FROM portal_external_identities WHERE portal_account_id=?',[$deleteAccount])['id'];
+$otherAccount=(int)one("INSERT INTO portal_accounts(email,first_name,last_name)
+ VALUES('other-proposal@example.test','Other','Person') RETURNING id")['id'];
+$otherUser=(int)one("INSERT INTO users(name,email) VALUES('Other Person','other-proposal@example.test') RETURNING id")['id'];
+query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+ VALUES(?,'google','https://roles.example.test','other-proposal')",[$otherAccount]);
+$otherExternal=(int)one('SELECT id FROM portal_external_identities WHERE portal_account_id=?',[$otherAccount])['id'];
+$proposalSql="INSERT INTO staff_reconciliation_proposals
+ (account_id,identity_id,user_id,approver_id,approver_version,user_version,account_version,
+  provider,issuer,subject,user_factor_hash,approver_factor_hash,roles,verification_reference,status,expires_at)
+ VALUES(?,?,?,?,1,1,1,'google','https://roles.example.test',?,'factor','approver-factor','{}','reference',?,now()+interval '1 day') RETURNING id";
+$deletedProposal=(int)one($proposalSql,[$deleteAccount,$deleteExternal,$deleteUser,$admin,'delete-fixture','revoked'])['id'];
+$otherProposal=(int)one($proposalSql,[$otherAccount,$otherExternal,$otherUser,$deleteUser,'other-proposal','pending'])['id'];
+query("INSERT INTO portal_external_identity_audit(portal_account_id,provider,action) VALUES(?,'google','login')",[$deleteAccount]);
+query('INSERT INTO audit(action) VALUES(?)',['blocco associazione automatica profilo #'.$deleteAccount]);
+query('INSERT INTO audit(action) VALUES(?)',['blocco associazione automatica operatore #'.$deleteUser]);
 $deleteBooking=(int)one("INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered)
  VALUES(?,'Linked','User','linked-delete@example.test',?,?,true) RETURNING id",
  [$existing,bin2hex(random_bytes(16)),$deleteAccount])['id'];
@@ -800,8 +886,72 @@ $deleteIdentity=(int)one("SELECT id FROM portal_identities WHERE email='linked-d
 rolesRequest('directory-all','1',(string)$deleteIdentity,'linked-delete@example.test');
 checkRoles(!one('SELECT 1 FROM portal_identities WHERE id=?',[$deleteIdentity])&&
  !one('SELECT 1 FROM users WHERE id=?',[$deleteUser])&&!one('SELECT 1 FROM portal_accounts WHERE id=?',[$deleteAccount])&&
- !one('SELECT 1 FROM people WHERE id=?',[$deleteBooking]),
+ !one('SELECT 1 FROM people WHERE id=?',[$deleteBooking])&&
+ !one('SELECT 1 FROM staff_reconciliation_proposals WHERE id=?',[$deletedProposal])&&
+ !one('SELECT 1 FROM portal_external_identity_audit WHERE portal_account_id=?',[$deleteAccount])&&
+ !one('SELECT 1 FROM audit WHERE action IN (?,?)',['blocco associazione automatica profilo #'.$deleteAccount,
+  'blocco associazione automatica operatore #'.$deleteUser]),
  'An unambiguous linked identity must remain deletable with its registration.');
+$recreated=(int)one("INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+ VALUES('linked-delete@example.test','Linked','User',false) RETURNING id")['id'];
+query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+ VALUES(?,'google','https://roles.example.test','delete-fixture')",[$recreated]);
+checkRoles($recreated!==$deleteAccount&&!one('SELECT 1 FROM staff_portal_links WHERE portal_account_id=?',[$recreated])&&
+ !one('SELECT 1 FROM people WHERE portal_account_id=?',[$recreated]),
+ 'Re-registering a deleted social identity must start without the previous roles or bookings.');
+$otherProposalRow=one('SELECT * FROM staff_reconciliation_proposals WHERE id=?',[$otherProposal]);
+checkRoles($otherProposalRow&&$otherProposalRow['status']==='cancelled'&&(int)$otherProposalRow['approver_id']===0&&
+ (int)$otherProposalRow['approver_version']===0&&$otherProposalRow['approver_factor_hash']===''&&
+ $otherProposalRow['verification_reference']===''&&one('SELECT 1 FROM users WHERE id=?',[$otherUser])&&
+ one('SELECT 1 FROM portal_accounts WHERE id=?',[$otherAccount]),
+ 'Deleting an approver must anonymize their evidence without deleting the other person.');
+$revokedAccount=(int)one("INSERT INTO portal_accounts(email,first_name,last_name)
+ VALUES('deleted-revoked@example.test','Deleted','Profile') RETURNING id")['id'];
+query("INSERT INTO portal_external_identities(portal_account_id,provider,issuer,subject)
+ VALUES(?,'google','https://roles.example.test','deleted-revoked')",[$revokedAccount]);
+$revokedExternal=(int)one('SELECT id FROM portal_external_identities WHERE portal_account_id=?',[$revokedAccount])['id'];
+$revokedProposal=(int)one($proposalSql,[$revokedAccount,$revokedExternal,$otherUser,$admin,'deleted-revoked','revoked'])['id'];
+$revokedDirectory=(int)one("SELECT id FROM portal_identities WHERE email='deleted-revoked@example.test'")['id'];
+rolesRequest('directory-all','1',(string)$revokedDirectory,'deleted-revoked@example.test');
+checkRoles(!one('SELECT 1 FROM staff_reconciliation_proposals WHERE id=?',[$revokedProposal])&&
+ one('SELECT 1 FROM audit WHERE action=?',['blocco associazione automatica operatore #'.$otherUser])&&
+ staffAutomaticRevocationBlocks($otherAccount,$otherUser)&&
+ one('SELECT 1 FROM users WHERE id=?',[$otherUser]),
+ 'Deleting a profile must preserve the surviving operator’s automatic-link block.');
+foreach(['profile','operator'] as $side){
+ $profileEmail='aaa-'.$side.'-profile@example.test';
+ $operatorEmail='aaa-'.$side.'-operator@example.test';
+ $unifiedProfile=(int)one('INSERT INTO portal_accounts(email,first_name,last_name,email_unverified)
+  VALUES(?,?,?,false) RETURNING id',[$profileEmail,'Unified',$side])['id'];
+ $operator=(int)one('INSERT INTO users(name,email) VALUES(?,?) RETURNING id',
+  ['Unified '.$side,$operatorEmail])['id'];
+ rolesLinkFixture($unifiedProfile,$operator,'different-address-'.$side);
+ query('INSERT INTO event_organizers(user_id,event_id) VALUES(?,?)',[$operator,$existing]);
+ $booking=(int)one('INSERT INTO people(event_id,first_name,last_name,email,badge,portal_account_id,registered)
+  VALUES(?,?,?,?,?,?,true) RETURNING id',[$existing,'Unified',$side,$profileEmail,bin2hex(random_bytes(16)),$unifiedProfile])['id'];
+ foreach([$profileEmail,$operatorEmail] as $email)
+  query("INSERT INTO participant_applications(email,first_name,last_name,company,job,linkedin)
+   VALUES(?,'Unified','User','','','')",[$email]);
+ $profileIdentity=(int)one('SELECT id FROM portal_identities WHERE email=?',[$profileEmail])['id'];
+ $operatorIdentity=(int)one('SELECT id FROM portal_identities WHERE email=?',[$operatorEmail])['id'];
+ $directory=rolesRequest('directory-all','1');
+ $search=rolesRequest('directory',$operatorEmail,'partial');
+ checkRoles(str_contains($directory,$profileEmail)&&!str_contains($directory,$operatorEmail),
+  'The complete directory must show only the linked profile address.');
+ checkRoles(str_contains($search,$profileEmail)&&!str_contains($search,$operatorEmail)&&str_contains($search,'Organizer'),
+  'Searching the operator address must show the linked profile and its role.');
+ checkRoles(!str_contains(rolesRequest('manage',(string)$profileIdentity),'Seleziona account')&&
+  !str_contains(rolesRequest('manage',(string)$operatorIdentity),'Seleziona account'),
+  'A verified cross-email link must open one manageable user from either address.');
+ $selected=$side==='profile'?$profileIdentity:$operatorIdentity;
+ $selectedEmail=$side==='profile'?$profileEmail:$operatorEmail;
+ rolesRequest('directory-all','1',(string)$selected,$selectedEmail);
+ checkRoles(!one('SELECT 1 FROM portal_accounts WHERE id=?',[$unifiedProfile])&&
+  !one('SELECT 1 FROM users WHERE id=?',[$operator])&&!one('SELECT 1 FROM people WHERE id=?',[$booking])&&
+  !one('SELECT 1 FROM portal_identities WHERE id IN (?,?)',[$profileIdentity,$operatorIdentity])&&
+  !one('SELECT 1 FROM participant_applications WHERE email IN (?,?)',[$profileEmail,$operatorEmail]),
+  'Deleting either side of an unambiguous cross-email link must remove both identities and their data.');
+}
 
 $previous='staff@example.test';
 $newAddress='corrected@example.test';
